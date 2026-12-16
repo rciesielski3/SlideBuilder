@@ -1,5 +1,6 @@
 import * as Phaser from 'phaser';
 import {
+  boxCorners,
   groundYOf,
   RIDER_PARTS,
   RIDER_SHAPES,
@@ -12,7 +13,6 @@ import {
 import type { ButtonId } from './utils/flow';
 import { BAR_HEIGHT, type Button } from './utils/layout';
 import { pieceIcon } from './utils/pieceIcon';
-import { boxCorners } from './utils/ragdollView';
 import type { ViewTransform } from './utils/view';
 
 const INK = 0x1d3557;

@@ -1,7 +1,7 @@
 import {
   groundYOf,
   RIDER_HEIGHT,
-  standingPose,
+  seatedPose,
   type DraftRun,
   type Playback,
   type Point,
@@ -70,7 +70,7 @@ export const buildView = (
 export const poseOf = (playback: Playback): RagdollPose => {
   if (!('rider' in playback)) return playback.pose;
   if (playback.phase === 'done' && playback.pose) return playback.pose;
-  return standingPose(playback.rider, playback.rider.heading);
+  return seatedPose(playback.rider, playback.rider.heading);
 };
 
 export const focusOf = (playback: Playback): Point => poseOf(playback).torso;
