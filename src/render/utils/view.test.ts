@@ -1,5 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { fitBounds } from './view';
+import {
+  buildTrack,
+  DEMO_TRACK,
+  PIECES,
+  groundYOf,
+  MAX_PIECES,
+  playbackAt,
+  rideDraft,
+  RIDER_HEIGHT,
+  standingPose,
+  TRACK_START,
+  type DraftRun,
+  type PieceKind,
+  type Point,
+} from '../../core';
+import { buildView, fitBounds, focusOf, MAX_BUILD_SCALE, MIN_PLAYBACK_SCALE, playbackCamera, poseOf } from './view';
 
 const box = [
   { x: 0, y: 0 },
@@ -51,5 +66,144 @@ describe('fitBounds', () => {
     expect(bottomRight.x).toBeLessThanOrEqual(screen.width - 10);
     expect(bottomRight.y).toBeLessThanOrEqual(screen.height - 10);
     expect(Math.min(screen.width - 10 - bottomRight.x, screen.height - 10 - bottomRight.y)).toBeCloseTo(0);
+  });
+});
+
+const phone = { width: 844, height: 390 };
+const nodesOf = (...pieces: PieceKind[]): ReturnType<typeof buildTrack> => buildTrack({ ...TRACK_START, pieces });
+const runOf = (pieces: readonly PieceKind[]): DraftRun => {
+  const run = rideDraft({ pieces });
+  if (!run) throw new Error('expected a run');
+  return run;
+};
+const straights = (count: number): PieceKind[] => Array.from({ length: count }, (): PieceKind => 'straight');
+
+describe('buildView', () => {
+  it.each([
+    ['empty', nodesOf()],
+    ['one piece', nodesOf('straight')],
+    ['demo', buildTrack(DEMO_TRACK)],
+    ['full draft', nodesOf(...straights(MAX_PIECES))],
+  ])('shows the whole %s track and tower above the bar', (_name, nodes) => {
+    for (const screen of [phone, { width: 390, height: 844 }]) {
+      const view = buildView(nodes, screen, 80, 16);
+      for (const point of [...nodes, { x: 0, y: groundYOf(nodes) }]) {
+        const { x, y } = view.toScreen(point);
+        expect(x).toBeGreaterThanOrEqual(16 - 1e-6);
+        expect(x).toBeLessThanOrEqual(screen.width - 16 + 1e-6);
+        expect(y).toBeGreaterThanOrEqual(16 - 1e-6);
+        expect(y).toBeLessThanOrEqual(screen.height - 80 - 16 + 1e-6);
+      }
+    }
+  });
+
+  it('does not zoom in wildly on a short track and keeps it centred', () => {
+    const view = buildView(nodesOf(), phone, 80, 16);
+    expect(view.scale).toBe(MAX_BUILD_SCALE);
+    expect(buildView(nodesOf('straight'), phone, 80, 16).scale).toBe(MAX_BUILD_SCALE);
+    expect(view.toScreen({ x: 0, y: 9.5 })).toEqual({ x: 422, y: 155 });
+  });
+});
+
+describe('playbackCamera', () => {
+  const focus = { x: 3, y: 4 };
+  const short = runOf(['straight', 'straight']);
+  const long = runOf(straights(MAX_PIECES));
+
+  it('keeps one static view per run and screen size while the rider is big enough', () => {
+    const camera = playbackCamera(40);
+    const view = camera(short, phone, focus);
+    expect(view.scale).toBeGreaterThanOrEqual(MIN_PLAYBACK_SCALE);
+    expect(camera(short, { ...phone }, { x: 0, y: 0 })).toBe(view);
+    expect(camera(short, { width: 915, height: 412 }, focus)).not.toBe(view);
+    expect(camera(runOf(['straight']), phone, focus)).not.toBe(view);
+  });
+
+  it('keeps the standing rider and the ground on screen on a very short track', () => {
+    const nodes = nodesOf('straight');
+    const view = playbackCamera(40)({ nodes, crash: undefined }, phone, focus);
+    expect(view.scale).toBe(MAX_BUILD_SCALE);
+    const head = view.toScreen({ x: 0, y: 10 + RIDER_HEIGHT });
+    const ground = view.toScreen({ x: 0, y: groundYOf(nodes) });
+    expect(head.y).toBeGreaterThanOrEqual(40);
+    expect(ground.y).toBeLessThanOrEqual(phone.height - 40);
+  });
+
+  it('clamps the zoom on a long track so the rider stays 32 px tall, centred', () => {
+    const view = playbackCamera(40)(long, phone, focus);
+    expect(view.scale).toBe(MIN_PLAYBACK_SCALE);
+    expect(view.scale * RIDER_HEIGHT).toBeCloseTo(32);
+    expect(view.toScreen(focus)).toEqual({ x: 422, y: 195 });
+    expect(view.toScreen({ x: 4, y: 5 })).toEqual({ x: 422 + view.scale, y: 195 - view.scale });
+  });
+});
+
+describe('following a run', () => {
+  const area = { width: 844, height: 310 };
+
+  it.each<[string, readonly PieceKind[]]>([
+    ['demo', DEMO_TRACK.pieces],
+    ...(Object.keys(PIECES) as PieceKind[]).map((kind): [string, PieceKind[]] => [
+      `full ${kind}`,
+      Array.from({ length: MAX_PIECES }, () => kind),
+    ]),
+  ])('keeps a readable rider on screen for the whole %s run', (_name, pieces) => {
+    const run = runOf(pieces);
+    const { ride, crash } = run;
+    const camera = playbackCamera(40);
+    const end = ride.time + (crash ? crash.crashEnd * 4 : 0) + 1;
+    for (let elapsed = 0; elapsed <= end; elapsed += 0.05) {
+      const focus = focusOf(playbackAt(ride, crash, elapsed));
+      const view = camera(run, area, focus);
+      const { x, y } = view.toScreen(focus);
+      expect(view.scale * RIDER_HEIGHT).toBeGreaterThanOrEqual(32 - 1e-6);
+      expect(x).toBeGreaterThanOrEqual(0);
+      expect(x).toBeLessThanOrEqual(area.width);
+      expect(y).toBeGreaterThanOrEqual(0);
+      expect(y).toBeLessThanOrEqual(area.height);
+    }
+  });
+
+  it('stays finite on a collapsed screen', () => {
+    const run = runOf(DEMO_TRACK.pieces);
+    const empty = { width: 0, height: 0 };
+    for (const view of [buildView(run.nodes, empty, 80, 16), playbackCamera(40)(run, empty, { x: 0, y: 0 })]) {
+      expect(Object.values(view.toScreen({ x: 1, y: 1 })).every(Number.isFinite)).toBe(true);
+    }
+  });
+});
+
+describe('focusOf', () => {
+  const run = runOf(DEMO_TRACK.pieces);
+  const torsoOf = (rider: Point & { heading: number }): Point => standingPose(rider, rider.heading).torso;
+
+  it('follows the standing torso during the ride', () => {
+    const playback = playbackAt(run.ride, run.crash, 0.5);
+    expect(playback.phase).toBe('ride');
+    expect(focusOf(playback)).toEqual(torsoOf(playback.phase === 'ride' ? playback.rider : { x: 0, y: 0, heading: 0 }));
+  });
+
+  it('follows the ragdoll torso during the crash and after it', () => {
+    for (const elapsed of [run.ride.time, 1000]) {
+      const playback = playbackAt(run.ride, run.crash, elapsed);
+      expect(focusOf(playback)).toBe('pose' in playback ? playback.pose?.torso : undefined);
+    }
+  });
+
+  it('follows the standing torso when a ride ends without a crash', () => {
+    const { ride, crash } = runOf(['straight']);
+    const playback = playbackAt(ride, crash, 1000);
+    const last = ride.samples.at(-1);
+    if (!last) throw new Error('expected samples');
+    expect(focusOf(playback)).toEqual(torsoOf(last));
+  });
+});
+
+describe('poseOf', () => {
+  it('stands the rider on the track during the ride', () => {
+    const { ride, crash } = runOf(DEMO_TRACK.pieces);
+    const playback = playbackAt(ride, crash, 0);
+    if (playback.phase !== 'ride') throw new Error('expected the ride');
+    expect(poseOf(playback)).toEqual(standingPose(playback.rider, playback.rider.heading));
   });
 });

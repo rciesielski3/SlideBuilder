@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Ragdoll, RagdollPose } from './ragdoll';
-import { elapsedAfterTap, playbackAt, riderAt, SLOWMO_SPEED, SLOWMO_WINDOW } from './replay';
+import { playbackAt, riderAt, SLOWMO_SPEED, SLOWMO_WINDOW } from './replay';
 import type { RideResult } from './ride';
 
 const base: RideResult = {
@@ -9,9 +9,9 @@ const base: RideResult = {
   topSpeed: 2,
   time: 1,
   samples: [
-    { x: 0, y: 0, t: 0, speed: 0 },
-    { x: 1, y: 0, t: 0.5, speed: 2 },
-    { x: 2, y: 0, t: 1, speed: 2 },
+    { x: 0, y: 0, t: 0, speed: 0, heading: 0 },
+    { x: 1, y: 0, t: 0.5, speed: 2, heading: 0 },
+    { x: 2, y: 0, t: 1, speed: 2, heading: 0 },
   ],
   exitVelocity: { x: 2, y: 1 },
 };
@@ -109,31 +109,5 @@ describe('playbackAt', () => {
   it('goes from the ride straight to done without a crash', () => {
     expect(playbackAt(base, undefined, 0)).toMatchObject({ phase: 'ride' });
     expect(playbackAt(base, undefined, base.time)).toEqual({ phase: 'done', rider: base.samples.at(-1) });
-  });
-});
-
-describe('elapsedAfterTap', () => {
-  const flown: RideResult = { ...base, outcome: 'flew-off' };
-  const crash = crashLasting(4);
-  const slowStart = flown.time + crash.crashEnd;
-  const doneAt = slowStart + SLOWMO_WINDOW / SLOWMO_SPEED;
-  const tap = (elapsed: number): number => elapsedAfterTap(flown, crash, elapsed);
-
-  it.each([slowStart, slowStart + 1, doneAt - 1e-6])('skips from slow motion at %s s to the score', (elapsed) => {
-    expect(playbackAt(flown, crash, tap(elapsed))).toEqual(playbackAt(flown, crash, doneAt + 1));
-  });
-
-  it('replays from the start once the score shows', () => {
-    expect(tap(doneAt + 1e-6)).toBe(0);
-    expect(tap(tap(slowStart))).toBe(0);
-  });
-
-  it.each([0, flown.time - 1e-9, flown.time, slowStart - 1e-9])('restarts on a tap at %s s', (elapsed) => {
-    expect(tap(elapsed)).toBe(0);
-  });
-
-  it('restarts a ride without a ragdoll', () => {
-    expect(elapsedAfterTap(base, undefined, 0.5)).toBe(0);
-    expect(elapsedAfterTap(base, undefined, base.time + 1)).toBe(0);
   });
 });

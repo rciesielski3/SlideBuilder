@@ -21,6 +21,11 @@ export interface TrackSpec {
   readonly pieces: readonly PieceKind[];
 }
 
+export const TRACK_START: Pick<TrackSpec, 'start' | 'startHeadingDeg'> = {
+  start: { x: 0, y: 10 },
+  startHeadingDeg: -40,
+};
+
 const ARC_STEPS = 6;
 const deg = (d: number): number => (d * Math.PI) / 180;
 

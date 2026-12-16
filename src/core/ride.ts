@@ -14,6 +14,7 @@ export interface RideParams {
 export interface RideSample extends Point {
   readonly t: number;
   readonly speed: number;
+  readonly heading: number;
 }
 
 export interface RideResult {
@@ -76,7 +77,7 @@ export const simulateRide = (nodes: readonly TrackNode[], params: RideParams = D
   let top = v;
 
   const sample = (): void => {
-    samples.push({ ...pointOn(span, s), t, speed: v });
+    samples.push({ ...pointOn(span, s), t, speed: v, heading: span.to.heading });
   };
 
   const finish = (outcome: Outcome): RideResult => {
