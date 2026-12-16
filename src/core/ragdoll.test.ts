@@ -21,7 +21,7 @@ import { buildTrack, type PieceKind, type Point, type TrackNode } from './track'
 import { boxCorners } from './utils/boxCorners';
 
 const lossless = { friction: 0, drag: 0 };
-// planck lets a limit give on a hard impact, and more so with the legs seated closer to their forward limit
+// planck lets a limit give on a hard impact
 const JOINT_SLACK = 0.4;
 const GAP_SLACK = 0.03;
 

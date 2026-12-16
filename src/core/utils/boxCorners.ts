@@ -1,8 +1,11 @@
-import type { Pose } from '../ragdoll';
 import type { Point } from '../track';
 import { rotate } from './rotate';
 
-export const boxCorners = ({ x, y, angle }: Pose, width: number, height: number): Point[] => {
+export const boxCorners = (
+  { x, y, angle }: Point & { readonly angle: number },
+  width: number,
+  height: number,
+): Point[] => {
   const corners = [
     [-1, -1],
     [1, -1],
