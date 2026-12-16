@@ -50,6 +50,7 @@ describe('build screen', () => {
     const state = built('straight');
     expect(tap(state)).toBe(state);
     expect(tap(state, 'build')).toBe(state);
+    expect(tap(state, 'replay')).toBe(state);
     expect(tick(state, 100)).toBe(state);
   });
 });
@@ -63,7 +64,7 @@ describe('playback', () => {
     const state = tick(flying, elapsed);
     if (state.screen !== 'playing') throw new Error('expected playback');
     expect(playbackAt(ride, crash, state.elapsed).phase).toBe(phase);
-    for (const button of [undefined, 'straight', 'undo', 'ride', 'build'] as const) {
+    for (const button of [undefined, 'straight', 'undo', 'ride', 'build', 'replay'] as const) {
       expect(tap(state, button)).toEqual(skipped);
     }
   });
@@ -101,11 +102,14 @@ describe('playback timing', () => {
 });
 
 describe('score screen', () => {
-  it.each([undefined, 'straight', 'undo', 'ride'] as const)('rides the same run again on a tap on %s', (button) => {
-    const again = tap(score, button);
-    expect(again).toMatchObject({ screen: 'playing', elapsed: 0, draft: flying.draft });
-    expect(again.screen === 'playing' && again.run).toBe(flying.run);
-  });
+  it.each([undefined, 'straight', 'undo', 'ride', 'replay'] as const)(
+    'rides the same run again on a tap on %s',
+    (button) => {
+      const again = tap(score, button);
+      expect(again).toMatchObject({ screen: 'playing', elapsed: 0, draft: flying.draft });
+      expect(again.screen === 'playing' && again.run).toBe(flying.run);
+    },
+  );
 
   it('goes back to build with the track kept on Build', () => {
     expect(tap(score, 'build')).toEqual({ screen: 'build', draft: flying.draft });
@@ -118,7 +122,7 @@ describe('score screen', () => {
     expect(edited.run.nodes.length).toBeLessThan(flying.run.nodes.length);
   });
 
-  it.each([undefined, 'build'] as const)('ignores the second tap of a double tap on %s', (button) => {
+  it.each([undefined, 'build', 'replay'] as const)('ignores the second tap of a double tap on %s', (button) => {
     expect(tap(skipped, button)).toBe(skipped);
     const almost = tick(skipped, SCORE_DWELL - 0.01);
     expect(tap(almost, button)).toBe(almost);
@@ -156,7 +160,7 @@ describe('isEnabled', () => {
     expect([isEnabled('bump', some), isEnabled('bump', full), isEnabled('undo', full)]).toEqual([true, false, true]);
   });
 
-  it('keeps Build available', () => {
-    expect(isEnabled('build', initialFlow.draft)).toBe(true);
+  it('keeps Build and replay available', () => {
+    expect([isEnabled('build', initialFlow.draft), isEnabled('replay', initialFlow.draft)]).toEqual([true, true]);
   });
 });

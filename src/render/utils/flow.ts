@@ -13,7 +13,7 @@ import {
 // without it the second tap of a double tap that skipped the ride would start the next one
 export const SCORE_DWELL = 0.5;
 
-export type ButtonId = PieceKind | 'undo' | 'ride' | 'build';
+export type ButtonId = PieceKind | 'undo' | 'ride' | 'build' | 'replay';
 
 export type FlowState =
   | { readonly screen: 'build'; readonly draft: TrackDraft }
@@ -26,7 +26,7 @@ export type FlowEvent =
 export const initialFlow: FlowState = { screen: 'build', draft: emptyDraft };
 
 export const isEnabled = (id: ButtonId, draft: TrackDraft): boolean => {
-  if (id === 'build') return true;
+  if (id === 'build' || id === 'replay') return true;
   if (id === 'ride') return canRide(draft);
   return (id === 'undo' ? undo(draft) : addPiece(draft, id)) !== draft;
 };
@@ -39,7 +39,7 @@ export const isScoreReady = (state: FlowState): boolean => state.screen === 'sco
 
 const edit = (state: FlowState, button: ButtonId | undefined): FlowState => {
   const { draft } = state;
-  if (button === undefined || button === 'build') return state;
+  if (button === undefined || button === 'build' || button === 'replay') return state;
   if (button === 'ride') {
     const run = rideDraft(draft);
     return run ? play(draft, run) : state;

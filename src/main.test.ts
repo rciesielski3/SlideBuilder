@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BackToExitOptions } from './platform/backButton';
 import { HINT_EVENT } from './render/scenes/RideScene';
+import { STRINGS } from './render/strings';
+import { PALETTE } from './render/theme';
 
 const mocks = vi.hoisted(() => ({
   createGame: vi.fn<(config: unknown) => void>(),
@@ -48,6 +50,10 @@ describe('app bootstrap', () => {
     );
   });
 
+  it('paints the canvas with the theme background', () => {
+    expect(mocks.createGame).toHaveBeenCalledWith(expect.objectContaining({ backgroundColor: PALETTE.sky }));
+  });
+
   it('locks the orientation once', () => {
     expect(mocks.lockLandscape).toHaveBeenCalledTimes(1);
   });
@@ -61,7 +67,7 @@ describe('app bootstrap', () => {
 
   it('shows the exit hint for exactly as long as a second press can exit', () => {
     backOptions().onHint();
-    expect(mocks.emit).toHaveBeenCalledWith(HINT_EVENT, 'Press back again to exit', backOptions().windowMs);
+    expect(mocks.emit).toHaveBeenCalledWith(HINT_EVENT, STRINGS.exitHint, backOptions().windowMs);
   });
 
   it('boots the ride scene', async () => {
