@@ -1,0 +1,132 @@
+import type { Outcome, PieceKind, Point } from '../core';
+import { vectors, type Gfx } from './draw';
+import { PALETTE } from './theme';
+import type { ButtonId } from './utils/flow';
+import type { Button, CardLayout, Rect } from './utils/layout';
+import { pieceIcon } from './utils/pieceIcon';
+import type { Size } from './utils/view';
+
+const RADIUS = 14;
+const PANEL_ALPHA = 0.75;
+const BACKDROP_ALPHA = 0.55;
+const DISABLED_ALPHA = 0.3;
+const ICON_SIZE = 48;
+
+export interface ButtonLook {
+  readonly isDimmed: (id: ButtonId) => boolean;
+  readonly pressed: ButtonId | undefined;
+}
+
+export const drawPanel = (gfx: Gfx, { x, y, width, height }: Rect): void => {
+  gfx.fillStyle(PALETTE.surface, PANEL_ALPHA).fillRoundedRect(x, y, width, height, RADIUS);
+};
+
+export const drawStrips = (gfx: Gfx, strips: readonly Rect[]): void => {
+  gfx.fillStyle(PALETTE.strip, 1);
+  for (const { x, y, width, height } of strips) gfx.fillRect(x, y, width, height);
+};
+
+const polygon = (gfx: Gfx, { x, y }: Point, colour: number, alpha: number, offsets: [number, number][]): void => {
+  const points = offsets.map(([dx, dy]) => ({ x: x + dx, y: y + dy }));
+  gfx.fillStyle(colour, alpha).fillPoints(vectors(points), true);
+};
+
+const drawPiece = (gfx: Gfx, kind: PieceKind, { x, y }: Point, alpha: number): void => {
+  const points = pieceIcon(kind, ICON_SIZE).map((p) => ({ x: x + p.x - ICON_SIZE / 2, y: y + p.y - ICON_SIZE / 2 }));
+  gfx.lineStyle(6, PALETTE.track, alpha).strokePoints(vectors(points));
+  gfx.fillStyle(PALETTE.ink, alpha);
+  for (const end of [...points.slice(0, 1), ...points.slice(-1)]) gfx.fillCircle(end.x, end.y, 4);
+};
+
+const drawIcon = (gfx: Gfx, id: ButtonId, centre: Point, alpha: number): void => {
+  const { x, y } = centre;
+  switch (id) {
+    case 'ride':
+      polygon(gfx, centre, PALETTE.go, alpha, [
+        [-12, -18],
+        [18, 0],
+        [-12, 18],
+      ]);
+      return;
+    case 'undo':
+      gfx.lineStyle(6, PALETTE.ink, alpha).beginPath();
+      gfx.arc(x, y + 3, 14, Math.PI, Math.PI * 2.5).strokePath();
+      polygon(gfx, centre, PALETTE.ink, alpha, [
+        [-25, 2],
+        [-3, 2],
+        [-14, 17],
+      ]);
+      return;
+    case 'build':
+      gfx.lineStyle(7, PALETTE.ink, alpha).lineBetween(x - 14, y + 16, x + 4, y - 2);
+      polygon(gfx, centre, PALETTE.track, alpha, [
+        [-6, -12],
+        [4, -22],
+        [22, -4],
+        [12, 6],
+      ]);
+      return;
+    case 'replay':
+      gfx.lineStyle(5, PALETTE.go, alpha).beginPath();
+      gfx.arc(x, y, 13, 0, Math.PI * 1.5).strokePath();
+      polygon(gfx, centre, PALETTE.go, alpha, [
+        [0, -22],
+        [13, -13],
+        [0, -4],
+      ]);
+      return;
+    default:
+      drawPiece(gfx, id, centre, alpha);
+  }
+};
+
+export const drawButtons = (
+  gfx: Gfx,
+  buttons: readonly Button[],
+  { isDimmed, pressed }: ButtonLook,
+  icons: Partial<Record<ButtonId, Point>> = {},
+): void => {
+  for (const { id, x, y, width, height } of buttons) {
+    const alpha = isDimmed(id) ? DISABLED_ALPHA : 1;
+    gfx.fillStyle(id === pressed ? PALETTE.head : PALETTE.surface, alpha).fillRoundedRect(x, y, width, height, RADIUS);
+    gfx.lineStyle(2, PALETTE.ink, alpha).strokeRoundedRect(x, y, width, height, RADIUS);
+    drawIcon(gfx, id, icons[id] ?? { x: x + width / 2, y: y + height / 2 }, alpha);
+  }
+};
+
+const drawOutcome = (gfx: Gfx, outcome: Outcome, centre: Point): void => {
+  const { x, y } = centre;
+  switch (outcome) {
+    case 'finished':
+      polygon(gfx, centre, PALETTE.star, 1, [
+        [0, -20],
+        [5, -7],
+        [19, -6],
+        [8, 3],
+        [12, 17],
+        [0, 9],
+        [-12, 17],
+        [-8, 3],
+        [-19, -6],
+        [-5, -7],
+      ]);
+      return;
+    case 'flew-off':
+      gfx.lineStyle(8, PALETTE.fail, 1);
+      gfx.lineBetween(x - 14, y - 14, x + 14, y + 14).lineBetween(x - 14, y + 14, x + 14, y - 14);
+      return;
+    case 'stalled':
+      gfx.fillStyle(PALETTE.ink, 1);
+      for (const dx of [-12, 4]) gfx.fillRect(x + dx, y - 15, 8, 30);
+      return;
+    case 'timeout':
+      gfx.lineStyle(4, PALETTE.ink, 1).strokeCircle(x, y, 17);
+      gfx.lineBetween(x, y, x, y - 11).lineBetween(x, y, x + 9, y);
+  }
+};
+
+export const drawCard = (gfx: Gfx, screen: Size, { card }: CardLayout, result: Outcome, icon: Point): void => {
+  gfx.fillStyle(PALETTE.ink, BACKDROP_ALPHA).fillRect(0, 0, screen.width, screen.height);
+  gfx.fillStyle(PALETTE.surface, 1).fillRoundedRect(card.x, card.y, card.width, card.height, RADIUS);
+  drawOutcome(gfx, result, icon);
+};

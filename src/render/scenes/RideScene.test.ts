@@ -1,13 +1,39 @@
-import { describe, expect, it, vi } from 'vitest';
-import { buttonLayout } from '../utils/layout';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { STRINGS } from '../strings';
+import { hudLayout, type Button } from '../utils/layout';
 import { HINT_EVENT, RideScene } from './RideScene';
 
 const publishState = vi.hoisted(() =>
-  vi.fn<(state: { pieceCount: number; screen: string; outcome?: string; crashMs?: number }) => void>(),
+  vi.fn<
+    (state: {
+      pieceCount: number;
+      screen: string;
+      outcome?: string;
+      crashMs?: number;
+      buttons: readonly Button[];
+    }) => void
+  >(),
 );
 
+const insets = vi.hoisted(() => ({ top: 0, right: 0, bottom: 0, left: 0 }));
+const world = vi.hoisted(() => ({ drawRider: vi.fn(), drawWorld: vi.fn() }));
+const draw = vi.hoisted(() => ({
+  drawButtons:
+    vi.fn<
+      (gfx: unknown, buttons: unknown, look: { pressed: string | undefined; isDimmed: (id: string) => boolean }) => void
+    >(),
+  drawCard: vi.fn(),
+  drawPanel: vi.fn(),
+  drawStrips: vi.fn(),
+}));
+const written = vi.hoisted(() => new Set<{ text: string }>());
+
 vi.mock('../debugState', () => ({ publishState, logCrashTime: vi.fn() }));
-vi.mock('../draw', () => ({ drawBar: vi.fn(), drawButtons: vi.fn(), drawRider: vi.fn(), drawWorld: vi.fn() }));
+vi.mock('../draw', () => world);
+vi.mock('../drawHud', () => draw);
+vi.mock('../../platform/safeArea', () => ({
+  readSafeArea: (): object => ({ ...insets }),
+}));
 vi.mock('phaser', () => {
   type Listener = (...args: unknown[]) => void;
   class EventEmitter {
@@ -30,11 +56,21 @@ vi.mock('phaser', () => {
       return this.listeners.get(name)?.size ?? 0;
     }
   }
-  const text = {
-    setOrigin: (): object => text,
-    setText: (): object => text,
-    setWordWrapWidth: (): object => text,
-    setPosition: (): object => text,
+  const createText = (): object => {
+    const text = {
+      text: '',
+      width: 80,
+      setOrigin: (): object => text,
+      setStroke: (): object => text,
+      setText: (value: string): object => {
+        text.text = value;
+        return text;
+      },
+      setWordWrapWidth: (): object => text,
+      setPosition: (): object => text,
+    };
+    written.add(text);
+    return text;
   };
   const timer = { remove: vi.fn() };
   class Scene {
@@ -42,7 +78,7 @@ vi.mock('phaser', () => {
     readonly input = new EventEmitter();
     readonly scale = Object.assign(new EventEmitter(), { width: 844, height: 390 });
     readonly game = { events: new EventEmitter() };
-    readonly add = { graphics: (): object => ({ clear: vi.fn() }), text: (): object => text };
+    readonly add = { graphics: (): object => ({ clear: vi.fn() }), text: createText };
     readonly time = { delayedCall: (): typeof timer => timer };
     readonly timer = timer;
   }
@@ -56,9 +92,10 @@ interface Emitter {
 
 interface FakeScene {
   create: () => void;
+  update: (time: number, deltaMs: number) => void;
   events: Emitter;
   input: Emitter;
-  scale: Emitter;
+  scale: Emitter & { width: number; height: number };
   game: { events: Emitter };
   timer: { remove: () => void };
 }
@@ -69,18 +106,42 @@ const start = (): FakeScene => {
   return scene;
 };
 
+const pointer = (id: string, wasCanceled = false): object => {
+  const button = publishState.mock.lastCall?.[0].buttons.find((b) => b.id === id);
+  if (!button) throw new Error(`no ${id} button`);
+  return { x: button.x, y: button.y, wasCanceled, getDistance: () => 0 };
+};
+
+const tap = (scene: FakeScene, ...ids: readonly string[]): void => {
+  for (const id of ids) scene.input.emit('pointerup', pointer(id));
+};
+
+const pressed = (): string | undefined => draw.drawButtons.mock.lastCall?.[2].pressed;
+const onScreen = (): string[] => [...written].map((t) => t.text).filter(Boolean);
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  written.clear();
+  Object.assign(insets, { top: 0, right: 0, bottom: 0, left: 0 });
+});
+
+const published = (): readonly Button[] => publishState.mock.lastCall?.[0].buttons ?? [];
+const dimmed = (): boolean[] => ['ride', 'undo'].map((id) => draw.drawButtons.mock.lastCall?.[2].isDimmed(id) ?? false);
+
 describe('RideScene', () => {
   it('leaves no listeners or timers behind on shutdown', () => {
     const scene = start();
     const listeners = (): number[] => [
+      scene.input.listenerCount('pointerdown'),
       scene.input.listenerCount('pointerup'),
+      scene.input.listenerCount('pointerupoutside'),
       scene.scale.listenerCount('resize'),
       scene.game.events.listenerCount(HINT_EVENT),
     ];
     scene.game.events.emit(HINT_EVENT, 'hint', 100);
-    expect(listeners()).toEqual([1, 1, 1]);
+    expect(listeners()).toEqual([1, 1, 1, 1, 1]);
     scene.events.emit('shutdown');
-    expect(listeners()).toEqual([0, 0, 0]);
+    expect(listeners()).toEqual([0, 0, 0, 0, 0]);
     expect(scene.timer.remove).toHaveBeenCalled();
   });
 
@@ -89,11 +150,7 @@ describe('RideScene', () => {
     ['publishes no', 'finished', ['straight'], false],
   ] as const)('%s crash time for a ride that %s', (_verb, _outcome, pieces, crashed) => {
     const scene = start();
-    for (const id of [...pieces, 'ride']) {
-      const button = buttonLayout('build', { width: 844, height: 390 }).find((b) => b.id === id);
-      if (!button) throw new Error(`no ${id} button`);
-      scene.input.emit('pointerup', { x: button.x, y: button.y, wasCanceled: false, getDistance: () => 0 });
-    }
+    tap(scene, ...pieces, 'ride');
     const published = publishState.mock.lastCall?.[0];
     expect(published).toMatchObject({ screen: 'playing', outcome: crashed ? 'flew-off' : 'finished' });
     expect(published && 'crashMs' in published).toBe(crashed);
@@ -101,14 +158,107 @@ describe('RideScene', () => {
 
   it('presses a button on a tap but not on a cancelled pointer', () => {
     const scene = start();
-    const [straight] = buttonLayout('build', { width: 844, height: 390 });
-    if (!straight) throw new Error('expected buttons');
-    const release = (wasCanceled: boolean): void => {
-      scene.input.emit('pointerup', { x: straight.x, y: straight.y, wasCanceled, getDistance: () => 0 });
-    };
-    release(true);
+    scene.input.emit('pointerup', pointer('straight', true));
     expect(publishState).toHaveBeenLastCalledWith(expect.objectContaining({ pieceCount: 0 }));
-    release(false);
+    tap(scene, 'straight');
     expect(publishState).toHaveBeenLastCalledWith(expect.objectContaining({ pieceCount: 1 }));
+  });
+
+  it.each([
+    ['release', 'pointerup', false],
+    ['cancel', 'pointerup', true],
+    ['release outside the canvas', 'pointerupoutside', false],
+  ])('shows the pressed state until a %s', (_name, event, wasCanceled) => {
+    const scene = start();
+    scene.input.emit('pointerdown', pointer('straight'));
+    expect(pressed()).toBe('straight');
+    scene.input.emit(event, pointer('straight', wasCanceled));
+    expect(pressed()).toBeUndefined();
+  });
+
+  it.each([
+    ['the button in the next row', 'straight', 'bump'],
+    ['an enabled button from a disabled one', 'undo', 'straight'],
+  ])('does nothing when a tap slides onto %s', (_name, from, to) => {
+    const scene = start();
+    scene.input.emit('pointerdown', pointer(from));
+    scene.input.emit('pointerup', pointer(to));
+    expect(publishState).toHaveBeenLastCalledWith(expect.objectContaining({ pieceCount: 0 }));
+    expect(pressed()).toBeUndefined();
+  });
+
+  it('fires the button when the press and the release hit it', () => {
+    const scene = start();
+    scene.input.emit('pointerdown', pointer('straight'));
+    tap(scene, 'straight');
+    expect(publishState).toHaveBeenLastCalledWith(expect.objectContaining({ pieceCount: 1 }));
+  });
+
+  it('does not press a disabled button', () => {
+    const scene = start();
+    draw.drawButtons.mockClear();
+    scene.input.emit('pointerdown', pointer('undo'));
+    expect(draw.drawButtons).not.toHaveBeenCalled();
+  });
+
+  it('hides the score while riding and shows it on a card afterwards', () => {
+    const scene = start();
+    tap(scene, 'straight', 'ride');
+    scene.update(0, 16);
+    expect(onScreen()).toEqual([expect.stringContaining(STRINGS.speedUnit)]);
+    expect(draw.drawCard).not.toHaveBeenCalled();
+    scene.input.emit('pointerup', { x: 1, y: 1, wasCanceled: false, getDistance: () => 0 });
+    expect(draw.drawCard).toHaveBeenCalled();
+    expect(onScreen()).toEqual(
+      expect.arrayContaining([STRINGS.outcome.finished, STRINGS.score, STRINGS.build, STRINGS.replay]),
+    );
+  });
+
+  it('dims Ride and Undo until there is a piece', () => {
+    const scene = start();
+    expect(dimmed()).toEqual([true, true]);
+    tap(scene, 'straight');
+    expect(dimmed()).toEqual([false, false]);
+  });
+
+  it('moves the buttons with the safe area and the screen size, and can release a press afterwards', () => {
+    Object.assign(insets, { left: 48, bottom: 16 });
+    const scene = start();
+    const barFor = (width: number, height: number): readonly Button[] =>
+      hudLayout({ width, height }, insets).pieceButtons;
+    expect(published()).toEqual(barFor(844, 390));
+
+    scene.input.emit('pointerdown', pointer('straight'));
+    Object.assign(insets, { left: 0, bottom: 40 });
+    Object.assign(scene.scale, { width: 390, height: 844 });
+    scene.scale.emit('resize');
+    expect(published()).toEqual(barFor(390, 844));
+    scene.input.emit('pointerupoutside');
+    expect(pressed()).toBeUndefined();
+  });
+
+  it('paints the opaque strips over the track and the rider', () => {
+    const scene = start();
+    tap(scene, 'straight', 'ride');
+    for (const under of [world.drawWorld, world.drawRider]) {
+      expect(under.mock.invocationCallOrder.at(-1)).toBeLessThan(draw.drawStrips.mock.invocationCallOrder.at(-1) ?? 0);
+    }
+  });
+
+  it('shows the score and top speed, then replays or goes back to build', () => {
+    const scene = start();
+    tap(scene, 'straight', 'ride');
+    scene.input.emit('pointerup', { x: 1, y: 1, wasCanceled: false, getDistance: () => 0 });
+    const { score } = publishState.mock.lastCall?.[0] as { score?: number };
+    expect(onScreen()).toEqual(
+      expect.arrayContaining([String(score), expect.stringMatching(new RegExp(`^${STRINGS.topSpeed} \\d+ `))]),
+    );
+    scene.update(0, 600);
+    tap(scene, 'replay');
+    expect(publishState).toHaveBeenLastCalledWith(expect.objectContaining({ screen: 'playing', rides: 2 }));
+    scene.input.emit('pointerup', { x: 1, y: 1, wasCanceled: false, getDistance: () => 0 });
+    scene.update(0, 600);
+    tap(scene, 'build');
+    expect(publishState).toHaveBeenLastCalledWith(expect.objectContaining({ screen: 'build', pieceCount: 1 }));
   });
 });

@@ -14,7 +14,7 @@ describe('boundsPoints', () => {
     const crash = simulateRagdoll(nodes, simulateRide(nodes));
     if (!crash) throw new Error('demo track must fly off');
     const screen = { width: 800, height: 360 };
-    const view = fitBounds(boundsPoints(nodes, crash), screen, 60);
+    const view = fitBounds(boundsPoints(nodes, crash), screen, { top: 60, right: 60, bottom: 60, left: 60 });
     const world = [
       ...crash.frames.flatMap((frame) => Object.values(frame.pose)),
       { x: nodes[0]?.x ?? 0, y: crash.groundY },

@@ -26,7 +26,7 @@ describe('hudText', () => {
   };
 
   it('is empty while building', () => {
-    expect(hudText(initialFlow)).toEqual({ label: '', speed: '' });
+    expect(hudText(initialFlow)).toEqual({ speed: '', result: undefined });
   });
 
   it('shows the current speed while riding', () => {
@@ -34,8 +34,8 @@ describe('hudText', () => {
     if (!sample) throw new Error('expected samples');
     expect(sample.speed).toBeGreaterThan(1);
     expect(hudText({ ...flown, elapsed: sample.t + 1e-9 })).toEqual({
-      label: '',
       speed: `${String(toKmh(sample.speed))} km/h`,
+      result: undefined,
     });
   });
 
@@ -45,26 +45,33 @@ describe('hudText', () => {
     expect(at(ride.time + crash.crashEnd)).toEqual(['slowmo', '']);
   });
 
-  it('shows the top speed with the result on the score screen', () => {
-    const score = tap(flown);
-    expect(hudText(score)).toEqual({
-      label: `FLEW-OFF  score ${String(flown.run.score)}  top ${String(toKmh(ride.topSpeed))} km/h  (tap to ride again)`,
+  it('shows the result with the top speed on the score screen', () => {
+    expect(hudText(tap(flown))).toEqual({
       speed: '',
+      result: {
+        outcome: 'flew-off',
+        outcomeLabel: 'Wywrotka!',
+        score: String(flown.run.score),
+        topSpeed: `Maks. ${String(toKmh(ride.topSpeed))} km/h`,
+      },
     });
   });
 
   it('hides the speed once a finished ride ends and keeps its top speed for the score', () => {
     const done = riding('straight');
     expect(done.run.ride.outcome).toBe('finished');
-    expect(hudText({ ...done, elapsed: done.run.ride.time })).toEqual({ label: '', speed: '' });
-    expect(hudText(tap(done)).label).toContain(`FINISHED  score ${String(done.run.score)}  top `);
-    expect(hudText(tap(done)).label).toContain(`top ${String(toKmh(done.run.ride.topSpeed))} km/h`);
+    expect(hudText({ ...done, elapsed: done.run.ride.time })).toEqual({ speed: '', result: undefined });
+    expect(hudText(tap(done)).result).toMatchObject({
+      outcomeLabel: 'Meta!',
+      score: String(done.run.score),
+      topSpeed: `Maks. ${String(toKmh(done.run.ride.topSpeed))} km/h`,
+    });
   });
 
-  it('never draws the live speed and the score label together', () => {
+  it('never gives away the score while riding, nor draws the live speed with the result', () => {
     if (!crash) throw new Error('expected a crash');
     const times = Array.from({ length: 200 }, (_, i) => (i / 199) * (ride.time + 2 * crash.crashEnd));
-    const huds = [...times.map((elapsed) => hudText({ ...flown, elapsed })), hudText(tap(flown))];
-    expect(huds.filter((hud) => hud.label && hud.speed)).toEqual([]);
+    expect(times.filter((elapsed) => hudText({ ...flown, elapsed }).result)).toEqual([]);
+    expect(hudText(tap(flown)).speed).toBe('');
   });
 });

@@ -1,0 +1,18 @@
+import type { Outcome } from '../core';
+
+const OUTCOMES: Readonly<Record<Outcome, string>> = {
+  finished: 'Meta!',
+  'flew-off': 'Wywrotka!',
+  stalled: 'Utknął',
+  timeout: 'Koniec czasu',
+};
+
+export const STRINGS = {
+  exitHint: 'Naciśnij wstecz jeszcze raz, aby wyjść',
+  replay: 'Jeszcze raz',
+  build: 'Buduj',
+  score: 'Wynik',
+  topSpeed: 'Maks.',
+  speedUnit: 'km/h',
+  outcome: OUTCOMES,
+} as const;

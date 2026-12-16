@@ -8,6 +8,7 @@ import {
   type RagdollPose,
   type TrackNode,
 } from '../../core';
+import type { Insets } from '../../platform/safeArea';
 import { boundsPoints } from './ragdollView';
 
 export interface Size {
@@ -26,14 +27,15 @@ const boundsOf = (points: readonly Point[]): { minX: number; maxX: number; minY:
   return { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
 };
 
-export const fitBounds = (points: readonly Point[], screen: Size, margin: number): ViewTransform => {
+export const fitBounds = (points: readonly Point[], screen: Size, insets: Insets): ViewTransform => {
   const { minX, maxX, minY, maxY } = boundsOf(points);
   const worldW = maxX - minX || 1;
   const worldH = maxY - minY || 1;
-  const scale = Math.max(0, Math.min((screen.width - 2 * margin) / worldW, (screen.height - 2 * margin) / worldH));
+  const { top, right, bottom, left } = insets;
+  const scale = Math.max(0, Math.min((screen.width - left - right) / worldW, (screen.height - top - bottom) / worldH));
   return {
     scale,
-    toScreen: (p) => ({ x: margin + (p.x - minX) * scale, y: margin + (maxY - p.y) * scale }),
+    toScreen: (p) => ({ x: left + (p.x - minX) * scale, y: top + (maxY - p.y) * scale }),
   };
 };
 
@@ -49,23 +51,19 @@ const centredOn = (focus: Point, at: Point, scale: number): ViewTransform => ({
 const towerBase = (nodes: readonly TrackNode[]): Point[] =>
   nodes.slice(0, 1).map(({ x }) => ({ x, y: groundYOf(nodes) }));
 
-const centredFit = (points: readonly Point[], screen: Size, margin: number): ViewTransform => {
+const centreOf = (screen: Size, { top, right, bottom, left }: Insets): Point => ({
+  x: (left + screen.width - right) / 2,
+  y: (top + screen.height - bottom) / 2,
+});
+
+const centredFit = (points: readonly Point[], screen: Size, insets: Insets): ViewTransform => {
   const { minX, maxX, minY, maxY } = boundsOf(points);
-  const scale = Math.min(fitBounds(points, screen, margin).scale, MAX_BUILD_SCALE);
-  return centredOn(
-    { x: (minX + maxX) / 2, y: (minY + maxY) / 2 },
-    { x: screen.width / 2, y: screen.height / 2 },
-    scale,
-  );
+  const scale = Math.min(fitBounds(points, screen, insets).scale, MAX_BUILD_SCALE);
+  return centredOn({ x: (minX + maxX) / 2, y: (minY + maxY) / 2 }, centreOf(screen, insets), scale);
 };
 
-export const buildView = (
-  nodes: readonly TrackNode[],
-  screen: Size,
-  barHeight: number,
-  margin: number,
-): ViewTransform =>
-  centredFit([...nodes, ...towerBase(nodes)], { width: screen.width, height: screen.height - barHeight }, margin);
+export const buildView = (nodes: readonly TrackNode[], screen: Size, insets: Insets): ViewTransform =>
+  centredFit([...nodes, ...towerBase(nodes)], screen, insets);
 
 export const poseOf = (playback: Playback): RagdollPose => {
   if (!('rider' in playback)) return playback.pose;
@@ -75,18 +73,25 @@ export const poseOf = (playback: Playback): RagdollPose => {
 
 export const focusOf = (playback: Playback): Point => poseOf(playback).torso;
 
-type PlaybackCamera = (run: Pick<DraftRun, 'nodes' | 'crash'>, screen: Size, focus: Point) => ViewTransform;
+type PlaybackCamera = (
+  run: Pick<DraftRun, 'nodes' | 'crash'>,
+  screen: Size,
+  insets: Insets,
+  focus: Point,
+) => ViewTransform;
 
-export const playbackCamera = (margin: number): PlaybackCamera => {
-  let cached: { run: Parameters<PlaybackCamera>[0]; screen: Size; fit: ViewTransform } | undefined;
-  return (run, screen, focus) => {
-    if (cached?.run !== run || cached.screen.width !== screen.width || cached.screen.height !== screen.height) {
+export const playbackCamera = (): PlaybackCamera => {
+  let cached: { run: Parameters<PlaybackCamera>[0]; key: string; fit: ViewTransform } | undefined;
+  return (run, screen, insets, focus) => {
+    const { top, right, bottom, left } = insets;
+    const key = [screen.width, screen.height, top, right, bottom, left].join();
+    if (cached?.run !== run || cached.key !== key) {
       const { nodes, crash } = run;
       const headroom = nodes.map(({ x, y }) => ({ x, y: y + RIDER_HEIGHT }));
       const points = [...boundsPoints(nodes, crash), ...towerBase(nodes), ...headroom];
-      cached = { run, screen, fit: centredFit(points, screen, margin) };
+      cached = { run, key, fit: centredFit(points, screen, insets) };
     }
     if (cached.fit.scale >= MIN_PLAYBACK_SCALE) return cached.fit;
-    return centredOn(focus, { x: screen.width / 2, y: screen.height / 2 }, MIN_PLAYBACK_SCALE);
+    return centredOn(focus, centreOf(screen, insets), MIN_PLAYBACK_SCALE);
   };
 };

@@ -14,7 +14,11 @@ import {
   type PieceKind,
   type Point,
 } from '../../core';
+import type { Insets } from '../../platform/safeArea';
 import { buildView, fitBounds, focusOf, MAX_BUILD_SCALE, MIN_PLAYBACK_SCALE, playbackCamera, poseOf } from './view';
+
+const uniform = (size: number): Insets => ({ top: size, right: size, bottom: size, left: size });
+const barred = (margin: number): Insets => ({ ...uniform(margin), bottom: 80 + margin });
 
 const box = [
   { x: 0, y: 0 },
@@ -23,14 +27,14 @@ const box = [
 
 describe('fitBounds', () => {
   it('maps the world bounds into the screen inside the margin, y flipped', () => {
-    const view = fitBounds(box, { width: 120, height: 70 }, 10);
+    const view = fitBounds(box, { width: 120, height: 70 }, uniform(10));
     expect(view.scale).toBe(10);
     expect(view.toScreen({ x: 0, y: 5 })).toEqual({ x: 10, y: 10 });
     expect(view.toScreen({ x: 10, y: 0 })).toEqual({ x: 110, y: 60 });
   });
 
   it('uses the tighter axis so the whole track stays visible', () => {
-    expect(fitBounds(box, { width: 1000, height: 70 }, 10).scale).toBe(10);
+    expect(fitBounds(box, { width: 1000, height: 70 }, uniform(10)).scale).toBe(10);
   });
 
   it('handles a degenerate, flat track without dividing by zero', () => {
@@ -40,17 +44,23 @@ describe('fitBounds', () => {
         { x: 4, y: 0 },
       ],
       { width: 100, height: 100 },
-      10,
+      uniform(10),
     );
     expect(Number.isFinite(view.scale)).toBe(true);
   });
 
   it('handles a single point without dividing by zero', () => {
-    expect(Number.isFinite(fitBounds([{ x: 1, y: 1 }], { width: 100, height: 100 }, 10).scale)).toBe(true);
+    expect(Number.isFinite(fitBounds([{ x: 1, y: 1 }], { width: 100, height: 100 }, uniform(10)).scale)).toBe(true);
   });
 
   it('never returns a negative scale on a tiny screen', () => {
-    expect(fitBounds(box, { width: 10, height: 10 }, 10).scale).toBe(0);
+    expect(fitBounds(box, { width: 10, height: 10 }, uniform(10)).scale).toBe(0);
+  });
+
+  it('fits into the area left by uneven insets', () => {
+    const view = fitBounds(box, { width: 130, height: 100 }, { top: 30, right: 10, bottom: 20, left: 20 });
+    expect(view.toScreen({ x: 0, y: 5 })).toEqual({ x: 20, y: 30 });
+    expect(view.toScreen({ x: 10, y: 0 })).toEqual({ x: 120, y: 80 });
   });
 
   it.each([
@@ -59,7 +69,7 @@ describe('fitBounds', () => {
     ['square', { width: 800, height: 800 }],
     ['portrait', { width: 400, height: 900 }],
   ])('keeps the track inside the margin on a %s screen, touching one far edge', (_name, screen) => {
-    const view = fitBounds(box, screen, 10);
+    const view = fitBounds(box, screen, uniform(10));
     const topLeft = view.toScreen({ x: 0, y: 5 });
     const bottomRight = view.toScreen({ x: 10, y: 0 });
     expect(topLeft).toEqual({ x: 10, y: 10 });
@@ -86,7 +96,7 @@ describe('buildView', () => {
     ['full draft', nodesOf(...straights(MAX_PIECES))],
   ])('shows the whole %s track and tower above the bar', (_name, nodes) => {
     for (const screen of [phone, { width: 390, height: 844 }]) {
-      const view = buildView(nodes, screen, 80, 16);
+      const view = buildView(nodes, screen, barred(16));
       for (const point of [...nodes, { x: 0, y: groundYOf(nodes) }]) {
         const { x, y } = view.toScreen(point);
         expect(x).toBeGreaterThanOrEqual(16 - 1e-6);
@@ -98,9 +108,9 @@ describe('buildView', () => {
   });
 
   it('does not zoom in wildly on a short track and keeps it centred', () => {
-    const view = buildView(nodesOf(), phone, 80, 16);
+    const view = buildView(nodesOf(), phone, barred(16));
     expect(view.scale).toBe(MAX_BUILD_SCALE);
-    expect(buildView(nodesOf('straight'), phone, 80, 16).scale).toBe(MAX_BUILD_SCALE);
+    expect(buildView(nodesOf('straight'), phone, barred(16)).scale).toBe(MAX_BUILD_SCALE);
     expect(view.toScreen({ x: 0, y: 9.5 })).toEqual({ x: 422, y: 155 });
   });
 });
@@ -111,17 +121,19 @@ describe('playbackCamera', () => {
   const long = runOf(straights(MAX_PIECES));
 
   it('keeps one static view per run and screen size while the rider is big enough', () => {
-    const camera = playbackCamera(40);
-    const view = camera(short, phone, focus);
+    const camera = playbackCamera();
+    const view = camera(short, phone, uniform(40), focus);
     expect(view.scale).toBeGreaterThanOrEqual(MIN_PLAYBACK_SCALE);
-    expect(camera(short, { ...phone }, { x: 0, y: 0 })).toBe(view);
-    expect(camera(short, { width: 915, height: 412 }, focus)).not.toBe(view);
-    expect(camera(runOf(['straight']), phone, focus)).not.toBe(view);
+    expect(camera(short, { ...phone }, uniform(40), { x: 0, y: 0 })).toBe(view);
+    expect(camera(short, { width: 915, height: 412 }, uniform(40), focus)).not.toBe(view);
+    expect(camera(runOf(['straight']), phone, uniform(40), focus)).not.toBe(view);
+    const cached = camera(short, phone, uniform(40), focus);
+    expect(camera(short, phone, barred(40), focus)).not.toBe(cached);
   });
 
   it('keeps the seated rider and the ground on screen on a very short track', () => {
     const nodes = nodesOf('straight');
-    const view = playbackCamera(40)({ nodes, crash: undefined }, phone, focus);
+    const view = playbackCamera()({ nodes, crash: undefined }, phone, uniform(40), focus);
     expect(view.scale).toBe(MAX_BUILD_SCALE);
     const head = view.toScreen({ x: 0, y: 10 + RIDER_HEIGHT });
     const ground = view.toScreen({ x: 0, y: groundYOf(nodes) });
@@ -130,16 +142,21 @@ describe('playbackCamera', () => {
   });
 
   it('clamps the zoom on a long track so the rider stays 32 px tall, centred', () => {
-    const view = playbackCamera(40)(long, phone, focus);
+    const view = playbackCamera()(long, phone, uniform(40), focus);
     expect(view.scale).toBe(MIN_PLAYBACK_SCALE);
     expect(view.scale * RIDER_HEIGHT).toBeCloseTo(32);
     expect(view.toScreen(focus)).toEqual({ x: 422, y: 195 });
     expect(view.toScreen({ x: 4, y: 5 })).toEqual({ x: 422 + view.scale, y: 195 - view.scale });
   });
+
+  it('centres a clamped view on the area between the insets, not on the screen', () => {
+    const view = playbackCamera()(long, phone, { top: 70, right: 10, bottom: 90, left: 30 }, focus);
+    expect(view.toScreen(focus)).toEqual({ x: 432, y: 185 });
+  });
 });
 
 describe('following a run', () => {
-  const area = { width: 844, height: 310 };
+  const insets = { top: 96, right: 32, bottom: 104, left: 72 };
 
   it.each<[string, readonly PieceKind[]]>([
     ['demo', DEMO_TRACK.pieces],
@@ -150,24 +167,27 @@ describe('following a run', () => {
   ])('keeps a readable rider on screen for the whole %s run', (_name, pieces) => {
     const run = runOf(pieces);
     const { ride, crash } = run;
-    const camera = playbackCamera(40);
+    const camera = playbackCamera();
     const end = ride.time + (crash ? crash.crashEnd * 4 : 0) + 1;
     for (let elapsed = 0; elapsed <= end; elapsed += 0.05) {
       const focus = focusOf(playbackAt(ride, crash, elapsed));
-      const view = camera(run, area, focus);
+      const view = camera(run, phone, insets, focus);
       const { x, y } = view.toScreen(focus);
       expect(view.scale * RIDER_HEIGHT).toBeGreaterThanOrEqual(32 - 1e-6);
-      expect(x).toBeGreaterThanOrEqual(0);
-      expect(x).toBeLessThanOrEqual(area.width);
-      expect(y).toBeGreaterThanOrEqual(0);
-      expect(y).toBeLessThanOrEqual(area.height);
+      expect(x).toBeGreaterThanOrEqual(insets.left - 1e-6);
+      expect(x).toBeLessThanOrEqual(phone.width - insets.right + 1e-6);
+      expect(y).toBeGreaterThanOrEqual(insets.top - 1e-6);
+      expect(y).toBeLessThanOrEqual(phone.height - insets.bottom + 1e-6);
     }
   });
 
   it('stays finite on a collapsed screen', () => {
     const run = runOf(DEMO_TRACK.pieces);
     const empty = { width: 0, height: 0 };
-    for (const view of [buildView(run.nodes, empty, 80, 16), playbackCamera(40)(run, empty, { x: 0, y: 0 })]) {
+    for (const view of [
+      buildView(run.nodes, empty, barred(16)),
+      playbackCamera()(run, empty, uniform(40), { x: 0, y: 0 }),
+    ]) {
       expect(Object.values(view.toScreen({ x: 1, y: 1 })).every(Number.isFinite)).toBe(true);
     }
   });
