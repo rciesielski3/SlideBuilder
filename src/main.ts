@@ -3,11 +3,9 @@ import { lockLandscape } from './platform/orientation';
 import { registerBackToExit } from './platform/backButton';
 import { HINT_EVENT, RideScene } from './render/scenes/RideScene';
 import { STRINGS } from './render/strings';
-import { css, PALETTE } from './render/theme';
+import { PALETTE } from './render/theme';
 
 const EXIT_WINDOW_MS = 2000;
-
-document.body.style.background = css(PALETTE.sky);
 
 const game = new Phaser.Game({
   type: Phaser.AUTO,

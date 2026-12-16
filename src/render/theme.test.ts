@@ -20,6 +20,9 @@ const LITERALS = [
   /textStyle\(\s*\d/,
 ];
 
+// the page needs its colour before any script runs, so it repeats this one theme value
+const PAGE_BACKGROUND = `background: ${css(PALETTE.sky)};`;
+
 const strayLiterals = (source: string): string[] =>
   source.split('\n').filter((line) => LITERALS.some((pattern) => pattern.test(line)));
 
@@ -46,9 +49,16 @@ describe('theme', () => {
 
   it('is the only place with colour literals, fonts and text sizes', () => {
     const offenders = Object.entries(sources).flatMap(([file, source]) =>
-      strayLiterals(source).map((line) => `${file}: ${line.trim()}`),
+      strayLiterals(file.endsWith('index.html') ? source.replace(PAGE_BACKGROUND, '') : source).map(
+        (line) => `${file}: ${line.trim()}`,
+      ),
     );
     expect(offenders).toEqual([]);
+  });
+
+  it('paints the page in the theme background before the app loads', () => {
+    const page = sources['../../index.html'] ?? '';
+    expect(page.match(/background:[^;]*;/g)).toEqual([PAGE_BACKGROUND]);
   });
 
   it('turns palette numbers into CSS colours', () => {

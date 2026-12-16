@@ -7,6 +7,7 @@ import {
   hudStrips,
   MIN_INSET,
   outcomeRow,
+  RIDE_GAP,
   worldInsets,
   type Rect,
 } from './layout';
@@ -50,21 +51,30 @@ describe.each(cases)('HUD on a $width x $height screen with insets $safe', ({ wi
   };
 
   it('offers the four pieces, undo and ride inside the bottom bar', () => {
-    expect(hud.pieceButtons.map((b) => b.id)).toEqual(['straight', 'curve-down', 'curve-up', 'bump', 'undo', 'ride']);
-    for (const b of hud.pieceButtons) expect(contains(hud.bottomBar, b)).toBe(true);
+    expect(hud.barButtons.map((b) => b.id)).toEqual(['straight', 'curve-down', 'curve-up', 'bump', 'undo', 'ride']);
+    for (const b of hud.barButtons) expect(contains(hud.bottomBar, b)).toBe(true);
     expect(contains(hud.bottomBar, hud.barPanel)).toBe(true);
   });
 
-  it('keeps targets equal, at least 64 px, apart and inside the safe area', () => {
-    const [first] = hud.pieceButtons;
-    for (const buttons of [hud.pieceButtons, cardButtons]) {
+  it('keeps targets at least 64 px, apart and inside the safe area', () => {
+    for (const buttons of [hud.barButtons, cardButtons]) {
       buttons.forEach((b, i) => {
         expect(Math.min(b.width, b.height)).toBeGreaterThanOrEqual(64);
         expect(contains(inSafeArea, b)).toBe(true);
         for (const other of buttons.slice(i + 1)) expect(overlap(b, other)).toBe(false);
       });
     }
-    for (const b of hud.pieceButtons) expect([b.width, b.height]).toEqual([first?.width, first?.height]);
+  });
+
+  it('makes Ride larger than the equal other buttons and sets it apart at the right', () => {
+    const tools = hud.barButtons.filter((b) => b.id !== 'ride');
+    const ride = hud.barButtons.find((b) => b.id === 'ride');
+    if (!ride) throw new Error('no ride button');
+    expect(new Set(tools.map((b) => `${String(b.width)}x${String(b.height)}`))).toEqual(new Set(['64x64']));
+    expect(Math.min(ride.width, ride.height)).toBeGreaterThan(64);
+    expect(ride.x + ride.width).toBe(inSafeArea.x + inSafeArea.width);
+    for (const b of tools) expect(ride.x - (b.x + b.width)).toBeGreaterThanOrEqual(RIDE_GAP);
+    expect(overlap(ride, hud.barPanel)).toBe(false);
   });
 
   it('keeps the top texts in the top bar and apart', () => {
@@ -73,6 +83,7 @@ describe.each(cases)('HUD on a $width x $height screen with insets $safe', ({ wi
       expect(contains(inSafeArea, rect)).toBe(true);
     }
     expect(overlap(hud.speed, hud.hint)).toBe(false);
+    expect(contains(hud.speed, hud.count)).toBe(true);
   });
 
   const worldOf = (screen: 'build' | 'playing' | 'score'): Rect => {
@@ -120,8 +131,8 @@ describe.each(cases)('HUD on a $width x $height screen with insets $safe', ({ wi
   });
 
   it('hits the button under the finger', () => {
-    for (const b of hud.pieceButtons) {
-      expect(hitButton(hud.pieceButtons, { x: b.x + b.width / 2, y: b.y + b.height / 2 })).toBe(b.id);
+    for (const b of hud.barButtons) {
+      expect(hitButton(hud.barButtons, { x: b.x + b.width / 2, y: b.y + b.height / 2 })).toBe(b.id);
     }
   });
 });
@@ -139,14 +150,18 @@ describe('outcomeRow', () => {
 
 describe('piece grid', () => {
   const rows = (width: number): number =>
-    new Set(hudLayout({ width, height: 800 }, none).pieceButtons.map((b) => b.y)).size;
+    new Set(
+      hudLayout({ width, height: 800 }, none)
+        .barButtons.filter((b) => b.id !== 'ride')
+        .map((b) => b.y),
+    ).size;
 
   it('wraps into two rows instead of shrinking on a narrow screen', () => {
-    expect([rows(844), rows(440), rows(439), rows(390)]).toEqual([1, 1, 2, 2]);
+    expect([rows(844), rows(480), rows(479), rows(390)]).toEqual([1, 1, 2, 2]);
   });
 
   it('takes the bar height from the grid', () => {
-    expect(hudLayout({ width: 844, height: 390 }, none).bottomBar.height).toBe(80);
+    expect(hudLayout({ width: 844, height: 390 }, none).bottomBar.height).toBe(96);
     expect(hudLayout({ width: 390, height: 844 }, none).bottomBar.height).toBe(152);
   });
 });
@@ -157,7 +172,7 @@ describe('buttonLayout', () => {
   it('shows Build and replay on the score screen and nothing during playback', () => {
     expect(buttonLayout('score', size, none).map((b) => b.id)).toEqual(['build', 'replay']);
     expect(buttonLayout('playing', size, none)).toEqual([]);
-    expect(buttonLayout('build', size, none)).toEqual(hudLayout(size, none).pieceButtons);
+    expect(buttonLayout('build', size, none)).toEqual(hudLayout(size, none).barButtons);
   });
 
   // e2e/smoke.spec.ts taps this point on the Pixel 7 landscape viewport to skip and to replay

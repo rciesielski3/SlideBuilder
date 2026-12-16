@@ -14,5 +14,6 @@ export const STRINGS = {
   score: 'Wynik',
   topSpeed: 'Maks.',
   speedUnit: 'km/h',
+  pieceCount: (count: number, max: number): string => `${String(count)}/${String(max)}`,
   outcome: OUTCOMES,
 } as const;

@@ -1,4 +1,4 @@
-import { playbackAt, type Outcome } from '../../core';
+import { MAX_PIECES, playbackAt, type Outcome } from '../../core';
 import { STRINGS } from '../strings';
 import type { FlowState } from './flow';
 
@@ -11,6 +11,7 @@ export interface Result {
 
 export interface Hud {
   readonly speed: string;
+  readonly count: string;
   readonly result: Result | undefined;
 }
 
@@ -19,7 +20,9 @@ export const toKmh = (metresPerSecond: number): number => Math.round(metresPerSe
 const speedOf = (metresPerSecond: number): string => `${String(toKmh(metresPerSecond))} ${STRINGS.speedUnit}`;
 
 export const hudText = (state: FlowState): Hud => {
-  if (state.screen === 'build') return { speed: '', result: undefined };
+  if (state.screen === 'build') {
+    return { speed: '', count: STRINGS.pieceCount(state.draft.pieces.length, MAX_PIECES), result: undefined };
+  }
   const { ride, crash, score } = state.run;
   if (state.screen === 'score') {
     const result = {
@@ -28,8 +31,9 @@ export const hudText = (state: FlowState): Hud => {
       score: String(score),
       topSpeed: `${STRINGS.topSpeed} ${speedOf(ride.topSpeed)}`,
     };
-    return { speed: '', result };
+    return { speed: '', count: '', result };
   }
   const playback = playbackAt(ride, crash, state.elapsed);
-  return { speed: playback.phase === 'ride' ? speedOf(playback.rider.speed) : '', result: undefined };
+  const speed = playback.phase === 'ride' ? speedOf(playback.rider.speed) : '';
+  return { speed, count: '', result: undefined };
 };

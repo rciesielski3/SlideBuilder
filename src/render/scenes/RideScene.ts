@@ -29,6 +29,7 @@ export class RideScene extends Phaser.Scene {
   private rides = 0;
   private crashMs: number | undefined;
   private pressed: ButtonId | undefined;
+  private rideTappedAt: number | undefined;
   private safeArea: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
   private readonly camera = playbackCamera();
   private gfx: Phaser.GameObjects.Graphics | undefined;
@@ -45,6 +46,7 @@ export class RideScene extends Phaser.Scene {
     this.rides = 0;
     this.crashMs = undefined;
     this.pressed = undefined;
+    this.rideTappedAt = undefined;
     this.gfx = this.add.graphics();
     this.modal = this.add.graphics();
     this.texts = createHudTexts(this.add);
@@ -59,6 +61,7 @@ export class RideScene extends Phaser.Scene {
       this.input.off('pointerup', this.handleTap);
       this.input.off('pointerupoutside', this.release);
       this.hintTimer?.remove();
+      this.rideTappedAt = undefined;
       this.scale.off('resize', this.handleResize);
       this.game.events.off(HINT_EVENT, this.showHint);
     });
@@ -66,7 +69,14 @@ export class RideScene extends Phaser.Scene {
   }
 
   update(_time: number, deltaMs: number): void {
-    if (this.state.screen !== 'build') this.dispatch({ type: 'tick', dt: deltaMs / 1000 });
+    if (this.rideTappedAt === undefined) {
+      if (this.state.screen !== 'build') this.dispatch({ type: 'tick', dt: deltaMs / 1000 });
+    } else if (this.game.loop.frame > this.rideTappedAt) {
+      // input arrives between frames and a frame renders after its update, so by the next one the press is on screen
+      this.rideTappedAt = undefined;
+      this.pressed = undefined;
+      this.dispatch({ type: 'tap', button: 'ride' });
+    }
   }
 
   private dispatch(event: FlowEvent): void {
@@ -123,9 +133,10 @@ export class RideScene extends Phaser.Scene {
     const look = { isDimmed, pressed };
     if (state.screen === 'build') {
       drawPanel(gfx, layout.barPanel);
-      drawButtons(gfx, layout.pieceButtons, look);
+      drawButtons(gfx, layout.barButtons, look);
     }
     if (hud.speed) drawPanel(gfx, layout.speed);
+    if (hud.count) drawPanel(gfx, layout.count);
     const outcomeIcon = this.texts?.update(hud, layout, card);
     if (hud.result && outcomeIcon) {
       drawCard(modal, screen, card, hud.result.outcome, outcomeIcon);
@@ -150,17 +161,19 @@ export class RideScene extends Phaser.Scene {
   }
 
   private readonly handlePress = (pointer: Phaser.Input.Pointer): void => {
+    if (this.rideTappedAt !== undefined) return;
     this.pressed = hitButton(this.buttons, pointer);
     if (this.pressed !== undefined && isEnabled(this.pressed, this.state.draft)) this.render();
   };
 
   private readonly release = (): void => {
-    if (this.pressed === undefined) return;
+    if (this.pressed === undefined || this.rideTappedAt !== undefined) return;
     this.pressed = undefined;
     this.render();
   };
 
   private readonly handleTap = (pointer: Phaser.Input.Pointer): void => {
+    if (this.rideTappedAt !== undefined) return;
     const startedOn = this.pressed;
     this.release();
     // Phaser reports a touch taken over by a system gesture as a pointerup too
@@ -168,6 +181,12 @@ export class RideScene extends Phaser.Scene {
     const button = hitButton(this.buttons, pointer);
     // the slop is wider than the gap between buttons, so a tap can slide onto a neighbour
     if (startedOn !== undefined && button !== startedOn) return;
+    if (button === 'ride' && isEnabled(button, this.state.draft)) {
+      this.rideTappedAt = this.game.loop.frame;
+      this.pressed = button;
+      this.render();
+      return;
+    }
     this.dispatch({ type: 'tap', button });
   };
 

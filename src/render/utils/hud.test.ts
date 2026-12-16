@@ -26,7 +26,11 @@ describe('hudText', () => {
   };
 
   it('is empty while building', () => {
-    expect(hudText(initialFlow)).toEqual({ speed: '', result: undefined });
+    expect(hudText(initialFlow)).toEqual({ speed: '', count: '0/12', result: undefined });
+  });
+
+  it('counts the pieces of the draft against the limit', () => {
+    expect(hudText(tap(tap(initialFlow, 'straight'), 'bump')).count).toBe('2/12');
   });
 
   it('shows the current speed while riding', () => {
@@ -35,6 +39,7 @@ describe('hudText', () => {
     expect(sample.speed).toBeGreaterThan(1);
     expect(hudText({ ...flown, elapsed: sample.t + 1e-9 })).toEqual({
       speed: `${String(toKmh(sample.speed))} km/h`,
+      count: '',
       result: undefined,
     });
   });
@@ -48,6 +53,7 @@ describe('hudText', () => {
   it('shows the result with the top speed on the score screen', () => {
     expect(hudText(tap(flown))).toEqual({
       speed: '',
+      count: '',
       result: {
         outcome: 'flew-off',
         outcomeLabel: 'Wywrotka!',
@@ -60,7 +66,7 @@ describe('hudText', () => {
   it('hides the speed once a finished ride ends and keeps its top speed for the score', () => {
     const done = riding('straight');
     expect(done.run.ride.outcome).toBe('finished');
-    expect(hudText({ ...done, elapsed: done.run.ride.time })).toEqual({ speed: '', result: undefined });
+    expect(hudText({ ...done, elapsed: done.run.ride.time })).toEqual({ speed: '', count: '', result: undefined });
     expect(hudText(tap(done)).result).toMatchObject({
       outcomeLabel: 'Meta!',
       score: String(done.run.score),

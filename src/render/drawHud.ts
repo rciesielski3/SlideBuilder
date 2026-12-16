@@ -2,6 +2,7 @@ import type { Outcome, PieceKind, Point } from '../core';
 import { vectors, type Gfx } from './draw';
 import { PALETTE } from './theme';
 import type { ButtonId } from './utils/flow';
+import { BUTTON_ICONS, type IconId } from './utils/icons';
 import type { Button, CardLayout, Rect } from './utils/layout';
 import { pieceIcon } from './utils/pieceIcon';
 import type { Size } from './utils/view';
@@ -38,26 +39,25 @@ const drawPiece = (gfx: Gfx, kind: PieceKind, { x, y }: Point, alpha: number): v
   for (const end of [...points.slice(0, 1), ...points.slice(-1)]) gfx.fillCircle(end.x, end.y, 4);
 };
 
-const drawIcon = (gfx: Gfx, id: ButtonId, centre: Point, alpha: number): void => {
+const drawIcon = (gfx: Gfx, icon: IconId, centre: Point, alpha: number): void => {
   const { x, y } = centre;
-  switch (id) {
-    case 'ride':
-      polygon(gfx, centre, PALETTE.go, alpha, [
-        [-12, -18],
-        [18, 0],
-        [-12, 18],
+  switch (icon) {
+    case 'play':
+      polygon(gfx, centre, PALETTE.surface, alpha, [
+        [-15, -23],
+        [23, 0],
+        [-15, 23],
       ]);
       return;
-    case 'undo':
-      gfx.lineStyle(6, PALETTE.ink, alpha).beginPath();
-      gfx.arc(x, y + 3, 14, Math.PI, Math.PI * 2.5).strokePath();
+    case 'arrow-left':
+      gfx.lineStyle(8, PALETTE.ink, alpha).lineBetween(x - 4, y, x + 20, y);
       polygon(gfx, centre, PALETTE.ink, alpha, [
-        [-25, 2],
-        [-3, 2],
-        [-14, 17],
+        [-22, 0],
+        [-2, -16],
+        [-2, 16],
       ]);
       return;
-    case 'build':
+    case 'hammer':
       gfx.lineStyle(7, PALETTE.ink, alpha).lineBetween(x - 14, y + 16, x + 4, y - 2);
       polygon(gfx, centre, PALETTE.track, alpha, [
         [-6, -12],
@@ -66,7 +66,7 @@ const drawIcon = (gfx: Gfx, id: ButtonId, centre: Point, alpha: number): void =>
         [12, 6],
       ]);
       return;
-    case 'replay':
+    case 'loop':
       gfx.lineStyle(5, PALETTE.go, alpha).beginPath();
       gfx.arc(x, y, 13, 0, Math.PI * 1.5).strokePath();
       polygon(gfx, centre, PALETTE.go, alpha, [
@@ -76,7 +76,7 @@ const drawIcon = (gfx: Gfx, id: ButtonId, centre: Point, alpha: number): void =>
       ]);
       return;
     default:
-      drawPiece(gfx, id, centre, alpha);
+      drawPiece(gfx, icon, centre, alpha);
   }
 };
 
@@ -88,9 +88,10 @@ export const drawButtons = (
 ): void => {
   for (const { id, x, y, width, height } of buttons) {
     const alpha = isDimmed(id) ? DISABLED_ALPHA : 1;
-    gfx.fillStyle(id === pressed ? PALETTE.head : PALETTE.surface, alpha).fillRoundedRect(x, y, width, height, RADIUS);
+    const fill = id === 'ride' ? PALETTE.go : PALETTE.surface;
+    gfx.fillStyle(id === pressed ? PALETTE.head : fill, alpha).fillRoundedRect(x, y, width, height, RADIUS);
     gfx.lineStyle(2, PALETTE.ink, alpha).strokeRoundedRect(x, y, width, height, RADIUS);
-    drawIcon(gfx, id, icons[id] ?? { x: x + width / 2, y: y + height / 2 }, alpha);
+    drawIcon(gfx, BUTTON_ICONS[id], icons[id] ?? { x: x + width / 2, y: y + height / 2 }, alpha);
   }
 };
 

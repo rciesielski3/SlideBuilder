@@ -19,6 +19,7 @@ export interface HudTexts {
 export const createHudTexts = (add: Phaser.GameObjects.GameObjectFactory): HudTexts => {
   const centred = (size: number): Phaser.GameObjects.Text => add.text(0, 0, '', textStyle(size)).setOrigin(0.5);
   const speed = add.text(0, 0, '', textStyle(TEXT_SIZE.speed)).setOrigin(1, 0.5);
+  const count = centred(TEXT_SIZE.body);
   const hint = add
     .text(0, 0, '', { ...textStyle(TEXT_SIZE.label), align: 'center' })
     .setStroke(css(PALETTE.surface), HINT_STROKE)
@@ -30,9 +31,12 @@ export const createHudTexts = (add: Phaser.GameObjects.GameObjectFactory): HudTe
   const labels = { build: centred(TEXT_SIZE.label), replay: centred(TEXT_SIZE.label) };
 
   return {
-    update: ({ speed: current, result }: Hud, layout: HudLayout, card: CardLayout): Point => {
+    update: ({ speed: current, count: pieces, result }: Hud, layout: HudLayout, card: CardLayout): Point => {
       const { x, y, width, height } = layout.speed;
       speed.setPosition(x + width - SPEED_PADDING, y + height / 2).setText(current);
+      count
+        .setPosition(layout.count.x + layout.count.width / 2, layout.count.y + layout.count.height / 2)
+        .setText(pieces);
       outcome.setText(result?.outcomeLabel ?? '');
       const row = outcomeRow(card.outcome, outcome.width);
       outcome.setPosition(row.label.x, row.label.y);

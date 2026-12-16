@@ -65,7 +65,20 @@ describe('button look', () => {
   });
 
   it('highlights only the pressed button', () => {
-    expect(styles('ride', false, 'ride')[0]).toEqual(['fillStyle', PALETTE.head, 1]);
-    expect(styles('ride', false, 'undo')[0]).toEqual(['fillStyle', PALETTE.surface, 1]);
+    expect(styles('undo', false, 'undo')[0]).toEqual(['fillStyle', PALETTE.head, 1]);
+    expect(styles('undo', false, 'ride')[0]).toEqual(['fillStyle', PALETTE.surface, 1]);
+  });
+
+  it('fills only Ride with the accent colour', () => {
+    expect(IDS.filter((id) => styles(id, false)[0]?.[1] === PALETTE.go)).toEqual(['ride']);
+  });
+
+  it('draws undo as a straight arrow, not as the replay loop', () => {
+    const shapes = (id: ButtonId): unknown[] =>
+      record((gfx) => {
+        drawButtons(gfx, [{ id, x: 0, y: 0, width: 64, height: 64 }], { isDimmed: () => false, pressed: undefined });
+      }).map(([name]) => name);
+    expect(shapes('replay')).toContain('arc');
+    expect(shapes('undo')).not.toContain('arc');
   });
 });

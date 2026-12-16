@@ -77,7 +77,7 @@ vi.mock('phaser', () => {
     readonly events = new EventEmitter();
     readonly input = new EventEmitter();
     readonly scale = Object.assign(new EventEmitter(), { width: 844, height: 390 });
-    readonly game = { events: new EventEmitter() };
+    readonly game = { events: new EventEmitter(), loop: { frame: 0 } };
     readonly add = { graphics: (): object => ({ clear: vi.fn() }), text: createText };
     readonly time = { delayedCall: (): typeof timer => timer };
     readonly timer = timer;
@@ -96,7 +96,7 @@ interface FakeScene {
   events: Emitter;
   input: Emitter;
   scale: Emitter & { width: number; height: number };
-  game: { events: Emitter };
+  game: { events: Emitter; loop: { frame: number } };
   timer: { remove: () => void };
 }
 
@@ -112,8 +112,20 @@ const pointer = (id: string, wasCanceled = false): object => {
   return { x: button.x, y: button.y, wasCanceled, getDistance: () => 0 };
 };
 
+// Phaser runs update, renders, and only then counts the frame
+const frame = (scene: FakeScene): void => {
+  scene.update(0, 16);
+  scene.game.loop.frame += 1;
+};
+
 const tap = (scene: FakeScene, ...ids: readonly string[]): void => {
-  for (const id of ids) scene.input.emit('pointerup', pointer(id));
+  for (const id of ids) {
+    scene.input.emit('pointerup', pointer(id));
+    if (id === 'ride') {
+      frame(scene);
+      frame(scene);
+    }
+  }
 };
 
 const pressed = (): string | undefined => draw.drawButtons.mock.lastCall?.[2].pressed;
@@ -126,6 +138,7 @@ beforeEach(() => {
 });
 
 const published = (): readonly Button[] => publishState.mock.lastCall?.[0].buttons ?? [];
+const screens = (): string[] => publishState.mock.calls.map(([state]) => state.screen);
 const dimmed = (): boolean[] => ['ride', 'undo'].map((id) => draw.drawButtons.mock.lastCall?.[2].isDimmed(id) ?? false);
 
 describe('RideScene', () => {
@@ -194,6 +207,72 @@ describe('RideScene', () => {
     expect(publishState).toHaveBeenLastCalledWith(expect.objectContaining({ pieceCount: 1 }));
   });
 
+  it('paints Ride pressed for a frame before computing the run on the next one', () => {
+    const scene = start();
+    tap(scene, 'straight');
+    scene.input.emit('pointerup', pointer('ride'));
+    expect(pressed()).toBe('ride');
+    frame(scene);
+    expect(pressed()).toBe('ride');
+    expect(screens()).not.toContain('playing');
+    frame(scene);
+    expect(publishState).toHaveBeenLastCalledWith(expect.objectContaining({ screen: 'playing', rides: 1 }));
+  });
+
+  it('ignores every tap and press while the ride is pending, and computes it once', () => {
+    const scene = start();
+    tap(scene, 'straight');
+    const straight = pointer('straight');
+    const ride = pointer('ride');
+    scene.input.emit('pointerup', ride);
+    for (const other of [straight, ride]) {
+      scene.input.emit('pointerdown', other);
+      scene.input.emit('pointerup', other);
+      scene.input.emit('pointerupoutside', other);
+    }
+    expect(pressed()).toBe('ride');
+    for (let i = 0; i < 4; i++) frame(scene);
+    expect(screens().filter((screen) => screen === 'playing')).toHaveLength(1);
+    expect(publishState).toHaveBeenLastCalledWith(expect.objectContaining({ pieceCount: 1, rides: 1 }));
+  });
+
+  it.each([
+    [
+      'restarted',
+      (scene: FakeScene): void => {
+        scene.create();
+      },
+    ],
+    [
+      'shut down and restarted',
+      (scene: FakeScene): void => {
+        scene.events.emit('shutdown');
+        scene.create();
+      },
+    ],
+  ])('drops a pending ride when the scene is %s', (_name, restart) => {
+    const scene = start();
+    tap(scene, 'straight');
+    scene.input.emit('pointerup', pointer('ride'));
+    restart(scene);
+    frame(scene);
+    frame(scene);
+    expect(screens()).not.toContain('playing');
+  });
+
+  it('times only the computation, not the frame it waits for', () => {
+    let now = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const scene = start();
+    tap(scene, 'straight', 'curve-up', 'bump');
+    scene.input.emit('pointerup', pointer('ride'));
+    frame(scene);
+    now += 1000;
+    frame(scene);
+    expect(publishState).toHaveBeenLastCalledWith(expect.objectContaining({ screen: 'playing', crashMs: 0 }));
+    clock.mockRestore();
+  });
+
   it('does not press a disabled button', () => {
     const scene = start();
     draw.drawButtons.mockClear();
@@ -225,7 +304,7 @@ describe('RideScene', () => {
     Object.assign(insets, { left: 48, bottom: 16 });
     const scene = start();
     const barFor = (width: number, height: number): readonly Button[] =>
-      hudLayout({ width, height }, insets).pieceButtons;
+      hudLayout({ width, height }, insets).barButtons;
     expect(published()).toEqual(barFor(844, 390));
 
     scene.input.emit('pointerdown', pointer('straight'));

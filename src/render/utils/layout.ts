@@ -4,11 +4,14 @@ import type { ButtonId, FlowState } from './flow';
 import type { Size } from './view';
 
 export const BUTTON_SIZE = 64;
+export const RIDE_SIZE = 80;
+export const RIDE_GAP = 32;
 export const MIN_INSET = 8;
 const MAX_GAP = 16;
 const PADDING = 8;
 const TOP_ROW_HEIGHT = 48;
 const SPEED_WIDTH = 176;
+const COUNT_WIDTH = 88;
 const CARD_WIDTH = 400;
 const CARD_HEIGHT = 272;
 const CARD_PADDING = 16;
@@ -28,9 +31,10 @@ export interface HudLayout {
   readonly topBar: Rect;
   readonly bottomBar: Rect;
   readonly speed: Rect;
+  readonly count: Rect;
   readonly hint: Rect;
   readonly barPanel: Rect;
-  readonly pieceButtons: readonly Button[];
+  readonly barButtons: readonly Button[];
 }
 
 type CardButtonId = Extract<ButtonId, 'build' | 'replay'>;
@@ -46,7 +50,7 @@ export interface CardLayout {
   readonly labels: Readonly<Record<CardButtonId, Point>>;
 }
 
-const BAR_IDS: readonly ButtonId[] = [...(Object.keys(PIECES) as PieceKind[]), 'undo', 'ride'];
+const TOOL_IDS: readonly ButtonId[] = [...(Object.keys(PIECES) as PieceKind[]), 'undo'];
 
 const floored = ({ top, right, bottom, left }: Insets): Insets => ({
   top: Math.max(MIN_INSET, top),
@@ -58,14 +62,26 @@ const floored = ({ top, right, bottom, left }: Insets): Insets => ({
 export const hudLayout = (screen: Size, safeArea: Insets): HudLayout => {
   const safe = floored(safeArea);
   const usable = screen.width - safe.left - safe.right;
-  const oneRow = usable >= BAR_IDS.length * BUTTON_SIZE + (BAR_IDS.length - 1) * PADDING;
-  const columns = oneRow ? BAR_IDS.length : Math.ceil(BAR_IDS.length / 2);
-  const rows = Math.ceil(BAR_IDS.length / columns);
-  const gap = Math.min(MAX_GAP, (usable - columns * BUTTON_SIZE) / (columns - 1));
+  // Ride sits alone at the right edge, the other buttons share what is left of it
+  const toolArea = usable - RIDE_SIZE - RIDE_GAP;
+  const oneRow = toolArea >= TOOL_IDS.length * BUTTON_SIZE + (TOOL_IDS.length - 1) * PADDING;
+  const fitting = Math.floor((toolArea + PADDING) / (BUTTON_SIZE + PADDING));
+  const columns = oneRow ? TOOL_IDS.length : Math.min(fitting, Math.ceil(TOOL_IDS.length / 2));
+  const rows = Math.ceil(TOOL_IDS.length / columns);
+  const gap = Math.min(MAX_GAP, (toolArea - columns * BUTTON_SIZE) / (columns - 1));
   const gridWidth = columns * BUTTON_SIZE + (columns - 1) * gap;
   const gridHeight = rows * BUTTON_SIZE + (rows - 1) * PADDING;
-  const gridX = safe.left + (usable - gridWidth) / 2;
-  const gridY = screen.height - safe.bottom - gridHeight;
+  const barHeight = Math.max(gridHeight, RIDE_SIZE);
+  const barTop = screen.height - safe.bottom - barHeight;
+  const gridX = safe.left + (toolArea - gridWidth) / 2;
+  const gridY = barTop + (barHeight - gridHeight) / 2;
+  const ride: Button = {
+    id: 'ride',
+    x: screen.width - safe.right - RIDE_SIZE,
+    y: barTop + (barHeight - RIDE_SIZE) / 2,
+    width: RIDE_SIZE,
+    height: RIDE_SIZE,
+  };
   const speed = {
     x: screen.width - safe.right - SPEED_WIDTH,
     y: safe.top,
@@ -75,8 +91,10 @@ export const hudLayout = (screen: Size, safeArea: Insets): HudLayout => {
   return {
     safe,
     topBar: { x: 0, y: 0, width: screen.width, height: safe.top + TOP_ROW_HEIGHT },
-    bottomBar: { x: 0, y: gridY - PADDING, width: screen.width, height: screen.height - gridY + PADDING },
+    bottomBar: { x: 0, y: barTop - PADDING, width: screen.width, height: screen.height - barTop + PADDING },
     speed,
+    // shares the slot of the speed panel: one shows while building, the other while riding
+    count: { ...speed, x: speed.x + SPEED_WIDTH - COUNT_WIDTH, width: COUNT_WIDTH },
     hint: { x: safe.left, y: safe.top, width: speed.x - PADDING - safe.left, height: TOP_ROW_HEIGHT },
     barPanel: {
       x: gridX - PADDING / 2,
@@ -84,13 +102,16 @@ export const hudLayout = (screen: Size, safeArea: Insets): HudLayout => {
       width: gridWidth + PADDING,
       height: gridHeight + PADDING,
     },
-    pieceButtons: BAR_IDS.map((id, i) => ({
-      id,
-      x: gridX + (i % columns) * (BUTTON_SIZE + gap),
-      y: gridY + Math.floor(i / columns) * (BUTTON_SIZE + PADDING),
-      width: BUTTON_SIZE,
-      height: BUTTON_SIZE,
-    })),
+    barButtons: [
+      ...TOOL_IDS.map((id, i) => ({
+        id,
+        x: gridX + (i % columns) * (BUTTON_SIZE + gap),
+        y: gridY + Math.floor(i / columns) * (BUTTON_SIZE + PADDING),
+        width: BUTTON_SIZE,
+        height: BUTTON_SIZE,
+      })),
+      ride,
+    ],
   };
 };
 
@@ -142,7 +163,7 @@ export const outcomeRow = ({ x, y }: Point, labelWidth: number): { readonly icon
 
 export const buttonLayout = (screen: FlowState['screen'], size: Size, safeArea: Insets): readonly Button[] => {
   if (screen === 'playing') return [];
-  return screen === 'score' ? cardLayout(size, safeArea).buttons : hudLayout(size, safeArea).pieceButtons;
+  return screen === 'score' ? cardLayout(size, safeArea).buttons : hudLayout(size, safeArea).barButtons;
 };
 
 // only the build screen has buttons to put on a bottom bar
