@@ -27,7 +27,7 @@ const randomInt = (rng: Rng, size: number): number => Math.floor(rng() * size);
 const runTrack = (pieces: readonly PieceKind[], params: RideParams): Run => {
   const ride = simulateRide(buildTrack({ ...DEMO_TRACK, pieces }), params);
   const { outcome, distance, topSpeed } = ride;
-  return { pieces, outcome, distance, topSpeed, score: scoreRide(ride) };
+  return { pieces, outcome, distance, topSpeed, score: scoreRide(ride, pieces) };
 };
 
 const randomRun = (rng: Rng, params: RideParams): Run => {

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { MAX_PIECES } from './draft';
 import { DEFAULT_RIDE, simulateRide, type RideResult } from './ride';
 import { scoreRide } from './score';
-import { buildTrack, type PieceKind, type TrackSpec } from './track';
+import { buildTrack, TRACK_START, type PieceKind } from './track';
 
 const ride = (outcome: RideResult['outcome']): RideResult => ({
   outcome,
@@ -12,45 +13,39 @@ const ride = (outcome: RideResult['outcome']): RideResult => ({
   exitVelocity: { x: 0, y: 0 },
 });
 
+const THREE_STRAIGHTS: PieceKind[] = ['straight', 'straight', 'straight'];
+
 describe('scoreRide', () => {
-  it('adds a proportional bonus for finishing', () => {
-    expect(scoreRide(ride('finished'))).toBe(150);
+  it('adds diminishing variety and top speed style to a finish', () => {
+    expect(scoreRide(ride('finished'), THREE_STRAIGHTS)).toBe(244);
   });
 
-  it('halves the score after a fly-off', () => {
-    expect(scoreRide(ride('flew-off'))).toBe(60);
+  it('restarts the variety gain when the piece kind changes', () => {
+    expect(scoreRide(ride('finished'), ['straight', 'bump', 'straight'])).toBe(253);
   });
 
-  it('keeps the base score when stalled', () => {
-    expect(scoreRide(ride('stalled'))).toBe(120);
+  it('scores a fly-off by distance alone', () => {
+    expect(scoreRide(ride('flew-off'), THREE_STRAIGHTS)).toBe(50);
+  });
+
+  it('gives no style to a stall', () => {
+    expect(scoreRide(ride('stalled'), THREE_STRAIGHTS)).toBe(120);
   });
 
   it('scores a timeout like a stall', () => {
-    expect(scoreRide(ride('timeout'))).toBe(scoreRide(ride('stalled')));
+    expect(scoreRide(ride('timeout'), THREE_STRAIGHTS)).toBe(scoreRide(ride('stalled'), THREE_STRAIGHTS));
   });
 });
 
-const DARING_TRACK: TrackSpec = {
-  start: { x: 0, y: 10 },
-  startHeadingDeg: -40,
-  pieces: ['straight', 'straight', 'straight', 'curve-up', 'bump', 'straight', 'curve-down'],
-};
-
 describe('scoring of simulated rides', () => {
   const run = (pieces: readonly PieceKind[], startSpeed = DEFAULT_RIDE.startSpeed): RideResult =>
-    simulateRide(buildTrack({ ...DARING_TRACK, pieces }), { ...DEFAULT_RIDE, startSpeed });
-  const singleStraight = run(['straight']);
+    simulateRide(buildTrack({ ...TRACK_START, pieces }), { ...DEFAULT_RIDE, startSpeed });
+  const score = (pieces: readonly PieceKind[], result = run(pieces)): number => scoreRide(result, pieces);
+  const straights = (length: number): PieceKind[] => Array<PieceKind>(length).fill('straight');
 
   it('rewards a finished longer track over a finished single straight', () => {
-    const longer = run(['straight', 'straight', 'straight']);
-    expect([longer.outcome, singleStraight.outcome]).toEqual(['finished', 'finished']);
-    expect(scoreRide(longer)).toBeGreaterThan(scoreRide(singleStraight));
-  });
-
-  it('rewards a fly-off on a daring track over a finished single straight', () => {
-    const daring = run(DARING_TRACK.pieces);
-    expect([daring.outcome, singleStraight.outcome]).toEqual(['flew-off', 'finished']);
-    expect(scoreRide(daring)).toBeGreaterThan(scoreRide(singleStraight));
+    expect([run(straights(3)).outcome, run(straights(1)).outcome]).toEqual(['finished', 'finished']);
+    expect(score(straights(3))).toBeGreaterThan(score(straights(1)));
   });
 
   it('rewards finishing a track over flying off the same track', () => {
@@ -58,6 +53,55 @@ describe('scoring of simulated rides', () => {
     const gentle = run(crest);
     const hasty = run(crest, 6);
     expect([gentle.outcome, hasty.outcome]).toEqual(['finished', 'flew-off']);
-    expect(scoreRide(hasty)).toBeLessThan(scoreRide(gentle));
+    expect(score(crest, hasty)).toBeLessThan(score(crest, gentle));
+  });
+
+  it('rewards a short finish over a long-distance fly-off with the same piece count', () => {
+    const long: PieceKind[] = ['curve-up', 'bump', 'curve-up', 'curve-down', 'bump', 'curve-down'];
+    const short = straights(long.length);
+    const flight = run(long);
+    const finish = run(short);
+    expect([flight.outcome, finish.outcome]).toEqual(['flew-off', 'finished']);
+    expect(flight.distance).toBeGreaterThan(finish.distance);
+    expect(score(short, finish)).toBeGreaterThan(score(long, flight));
+  });
+
+  it('rewards a mixed finish over an all-straight finish of maximum length', () => {
+    const mixed: PieceKind[] = [
+      'curve-up',
+      'bump',
+      'bump',
+      'curve-up',
+      'curve-down',
+      'curve-down',
+      ...straights(MAX_PIECES - 6),
+    ];
+    expect([mixed.length, run(mixed).outcome, run(straights(MAX_PIECES)).outcome]).toEqual([
+      MAX_PIECES,
+      'finished',
+      'finished',
+    ]);
+    expect(score(mixed)).toBeGreaterThan(score(straights(MAX_PIECES)));
+  });
+
+  it('rewards variety alone when distance matches and top speed is no higher', () => {
+    const mixed: PieceKind[] = ['curve-up', 'curve-down', 'straight', 'curve-up'];
+    mixed.push(...straights(MAX_PIECES - mixed.length));
+    const varied = run(mixed);
+    const plain = run(straights(MAX_PIECES));
+    expect([mixed.length, varied.outcome, plain.outcome]).toEqual([MAX_PIECES, 'finished', 'finished']);
+    expect(varied.distance).toBeCloseTo(plain.distance);
+    expect(varied.topSpeed).toBeLessThanOrEqual(plain.topSpeed);
+    expect(score(mixed, varied)).toBeGreaterThan(score(straights(MAX_PIECES), plain));
+  });
+
+  it('gains strictly less from each further identical piece', () => {
+    const tracks = Array.from({ length: MAX_PIECES }, (_, i) => straights(i + 1));
+    expect(tracks.map((t) => run(t).outcome)).toEqual(tracks.map(() => 'finished'));
+    const scores = tracks.map((t) => score(t));
+    const gains = scores.map((s, i) => s - (scores[i - 1] ?? 0));
+    gains.slice(1).forEach((gain, i) => {
+      expect(gain, `gains ${gains.join(' ')}`).toBeLessThan(gains[i] ?? 0);
+    });
   });
 });

@@ -56,7 +56,12 @@ describe('rideDraft', () => {
     const draft = { pieces: DEMO_TRACK.pieces };
     const nodes = buildTrack(draftSpec(draft));
     const ride = simulateRide(nodes);
-    expect(rideDraft(draft)).toEqual({ nodes, ride, crash: simulateRagdoll(nodes, ride), score: scoreRide(ride) });
+    expect(rideDraft(draft)).toEqual({
+      nodes,
+      ride,
+      crash: simulateRagdoll(nodes, ride),
+      score: scoreRide(ride, draft.pieces),
+    });
   });
 
   it('gives a different ride for a different draft', () => {
