@@ -30,13 +30,10 @@ const runTrack = (pieces: readonly PieceKind[], params: RideParams): Run => {
   return { pieces, outcome, distance, topSpeed, score: scoreRide(ride, pieces) };
 };
 
-const randomRun = (rng: Rng, params: RideParams): Run => {
+export const randomPieces = (rng: Rng): PieceKind[] => {
   const length = MIN_PIECES + randomInt(rng, MAX_PIECES - MIN_PIECES + 1);
   const picks = Array.from({ length }, () => randomInt(rng, KINDS.length));
-  return runTrack(
-    picks.flatMap((i) => KINDS.slice(i, i + 1)),
-    params,
-  );
+  return picks.flatMap((i) => KINDS.slice(i, i + 1));
 };
 
 const share = (part: number, whole: number): string =>
@@ -59,7 +56,7 @@ const topTracks = (runs: readonly Run[]): string[] => {
 
 export const simReport = ({ seed, count }: SimReportOptions, params: RideParams = DEFAULT_RIDE): string => {
   const rng = createRng(seed);
-  const runs = Array.from({ length: count }, () => randomRun(rng, params));
+  const runs = Array.from({ length: count }, () => runTrack(randomPieces(rng), params));
   const outcomes = [...new Set(runs.map((r) => r.outcome))].sort();
   const lengths = [...new Set(runs.map((r) => r.pieces.length))].sort((a, b) => a - b);
   const straight = runTrack(Array<PieceKind>(MAX_PIECES).fill('straight'), params);

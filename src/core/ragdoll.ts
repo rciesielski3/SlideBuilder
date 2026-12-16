@@ -1,6 +1,8 @@
 import { Box, Chain, Circle, Edge, RevoluteJoint, World, type Body } from 'planck';
 import { DEFAULT_RIDE, type RideResult } from './ride';
 import type { Point, TrackNode } from './track';
+import { boxCorners } from './utils/boxCorners';
+import { offsetRight } from './utils/offsetRight';
 import { rotate } from './utils/rotate';
 
 // order matters: planck creates the bodies in it, so changing it changes the simulation; render draws in it too
@@ -44,8 +46,9 @@ export const RAGDOLL_MAX_TIME = 10;
 // angles are counter-clockwise from the upright body, so a positive torso angle leans back and a positive limb swings forward
 const TORSO_LEAN = 0.6;
 const ARM_SWING = 0.8;
-const LEG_SWING = Math.PI / 2;
-const HIP: Point = { x: 0, y: 0.1 };
+// a little above level, so the feet clear the track where it curves up
+const LEG_SWING = Math.PI / 2 + 0.08;
+const HIP: Point = { x: 0, y: 0 };
 const SHOULDER_HEIGHT = 0.36;
 const NECK_HEIGHT = 0.4;
 
@@ -57,26 +60,43 @@ const along = (from: Point, angle: number, length: number): Point => {
 const SHOULDER = along(HIP, TORSO_LEAN, SHOULDER_HEIGHT);
 const NECK = along(HIP, TORSO_LEAN, NECK_HEIGHT);
 
-// part centres and joint anchors in the rider's own frame: x along the track, the track surface at y = 0
-export const RIDER_SEAT: Readonly<Record<RiderPart, Pose>> = {
+const perPart = <T>(make: (part: RiderPart) => T): Record<RiderPart, T> =>
+  Object.fromEntries(RIDER_PARTS.map((part) => [part, make(part)])) as Record<RiderPart, T>;
+
+const SEAT_FROM_HIP: Readonly<Record<RiderPart, Pose>> = {
   torso: { ...along(HIP, TORSO_LEAN, 0.2), angle: TORSO_LEAN },
   head: { ...along(NECK, TORSO_LEAN, HEAD_RADIUS), angle: TORSO_LEAN },
   arm: { ...along(SHOULDER, ARM_SWING, -0.18), angle: ARM_SWING },
   leg: { ...along(HIP, LEG_SWING, -0.21), angle: LEG_SWING },
 };
 
+const bottomOf = (shape: PartShape, pose: Pose): number =>
+  shape.kind === 'circle'
+    ? pose.y - shape.radius
+    : Math.min(...boxCorners(pose, shape.width, shape.height).map(({ y }) => y));
+
+const SEAT_LIFT = -Math.min(...RIDER_PARTS.map((part) => bottomOf(RIDER_SHAPES[part], SEAT_FROM_HIP[part])));
+
+const onSurface = <T extends Point>(point: T): T => ({ ...point, y: point.y + SEAT_LIFT });
+
+// part centres and joint anchors in the rider's own frame: x along the track, the track surface at y = 0
+export const RIDER_SEAT: Readonly<Record<RiderPart, Pose>> = perPart((part) => onSurface(SEAT_FROM_HIP[part]));
+
 // limits are anatomical: how far the part may bend from a straight body, not from the seated pose
 export const RIDER_JOINTS: readonly { part: RiderPart; anchor: Point; lower: number; upper: number }[] = [
-  { part: 'head', anchor: NECK, lower: -0.5, upper: 0.5 },
-  { part: 'arm', anchor: SHOULDER, lower: -2.5, upper: 2.5 },
-  { part: 'leg', anchor: HIP, lower: -0.5, upper: 1.8 },
+  { part: 'head', anchor: onSurface(NECK), lower: -0.5, upper: 0.5 },
+  { part: 'arm', anchor: onSurface(SHOULDER), lower: -2.5, upper: 2.5 },
+  { part: 'leg', anchor: onSurface(HIP), lower: -0.5, upper: 1.8 },
 ];
 
 const RIDER_GROUP = -1;
-const SPAWN_CLEARANCE = 0.05;
 const GROUND_MARGIN = 1;
 const VELOCITY_ITERATIONS = 8;
 const POSITION_ITERATIONS = 3;
+// at the ride's step hard impacts push joints far past their limits, and more solver iterations do not help
+const SUBSTEPS = 4;
+// planck's box and chain fixtures each have a 0.01 m skin, so a touching rider is kicked unless the chain sits that much lower
+const CONTACT_SKIN = 0.02;
 export const STILL_SPEED = 0.01;
 export const STILL_SPIN = 0.02;
 export const REST_TIME = 0.5;
@@ -88,9 +108,7 @@ const extentOf = (shape: PartShape): number =>
 
 // farthest any part reaches from the point of contact, so it bounds the rider's height at every heading
 export const RIDER_HEIGHT = Math.max(
-  ...RIDER_PARTS.map(
-    (part) => Math.hypot(RIDER_SEAT[part].x, RIDER_SEAT[part].y + SPAWN_CLEARANCE) + extentOf(RIDER_SHAPES[part]),
-  ),
+  ...RIDER_PARTS.map((part) => Math.hypot(RIDER_SEAT[part].x, RIDER_SEAT[part].y) + extentOf(RIDER_SHAPES[part])),
 );
 
 const moved = (from: RagdollPose, to: RagdollPose): boolean =>
@@ -105,9 +123,6 @@ const poseOf = (body: Body): Pose => {
   return { x, y, angle: body.getAngle() };
 };
 
-const perPart = <T>(make: (part: RiderPart) => T): Record<RiderPart, T> =>
-  Object.fromEntries(RIDER_PARTS.map((part) => [part, make(part)])) as Record<RiderPart, T>;
-
 const headingAt = (nodes: readonly TrackNode[], distance: number): number => {
   const node = nodes.find((n) => n.distance >= distance - 1e-9);
   if (!node) throw new Error('fly-off lies beyond the track');
@@ -116,8 +131,8 @@ const headingAt = (nodes: readonly TrackNode[], distance: number): number => {
 
 export const groundYOf = (nodes: readonly TrackNode[]): number => Math.min(...nodes.map((n) => n.y)) - GROUND_MARGIN;
 
-const riderToWorld = (origin: Point, heading: number, { x, y }: Point): Point => {
-  const offset = rotate({ x, y: y + SPAWN_CLEARANCE }, heading);
+const riderToWorld = (origin: Point, heading: number, point: Point): Point => {
+  const offset = rotate(point, heading);
   return { x: origin.x + offset.x, y: origin.y + offset.y };
 };
 
@@ -149,7 +164,7 @@ export const simulateRagdoll = (
   const reach = topSpeed * maxTime + GROUND_MARGIN;
   const xs = nodes.map((n) => n.x);
 
-  world.createBody().createFixture(new Chain(nodes.map(({ x, y }) => ({ x, y }))), { friction: 0.3 });
+  world.createBody().createFixture(new Chain(offsetRight(nodes, CONTACT_SKIN)), { friction: 0.3 });
   world
     .createBody()
     .createFixture(new Edge({ x: Math.min(...xs) - reach, y: groundY }, { x: Math.max(...xs) + reach, y: groundY }), {
@@ -204,7 +219,7 @@ export const simulateRagdoll = (
   let end: Ragdoll['end'] = 'cap';
   const maxSteps = Math.round(maxTime / dt);
   for (let step = 1; step <= maxSteps; step++) {
-    world.step(dt, VELOCITY_ITERATIONS, POSITION_ITERATIONS);
+    for (let i = 0; i < SUBSTEPS; i++) world.step(dt / SUBSTEPS, VELOCITY_ITERATIONS, POSITION_ITERATIONS);
     const frame = frameAt(step);
     if (moved(previous.pose, frame.pose)) crashEnd = frame.t;
     frames.push(frame);
