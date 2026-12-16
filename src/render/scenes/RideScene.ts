@@ -1,6 +1,21 @@
 import * as Phaser from 'phaser';
-import { buildTrack, DEMO_TRACK, riderAt, scoreRide, simulateRide, type RideResult, type TrackNode } from '../../core';
+import {
+  buildTrack,
+  DEMO_TRACK,
+  playbackAt,
+  RIDER_SHAPES,
+  scoreRide,
+  simulateRagdoll,
+  simulateRide,
+  type Point,
+  type Ragdoll,
+  type RagdollPose,
+  type RiderPart,
+  type RideResult,
+  type TrackNode,
+} from '../../core';
 import { publishState } from '../debugState';
+import { boundsPoints, boxCorners } from '../utils/ragdollView';
 import { isTap } from '../utils/tap';
 import { fitBounds, type ViewTransform } from '../utils/view';
 
@@ -8,14 +23,31 @@ const MARGIN_PX = 60;
 const TEXT_PADDING_PX = 16;
 const TEXT_STYLE = { fontSize: '24px', color: '#1d3557' };
 
+const GROUND_COLOUR = 0x2a9d8f;
+// key order is the draw order, so the arm ends up in front of the torso
+const PART_COLOURS: Readonly<Record<RiderPart, number>> = {
+  torso: 0xff6b35,
+  head: 0xf4a261,
+  leg: 0x1d3557,
+  arm: 0xc44d24,
+};
+
 export const HINT_EVENT = 'hint';
+
+const toScreenPoints = (view: ViewTransform, points: readonly Point[]): Phaser.Math.Vector2[] =>
+  points.map((point) => {
+    const { x, y } = view.toScreen(point);
+    return new Phaser.Math.Vector2(x, y);
+  });
 
 export class RideScene extends Phaser.Scene {
   private nodes: TrackNode[] = [];
   private ride: RideResult | undefined;
+  private crash: Ragdoll | undefined;
   private view: ViewTransform | undefined;
   private trackGfx: Phaser.GameObjects.Graphics | undefined;
   private rider: Phaser.GameObjects.Arc | undefined;
+  private ragdollGfx: Phaser.GameObjects.Graphics | undefined;
   private label: Phaser.GameObjects.Text | undefined;
   private hint: Phaser.GameObjects.Text | undefined;
   private hintTimer: Phaser.Time.TimerEvent | undefined;
@@ -29,7 +61,9 @@ export class RideScene extends Phaser.Scene {
     this.elapsed = 0;
     this.nodes = buildTrack(DEMO_TRACK);
     this.ride = simulateRide(this.nodes);
+    this.crash = simulateRagdoll(this.nodes, this.ride);
     this.trackGfx = this.add.graphics();
+    this.ragdollGfx = this.add.graphics();
     this.rider = this.add.circle(0, 0, 10, 0xff6b35);
     this.label = this.add.text(TEXT_PADDING_PX, TEXT_PADDING_PX, '', TEXT_STYLE);
     this.hint = this.add.text(0, 0, '', { ...TEXT_STYLE, align: 'center' }).setOrigin(0.5, 1);
@@ -39,20 +73,49 @@ export class RideScene extends Phaser.Scene {
     this.scale.on('resize', this.layout);
     this.game.events.on(HINT_EVENT, this.showHint);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.input.off('pointerup', this.replay);
+      this.hintTimer?.remove();
       this.scale.off('resize', this.layout);
       this.game.events.off(HINT_EVENT, this.showHint);
     });
-    publishState({ scene: 'ride', outcome: this.ride.outcome, score: scoreRide(this.ride) });
+    publishState({
+      scene: 'ride',
+      outcome: this.ride.outcome,
+      score: scoreRide(this.ride),
+      ragdollFrames: this.crash?.frames.length ?? 0,
+    });
   }
 
   update(_time: number, deltaMs: number): void {
     const { ride, rider, view } = this;
     if (!ride || !rider || !view) return;
     this.elapsed += deltaMs / 1000;
-    const pos = view.toScreen(riderAt(ride, this.elapsed));
-    rider.setPosition(pos.x, pos.y);
-    const done = this.elapsed >= ride.time;
+    const playback = playbackAt(ride, this.crash, this.elapsed);
+    const pose = 'pose' in playback ? playback.pose : undefined;
+    this.ragdollGfx?.clear();
+    rider.setVisible(!pose);
+    if (pose) this.drawRagdoll(pose, view);
+    else if ('rider' in playback) {
+      const pos = view.toScreen(playback.rider);
+      rider.setPosition(pos.x, pos.y);
+    }
+    const done = playback.phase === 'done';
     this.label?.setText(done ? `${ride.outcome.toUpperCase()}  score ${String(scoreRide(ride))}  (tap to replay)` : '');
+  }
+
+  private drawRagdoll(pose: RagdollPose, view: ViewTransform): void {
+    const gfx = this.ragdollGfx;
+    if (!gfx) return;
+    for (const part of Object.keys(PART_COLOURS) as RiderPart[]) {
+      const shape = RIDER_SHAPES[part];
+      gfx.fillStyle(PART_COLOURS[part], 1);
+      if (shape.kind === 'circle') {
+        const centre = view.toScreen(pose[part]);
+        gfx.fillCircle(centre.x, centre.y, shape.radius * view.scale);
+      } else {
+        gfx.fillPoints(toScreenPoints(view, boxCorners(pose[part], shape.width, shape.height)), true);
+      }
+    }
   }
 
   private readonly replay = (pointer: Phaser.Input.Pointer): void => {
@@ -70,12 +133,13 @@ export class RideScene extends Phaser.Scene {
     const textWidth = this.scale.width - 2 * TEXT_PADDING_PX;
     this.label?.setWordWrapWidth(textWidth, true);
     this.hint?.setWordWrapWidth(textWidth, true).setPosition(this.scale.width / 2, this.scale.height - TEXT_PADDING_PX);
-    const view = fitBounds(this.nodes, { width: this.scale.width, height: this.scale.height }, MARGIN_PX);
+    const screen = { width: this.scale.width, height: this.scale.height };
+    const view = fitBounds(boundsPoints(this.nodes, this.crash), screen, MARGIN_PX);
     this.view = view;
-    const points = this.nodes.map((n) => {
-      const p = view.toScreen(n);
-      return new Phaser.Math.Vector2(p.x, p.y);
-    });
-    this.trackGfx?.clear().lineStyle(8, 0x457b9d, 1).strokePoints(points);
+    this.trackGfx?.clear().lineStyle(8, 0x457b9d, 1).strokePoints(toScreenPoints(view, this.nodes));
+    if (this.crash) {
+      const { y } = view.toScreen({ x: 0, y: this.crash.groundY });
+      this.trackGfx?.lineStyle(4, GROUND_COLOUR, 1).lineBetween(0, y, screen.width, y);
+    }
   };
 }

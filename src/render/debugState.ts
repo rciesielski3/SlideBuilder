@@ -2,6 +2,7 @@ export interface DebugState {
   readonly scene: string;
   readonly outcome?: string;
   readonly score?: number;
+  readonly ragdollFrames: number;
 }
 
 declare global {
