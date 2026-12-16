@@ -9,6 +9,7 @@ import {
   type TrackSpec,
 } from '../../core';
 import { publishState } from '../debugState';
+import { isTap } from '../utils/tap';
 import { fitBounds, type ViewTransform } from '../utils/view';
 
 const DEMO_TRACK: TrackSpec = {
@@ -48,7 +49,7 @@ export class RideScene extends Phaser.Scene {
     this.hint = this.add.text(0, 0, '', { ...TEXT_STYLE, align: 'center' }).setOrigin(0.5, 1);
     this.layout();
 
-    this.input.on('pointerdown', this.replay);
+    this.input.on('pointerup', this.replay);
     this.scale.on('resize', this.layout);
     this.game.events.on(HINT_EVENT, this.showHint);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
@@ -68,8 +69,9 @@ export class RideScene extends Phaser.Scene {
     this.label?.setText(done ? `${ride.outcome.toUpperCase()}  score ${String(scoreRide(ride))}  (tap to replay)` : '');
   }
 
-  private readonly replay = (): void => {
-    this.elapsed = 0;
+  private readonly replay = (pointer: Phaser.Input.Pointer): void => {
+    // Phaser reports a touch taken over by a system gesture as a pointerup too
+    if (isTap(pointer)) this.elapsed = 0;
   };
 
   private readonly showHint = (text: string, durationMs: number): void => {
