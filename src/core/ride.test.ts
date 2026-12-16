@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { riderAt } from './replay';
 import { DEFAULT_RIDE, simulateRide, type RideParams, type RideResult } from './ride';
 import { buildTrack, type PieceKind, type TrackNode } from './track';
 
@@ -59,6 +60,26 @@ describe('simulateRide', () => {
     expect(result.distance).toBeLessThanOrEqual(13);
   });
 
+  const FULL_LOOP = Array.from({ length: 12 }, (): PieceKind => 'curve-up');
+
+  it('stays on a concave arc past vertical while fast enough', () => {
+    expect(ride(0, FULL_LOOP, { ...lossless, startSpeed: 15 }).outcome).toBe('finished');
+  });
+
+  it('drops off the overhang of a concave arc when too slow', () => {
+    const result = ride(0, FULL_LOOP, { ...lossless, startSpeed: 12 });
+    expect(result.outcome).toBe('flew-off');
+    expect(result.distance).toBeGreaterThan(7.5);
+  });
+
+  it('falls rather than stalls when it stops past vertical', () => {
+    const result = ride(0, FULL_LOOP, { ...lossless, startSpeed: 9 });
+    const last = result.samples.at(-1);
+    expect(result.outcome).toBe('flew-off');
+    expect(Math.hypot(result.exitVelocity.x, result.exitVelocity.y)).toBeLessThan(0.1);
+    expect(riderAt(result, result.time + 0.5).y).toBeLessThan((last?.y ?? 0) - 1);
+  });
+
   it('reports exit velocity along the heading at a level fly-off point', () => {
     const result = ride(0, CREST, { ...lossless, startSpeed: 6.5 });
     expect(result.exitVelocity.x).toBeCloseTo(6.5, 1);
@@ -112,10 +133,26 @@ describe('simulateRide', () => {
     expect(result.time).toBeLessThan(0.2);
   });
 
-  it('gives up at the time limit', () => {
+  it('times out when still moving at the time limit', () => {
     const result = ride(-20, ['straight', 'straight'], { maxTime: 0.1 });
-    expect(result.outcome).toBe('stalled');
+    expect(result.outcome).toBe('timeout');
     expect(result.time).toBeGreaterThanOrEqual(0.1);
+  });
+
+  it('finishes rather than times out when the last step reaches the end', () => {
+    const params = { ...lossless, startSpeed: 1.9 };
+    const onTime = ride(0, ['straight'], { ...params, maxTime: 1.055 });
+    const late = ride(0, ['straight'], { ...params, maxTime: 1.045 });
+    expect([onTime.outcome, late.outcome]).toEqual(['finished', 'timeout']);
+    expect(onTime.time).toBeGreaterThan(1.055);
+    expect(late.distance).toBeLessThan(2);
+  });
+
+  it('leaves an inverted straight however fast', () => {
+    const halfTurn = Array.from({ length: 6 }, (): PieceKind => 'curve-up');
+    const result = ride(0, [...halfTurn, 'straight'], { ...lossless, startSpeed: 100 });
+    expect(result.outcome).toBe('flew-off');
+    expect(result.distance).toBeCloseTo(12);
   });
 
   it('is deterministic for the same track', () => {

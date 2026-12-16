@@ -1,6 +1,6 @@
 import type { Point, TrackNode } from './track';
 
-export type Outcome = 'finished' | 'flew-off' | 'stalled';
+export type Outcome = 'finished' | 'flew-off' | 'stalled' | 'timeout';
 
 export interface RideParams {
   readonly gravity: number;
@@ -39,19 +39,19 @@ const STALL_SPEED = 0.05;
 interface Span {
   readonly from: TrackNode;
   readonly to: TrackNode;
-  readonly crestCurvature: number;
+  readonly curvature: number;
 }
 
-const crestCurvature = (to: TrackNode, next: TrackNode | undefined): number => {
+const curvatureAt = (to: TrackNode, next: TrackNode | undefined): number => {
   if (!next) return 0;
-  return Math.max(0, (to.heading - next.heading) / (next.distance - to.distance));
+  return (next.heading - to.heading) / (next.distance - to.distance);
 };
 
 const toSpans = (nodes: readonly TrackNode[]): Span[] => {
   const spans: Span[] = [];
   nodes.forEach((to, i) => {
     const from = nodes[i - 1];
-    if (from) spans.push({ from, to, crestCurvature: crestCurvature(to, nodes[i + 1]) });
+    if (from) spans.push({ from, to, curvature: curvatureAt(to, nodes[i + 1]) });
   });
   return spans;
 };
@@ -100,9 +100,9 @@ export const simulateRide = (nodes: readonly TrackNode[], params: RideParams = D
     t += dt;
     top = Math.max(top, v);
 
-    if (v <= STALL_SPEED && accel <= 0) return finish('stalled');
+    if (v <= STALL_SPEED && accel <= 0) return finish(g * Math.cos(theta) <= 0 ? 'flew-off' : 'stalled');
     while (s >= span.to.distance) {
-      if (v * v * span.crestCurvature > g * Math.cos(span.to.heading)) {
+      if (g * Math.cos(span.to.heading) + v * v * span.curvature <= 0) {
         s = span.to.distance;
         return finish('flew-off');
       }
@@ -115,5 +115,5 @@ export const simulateRide = (nodes: readonly TrackNode[], params: RideParams = D
       index++;
     }
   }
-  return finish('stalled');
+  return finish('timeout');
 };

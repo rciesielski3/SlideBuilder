@@ -49,7 +49,7 @@ export default defineConfig(
     languageOptions: { globals: globals.browser },
   },
   {
-    files: ['*.ts', '*.mts', 'e2e/**/*.ts'],
+    files: ['*.ts', '*.mts', 'e2e/**/*.ts', 'scripts/**/*.ts'],
     languageOptions: { globals: globals.node },
   },
   {

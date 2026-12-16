@@ -16,6 +16,7 @@ corepack enable
 pnpm install
 pnpm dev          # http://localhost:5173, tap to replay the demo ride
 pnpm verify       # the quality gate
+pnpm sim:report   # random-track outcome and score stats, args: [seed] [count]
 pnpm exec playwright install chromium && pnpm test:e2e
 ```
 
