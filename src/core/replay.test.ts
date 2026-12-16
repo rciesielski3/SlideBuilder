@@ -80,6 +80,10 @@ describe('playbackAt', () => {
     expect(at(flown.time - step)).toEqual(['ride', undefined]);
   });
 
+  it('carries the speed of the sample being ridden', () => {
+    expect(playbackAt(base, undefined, 0.7)).toMatchObject({ rider: { speed: 2 } });
+  });
+
   it('then plays the crash at real speed', () => {
     expect(at(flown.time)).toEqual(['crash', 0]);
     expect(at(flown.time + 1.2)).toEqual(['crash', 2]);
