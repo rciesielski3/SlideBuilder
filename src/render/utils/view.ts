@@ -74,7 +74,7 @@ export const poseOf = (playback: Playback): RagdollPose => {
 export const focusOf = (playback: Playback): Point => poseOf(playback).torso;
 
 type PlaybackCamera = (
-  run: Pick<DraftRun, 'nodes' | 'crash'>,
+  run: Pick<DraftRun, 'nodes' | 'ride' | 'crash'>,
   screen: Size,
   insets: Insets,
   focus: Point,
@@ -87,8 +87,9 @@ export const playbackCamera = (): PlaybackCamera => {
     const key = [screen.width, screen.height, top, right, bottom, left].join();
     if (cached?.run !== run || cached.key !== key) {
       const { nodes, crash } = run;
-      const headroom = nodes.map(({ x, y }) => ({ x, y: y + RIDER_HEIGHT }));
-      const points = [...boundsPoints(nodes, crash), ...towerBase(nodes), ...headroom];
+      const riderPoints = run.ride.samples.map(({ x, y }) => ({ x, y }));
+      const headroom = [...nodes, ...riderPoints].map(({ x, y }) => ({ x, y: y + RIDER_HEIGHT }));
+      const points = [...boundsPoints(nodes, crash), ...towerBase(nodes), ...riderPoints, ...headroom];
       cached = { run, key, fit: centredFit(points, screen, insets) };
     }
     if (cached.fit.scale >= MIN_PLAYBACK_SCALE) return cached.fit;

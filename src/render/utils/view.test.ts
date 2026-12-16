@@ -132,13 +132,37 @@ describe('playbackCamera', () => {
   });
 
   it('keeps the seated rider and the ground on screen on a very short track', () => {
-    const nodes = nodesOf('straight');
-    const view = playbackCamera()({ nodes, crash: undefined }, phone, uniform(40), focus);
+    const run = runOf(['straight']);
+    const nodes = run.nodes;
+    const view = playbackCamera()(run, phone, uniform(40), focus);
     expect(view.scale).toBe(MAX_BUILD_SCALE);
     const head = view.toScreen({ x: 0, y: 10 + RIDER_HEIGHT });
     const ground = view.toScreen({ x: 0, y: groundYOf(nodes) });
     expect(head.y).toBeGreaterThanOrEqual(40);
     expect(ground.y).toBeLessThanOrEqual(phone.height - 40);
+  });
+
+  it('includes the flight arc and rider headroom in the static camera bounds', () => {
+    const ride = runOf(['straight', 'bump', 'straight']);
+    const camera = playbackCamera();
+    const flight = ride.ride.samples.filter((sample) =>
+      ride.ride.hops.some((hop) => sample.t >= hop.takeoffT && sample.t <= hop.landingT),
+    );
+    expect(flight.length).toBeGreaterThan(1);
+    for (const sample of flight) {
+      const riderFocus = seatedPose(sample, sample.heading).torso;
+      const view = camera(ride, phone, uniform(40), riderFocus);
+      for (const point of [
+        { x: sample.x, y: sample.y },
+        { x: sample.x, y: sample.y + RIDER_HEIGHT },
+      ]) {
+        const { x, y } = view.toScreen(point);
+        expect(x).toBeGreaterThanOrEqual(40 - 1e-6);
+        expect(x).toBeLessThanOrEqual(phone.width - 40 + 1e-6);
+        expect(y).toBeGreaterThanOrEqual(40 - 1e-6);
+        expect(y).toBeLessThanOrEqual(phone.height - 40 + 1e-6);
+      }
+    }
   });
 
   it('clamps the zoom on a long track so the rider stays 32 px tall, centred', () => {

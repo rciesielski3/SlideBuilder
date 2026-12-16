@@ -8,6 +8,9 @@ const STYLE_PER_PIECE = 36;
 const STYLE_REPEAT_STEP = 3;
 const FINISH_FACTOR = 1.25;
 const FLY_OFF_FACTOR = 0.5;
+const HOP_AIRTIME_POINTS_PER_SECOND = 150;
+
+export const hopBonus = (airtime: number): number => Math.round(airtime * HOP_AIRTIME_POINTS_PER_SECOND);
 
 const varietyStyle = (pieces: readonly PieceKind[]): number => {
   let run = 0;
@@ -22,7 +25,12 @@ export const scoreRide = (ride: RideResult, pieces: readonly PieceKind[]): numbe
   const speedPoints = ride.topSpeed * POINTS_PER_TOP_SPEED;
   switch (ride.outcome) {
     case 'finished':
-      return Math.round(distancePoints * FINISH_FACTOR + varietyStyle(pieces) + speedPoints);
+      return Math.round(
+        distancePoints * FINISH_FACTOR +
+          varietyStyle(pieces) +
+          speedPoints +
+          ride.hops.reduce((bonus, hop) => bonus + hopBonus(hop.airtime), 0),
+      );
     case 'flew-off':
       return Math.round(distancePoints * FLY_OFF_FACTOR);
     case 'stalled':

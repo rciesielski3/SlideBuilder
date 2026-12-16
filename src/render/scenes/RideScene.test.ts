@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { hopBonus, rideDraft, scoreRide } from '../../core';
 import { STRINGS } from '../strings';
 import { hudLayout, type Button } from '../utils/layout';
 import { HINT_EVENT, RideScene } from './RideScene';
@@ -167,6 +168,24 @@ describe('RideScene', () => {
     const published = publishState.mock.lastCall?.[0];
     expect(published).toMatchObject({ screen: 'playing', outcome: crashed ? 'flew-off' : 'finished' });
     expect(published && 'crashMs' in published).toBe(crashed);
+  });
+
+  it('shows the hop bonus in the landing cue when a recorded landing is reached', () => {
+    const pieces = ['bump', 'straight'] as const;
+    const draft = rideDraft({ pieces });
+    if (!draft) throw new Error('expected a ride draft');
+    const hop = draft.ride.hops[0];
+    if (!hop) throw new Error('expected a recorded landing');
+
+    const scene = start();
+    tap(scene, ...pieces, 'ride');
+    scene.update(0, (hop.landingT + 0.01) * 1000);
+    const bonus = hopBonus(hop.airtime);
+    const scoreIncrease = draft.score - scoreRide({ ...draft.ride, hops: [] }, pieces);
+    const cue = STRINGS.hopCue(bonus);
+    expect(bonus).toBe(scoreIncrease);
+    expect(cue).toBe(`Hop! +${String(scoreIncrease)}`);
+    expect(onScreen()).toContain(cue);
   });
 
   it('presses a button on a tap but not on a cancelled pointer', () => {
