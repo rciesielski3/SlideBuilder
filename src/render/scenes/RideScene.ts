@@ -1,7 +1,8 @@
 import * as Phaser from 'phaser';
-import { buildTrack, draftSpec, playbackAt } from '../../core';
-import { publishState } from '../debugState';
+import { buildTrack, draftSpec, playbackAt, type DraftRun } from '../../core';
+import { logCrashTime, publishState } from '../debugState';
 import { drawBar, drawButtons, drawRider, drawWorld } from '../draw';
+import { hudText } from '../utils/hud';
 import { initialFlow, isEnabled, isScoreReady, reduceFlow, type FlowEvent, type FlowState } from '../utils/flow';
 import { BAR_HEIGHT, buttonLayout, hitButton, type Button } from '../utils/layout';
 import { isTap } from '../utils/tap';
@@ -11,15 +12,18 @@ const BUILD_MARGIN_PX = 32;
 const PLAY_MARGIN_PX = 40;
 const TEXT_PADDING_PX = 16;
 const TEXT_STYLE = { fontSize: '24px', color: '#1d3557' };
+const SPEED_STYLE = { ...TEXT_STYLE, fontSize: '56px', fontStyle: 'bold' };
 
 export const HINT_EVENT = 'hint';
 
 export class RideScene extends Phaser.Scene {
   private state: FlowState = initialFlow;
   private rides = 0;
+  private crashMs: number | undefined;
   private readonly camera = playbackCamera(PLAY_MARGIN_PX);
   private gfx: Phaser.GameObjects.Graphics | undefined;
   private label: Phaser.GameObjects.Text | undefined;
+  private speed: Phaser.GameObjects.Text | undefined;
   private hint: Phaser.GameObjects.Text | undefined;
   private hintTimer: Phaser.Time.TimerEvent | undefined;
 
@@ -30,8 +34,10 @@ export class RideScene extends Phaser.Scene {
   create(): void {
     this.state = initialFlow;
     this.rides = 0;
+    this.crashMs = undefined;
     this.gfx = this.add.graphics();
     this.label = this.add.text(TEXT_PADDING_PX, TEXT_PADDING_PX, '', TEXT_STYLE);
+    this.speed = this.add.text(0, TEXT_PADDING_PX, '', SPEED_STYLE).setOrigin(1, 0);
     this.hint = this.add.text(0, 0, '', { ...TEXT_STYLE, align: 'center' }).setOrigin(0.5, 1);
 
     this.input.on('pointerup', this.handleTap);
@@ -52,13 +58,21 @@ export class RideScene extends Phaser.Scene {
 
   private dispatch(event: FlowEvent): void {
     const previous = this.state;
+    const started = previous.screen === 'build' ? performance.now() : undefined;
     const next = reduceFlow(previous, event);
     if (next === previous) return;
+    // only leaving the build screen computes a run, a replay reuses it
+    if (started !== undefined && next.screen === 'playing') this.timeCrash(next.run, performance.now() - started);
     this.state = next;
     if (next.screen === 'playing' && previous.screen !== 'playing') this.rides += 1;
     this.render();
     const changed = next.screen !== previous.screen || next.draft !== previous.draft;
     if (changed || isScoreReady(next) !== isScoreReady(previous)) this.publish();
+  }
+
+  private timeCrash(run: DraftRun, ms: number): void {
+    this.crashMs = run.crash ? ms : undefined;
+    if (run.crash) logCrashTime(ms);
   }
 
   private get screenSize(): Size {
@@ -74,23 +88,23 @@ export class RideScene extends Phaser.Scene {
     if (!gfx) return;
     const screen = this.screenSize;
     gfx.clear();
-    let text = '';
     if (state.screen === 'build') {
       const nodes = buildTrack(draftSpec(state.draft));
       drawWorld(gfx, buildView(nodes, screen, BAR_HEIGHT, BUILD_MARGIN_PX), nodes, screen.width);
       drawBar(gfx, screen);
     } else {
-      const { nodes, ride, crash, score } = state.run;
+      const { nodes, ride, crash } = state.run;
       const playback = playbackAt(ride, crash, state.screen === 'playing' ? state.elapsed : Number.POSITIVE_INFINITY);
       // the strip under the view stays clear for the Build button, also while riding so the camera does not jump
       const area = { width: screen.width, height: screen.height - BAR_HEIGHT };
       const view = this.camera(state.run, area, focusOf(playback));
       drawWorld(gfx, view, nodes, screen.width);
       drawRider(gfx, view, poseOf(playback));
-      if (state.screen === 'score') text = `${ride.outcome.toUpperCase()}  score ${String(score)}  (tap to ride again)`;
     }
     drawButtons(gfx, this.buttons, (id) => !isEnabled(id, state.draft));
-    this.label?.setText(text);
+    const hud = hudText(state);
+    this.label?.setText(hud.label);
+    this.speed?.setText(hud.speed);
   }
 
   private publish(): void {
@@ -105,6 +119,7 @@ export class RideScene extends Phaser.Scene {
       scoreReady: isScoreReady(state),
       buttons: this.buttons,
       ...(run && { outcome: run.ride.outcome, score: run.score, ragdollFrames: run.crash?.frames.length ?? 0 }),
+      ...(run?.crash && this.crashMs !== undefined && { crashMs: this.crashMs }),
     });
   }
 
@@ -123,6 +138,7 @@ export class RideScene extends Phaser.Scene {
     const { width, height } = this.screenSize;
     const textWidth = width - 2 * TEXT_PADDING_PX;
     this.label?.setWordWrapWidth(textWidth, true);
+    this.speed?.setPosition(width - TEXT_PADDING_PX, TEXT_PADDING_PX);
     this.hint?.setWordWrapWidth(textWidth, true).setPosition(width / 2, height - BAR_HEIGHT - TEXT_PADDING_PX / 2);
     this.render();
     this.publish();

@@ -7,7 +7,7 @@ export const SLOWMO_WINDOW = 1.2;
 export const SLOWMO_SPEED = 0.4;
 
 export type Playback =
-  | { readonly phase: 'ride'; readonly rider: RiderPosition }
+  | { readonly phase: 'ride'; readonly rider: RideSample }
   | { readonly phase: 'crash' | 'slowmo'; readonly pose: RagdollPose }
   | { readonly phase: 'done'; readonly rider: RiderPosition; readonly pose?: RagdollPose };
 
@@ -32,7 +32,7 @@ export const riderAt = (ride: RideResult, t: number, gravity: number = DEFAULT_R
 };
 
 export const playbackAt = (ride: RideResult, crash: Ragdoll | undefined, elapsed: number): Playback => {
-  if (elapsed < ride.time) return { phase: 'ride', rider: riderAt(ride, elapsed) };
+  if (elapsed < ride.time) return { phase: 'ride', rider: frameAt(ride.samples, elapsed) };
   if (!crash) return { phase: 'done', rider: riderAt(ride, elapsed) };
 
   const since = elapsed - ride.time;

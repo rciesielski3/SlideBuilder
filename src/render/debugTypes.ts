@@ -13,4 +13,5 @@ export interface DebugState {
   readonly outcome?: Outcome;
   readonly score?: number;
   readonly ragdollFrames?: number;
+  readonly crashMs?: number;
 }

@@ -8,7 +8,7 @@ import {
   playbackAt,
   rideDraft,
   RIDER_HEIGHT,
-  standingPose,
+  seatedPose,
   TRACK_START,
   type DraftRun,
   type PieceKind,
@@ -119,7 +119,7 @@ describe('playbackCamera', () => {
     expect(camera(runOf(['straight']), phone, focus)).not.toBe(view);
   });
 
-  it('keeps the standing rider and the ground on screen on a very short track', () => {
+  it('keeps the seated rider and the ground on screen on a very short track', () => {
     const nodes = nodesOf('straight');
     const view = playbackCamera(40)({ nodes, crash: undefined }, phone, focus);
     expect(view.scale).toBe(MAX_BUILD_SCALE);
@@ -175,9 +175,9 @@ describe('following a run', () => {
 
 describe('focusOf', () => {
   const run = runOf(DEMO_TRACK.pieces);
-  const torsoOf = (rider: Point & { heading: number }): Point => standingPose(rider, rider.heading).torso;
+  const torsoOf = (rider: Point & { heading: number }): Point => seatedPose(rider, rider.heading).torso;
 
-  it('follows the standing torso during the ride', () => {
+  it('follows the seated torso during the ride', () => {
     const playback = playbackAt(run.ride, run.crash, 0.5);
     expect(playback.phase).toBe('ride');
     expect(focusOf(playback)).toEqual(torsoOf(playback.phase === 'ride' ? playback.rider : { x: 0, y: 0, heading: 0 }));
@@ -190,7 +190,7 @@ describe('focusOf', () => {
     }
   });
 
-  it('follows the standing torso when a ride ends without a crash', () => {
+  it('follows the seated torso when a ride ends without a crash', () => {
     const { ride, crash } = runOf(['straight']);
     const playback = playbackAt(ride, crash, 1000);
     const last = ride.samples.at(-1);
@@ -200,10 +200,10 @@ describe('focusOf', () => {
 });
 
 describe('poseOf', () => {
-  it('stands the rider on the track during the ride', () => {
+  it('sits the rider on the track during the ride', () => {
     const { ride, crash } = runOf(DEMO_TRACK.pieces);
     const playback = playbackAt(ride, crash, 0);
     if (playback.phase !== 'ride') throw new Error('expected the ride');
-    expect(poseOf(playback)).toEqual(standingPose(playback.rider, playback.rider.heading));
+    expect(poseOf(playback)).toEqual(seatedPose(playback.rider, playback.rider.heading));
   });
 });

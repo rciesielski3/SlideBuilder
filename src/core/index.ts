@@ -4,5 +4,7 @@ export * from './track';
 export * from './ragdoll';
 export * from './replay';
 export * from './utils/rotate';
+export * from './utils/boxCorners';
+export * from './utils/offsetRight';
 export * from './demo';
 export * from './draft';

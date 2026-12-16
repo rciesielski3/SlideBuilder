@@ -2,9 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { buttonLayout } from '../utils/layout';
 import { HINT_EVENT, RideScene } from './RideScene';
 
-const publishState = vi.hoisted(() => vi.fn<(state: { pieceCount: number }) => void>());
+const publishState = vi.hoisted(() =>
+  vi.fn<(state: { pieceCount: number; screen: string; outcome?: string; crashMs?: number }) => void>(),
+);
 
-vi.mock('../debugState', () => ({ publishState }));
+vi.mock('../debugState', () => ({ publishState, logCrashTime: vi.fn() }));
 vi.mock('../draw', () => ({ drawBar: vi.fn(), drawButtons: vi.fn(), drawRider: vi.fn(), drawWorld: vi.fn() }));
 vi.mock('phaser', () => {
   type Listener = (...args: unknown[]) => void;
@@ -80,6 +82,21 @@ describe('RideScene', () => {
     scene.events.emit('shutdown');
     expect(listeners()).toEqual([0, 0, 0]);
     expect(scene.timer.remove).toHaveBeenCalled();
+  });
+
+  it.each([
+    ['publishes', 'flew off', ['straight', 'curve-up', 'bump'], true],
+    ['publishes no', 'finished', ['straight'], false],
+  ] as const)('%s crash time for a ride that %s', (_verb, _outcome, pieces, crashed) => {
+    const scene = start();
+    for (const id of [...pieces, 'ride']) {
+      const button = buttonLayout('build', { width: 844, height: 390 }).find((b) => b.id === id);
+      if (!button) throw new Error(`no ${id} button`);
+      scene.input.emit('pointerup', { x: button.x, y: button.y, wasCanceled: false, getDistance: () => 0 });
+    }
+    const published = publishState.mock.lastCall?.[0];
+    expect(published).toMatchObject({ screen: 'playing', outcome: crashed ? 'flew-off' : 'finished' });
+    expect(published && 'crashMs' in published).toBe(crashed);
   });
 
   it('presses a button on a tap but not on a cancelled pointer', () => {

@@ -3,18 +3,20 @@ import { DEMO_TRACK } from './demo';
 import {
   RAGDOLL_MAX_TIME,
   REST_TIME,
-  RIDER_CENTRES,
+  RIDER_HEIGHT,
   RIDER_JOINTS,
   RIDER_PARTS,
+  RIDER_SHAPES,
+  seatedPose,
   simulateRagdoll,
-  standingPose,
   STILL_SPEED,
   STILL_SPIN,
   type Ragdoll,
   type RagdollPose,
 } from './ragdoll';
 import { DEFAULT_RIDE, simulateRide, type RideParams, type RideResult } from './ride';
-import { buildTrack, type PieceKind, type TrackNode } from './track';
+import { buildTrack, TRACK_START, type PieceKind, type Point, type TrackNode } from './track';
+import { boxCorners } from './utils/boxCorners';
 
 const lossless = { friction: 0, drag: 0 };
 // planck lets a limit give for a step or two on a hard impact
@@ -68,11 +70,18 @@ describe('simulateRagdoll', () => {
   });
 
   it('rests 0.5 s after the last visible movement', () => {
-    const nodes = buildTrack({ ...DEMO_TRACK, pieces: ['bump', 'straight', 'curve-down'] });
+    const nodes = buildTrack({ ...DEMO_TRACK, pieces: ['straight', 'bump', 'straight'] });
     const { end, crashEnd, frames } = crashOf(nodes);
     expect(REST_TIME).toBe(0.5);
     expect(end).toBe('rest');
     expect(frames.at(-1)?.t).toBeCloseTo(crashEnd + REST_TIME);
+  });
+
+  it('rests no later than that when the physics puts the rider to sleep first', () => {
+    const nodes = buildTrack({ ...DEMO_TRACK, pieces: ['bump', 'straight', 'curve-down'] });
+    const { end, crashEnd, frames } = crashOf(nodes);
+    expect(end).toBe('rest');
+    expect(frames.at(-1)?.t).toBeLessThan(crashEnd + REST_TIME - DEFAULT_RIDE.dt / 2);
   });
 
   it('comes to rest above the ground', () => {
@@ -107,8 +116,11 @@ describe('simulateRagdoll', () => {
 
   it.each(RIDER_JOINTS)(
     'keeps the $part attached to the torso within its joint limits',
-    ({ part, y, lower, upper }) => {
-      const reach = Math.abs(y - RIDER_CENTRES.torso.y) + Math.abs(RIDER_CENTRES[part].y - y);
+    ({ part, anchor, lower, upper }) => {
+      const seat = seatedPose({ x: 0, y: 0 }, 0);
+      const reach =
+        Math.hypot(anchor.x - seat.torso.x, anchor.y - seat.torso.y) +
+        Math.hypot(seat[part].x - anchor.x, seat[part].y - anchor.y);
       const { frames } = crashOf(demo());
       const bends = frames.map(({ pose }) => pose[part].angle - pose.torso.angle);
       const gaps = frames.map(({ pose }) => Math.hypot(pose[part].x - pose.torso.x, pose[part].y - pose.torso.y));
@@ -208,13 +220,88 @@ describe('simulateRagdoll', () => {
   });
 });
 
-describe('standingPose', () => {
+const EDGE_SAMPLES = 100;
+const ON_LINE = 1e-9;
+
+const segmentsOf = (nodes: readonly TrackNode[]): (readonly [Point, Point])[] =>
+  nodes.slice(1).map((to, i) => [nodes[i] ?? to, to] as const);
+
+// how far a point is below the track, which lies to the rider's right
+const depthOf = (segments: readonly (readonly [Point, Point])[], p: Point): number => {
+  let nearest = Number.POSITIVE_INFINITY;
+  let below = false;
+  for (const [i, [a, b]] of segments.entries()) {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const along = ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy);
+    const k = Math.max(0, Math.min(1, along));
+    const distance = Math.hypot(a.x + dx * k - p.x, a.y + dy * k - p.y);
+    if (distance >= nearest) continue;
+    nearest = distance;
+    // nothing is there to go through past the ends of the track
+    const overhang = (i === 0 && along < 0) || (i === segments.length - 1 && along > 1);
+    below = !overhang && (dx * (p.y - a.y) - dy * (p.x - a.x)) / Math.hypot(dx, dy) < -ON_LINE;
+  }
+  return below ? nearest : -nearest;
+};
+
+const penetration = (nodes: readonly TrackNode[], pose: RagdollPose): number => {
+  const segments = segmentsOf(nodes);
+  return Math.max(
+    ...RIDER_PARTS.map((part) => {
+      const shape = RIDER_SHAPES[part];
+      if (shape.kind === 'circle') return depthOf(segments, pose[part]) + shape.radius;
+      const corners = boxCorners(pose[part], shape.width, shape.height);
+      return Math.max(
+        ...corners.flatMap((from, i) => {
+          const to = corners[(i + 1) % corners.length] ?? from;
+          return Array.from({ length: EDGE_SAMPLES }, (_, s) => {
+            const k = s / EDGE_SAMPLES;
+            return depthOf(segments, { x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k });
+          });
+        }),
+      );
+    }),
+  );
+};
+
+const STEPS_PER_SEGMENT = 20;
+// a loop comes back over itself, so only the track around the rider counts
+const NEARBY = RIDER_HEIGHT + 0.3;
+
+// every pose the ride can draw: the rider keeps a segment's heading right up to its end
+const deepestOnRide = (nodes: readonly TrackNode[]): number =>
+  Math.max(
+    ...nodes.slice(1).flatMap((to, i) => {
+      const from = nodes[i] ?? to;
+      const first = Math.max(
+        0,
+        nodes.findLastIndex((n) => n.distance <= from.distance - NEARBY),
+      );
+      const last = nodes.findIndex((n) => n.distance >= to.distance + NEARBY);
+      const around = nodes.slice(first, last === -1 ? nodes.length : last + 1);
+      return Array.from({ length: STEPS_PER_SEGMENT + 1 }, (_, s) => {
+        const k = s / STEPS_PER_SEGMENT;
+        const origin = { x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k };
+        return penetration(around, seatedPose(origin, to.heading));
+      });
+    }),
+  );
+
+const flyOffPoint = (nodes: TrackNode[], params: Partial<RideParams> = {}): RagdollPose => {
+  const { ride } = run(nodes, params);
+  const last = ride.samples.at(-1);
+  if (ride.outcome !== 'flew-off' || !last) throw new Error('expected a fly-off');
+  return seatedPose(last, last.heading);
+};
+
+describe('seatedPose', () => {
   it('is exactly where the ragdoll takes over, so the rider does not jump', () => {
     const nodes = demo();
     const { ride, crash } = run(nodes);
     const last = ride.samples.at(-1);
     if (!last || !crash) throw new Error('expected a fly-off');
-    const pose = standingPose(last, last.heading);
+    const pose = seatedPose(last, last.heading);
     for (const part of RIDER_PARTS) {
       expect(crash.frames[0]?.pose[part].x).toBeCloseTo(pose[part].x, 9);
       expect(crash.frames[0]?.pose[part].y).toBeCloseTo(pose[part].y, 9);
@@ -222,10 +309,66 @@ describe('standingPose', () => {
     }
   });
 
-  it('stands the rider across the track heading', () => {
-    const pose = standingPose({ x: 0, y: 0 }, Math.PI / 2);
-    expect(pose.head.x).toBeLessThan(pose.torso.x);
-    expect(pose.torso.x).toBeLessThan(pose.leg.x);
-    expect(pose.head.y).toBeCloseTo(0);
+  it('sits the rider with legs forward and the torso leaning back', () => {
+    const { torso, head, arm, leg } = seatedPose({ x: 0, y: 0 }, 0);
+    expect(leg.angle).toBeGreaterThanOrEqual(Math.PI / 2);
+    expect(leg.angle).toBeLessThan(Math.PI / 2 + 0.1);
+    expect(leg.x).toBeGreaterThan(0);
+    expect(torso.angle).toBeGreaterThan(0);
+    expect(head.x).toBeLessThan(torso.x);
+    expect(head.y).toBeGreaterThan(torso.y);
+    expect(torso.y).toBeGreaterThan(leg.y);
+    expect(arm.angle).toBeGreaterThan(torso.angle);
+  });
+
+  it('turns with the track heading', () => {
+    const { torso, head, leg } = seatedPose({ x: 0, y: 0 }, Math.PI / 2);
+    expect(leg.angle - seatedPose({ x: 0, y: 0 }, 0).leg.angle).toBeCloseTo(Math.PI / 2);
+    expect(leg.y).toBeGreaterThan(torso.y);
+    expect(head.y).toBeLessThan(torso.y);
+    expect(head.x).toBeLessThan(torso.x);
+  });
+
+  it('touches the surface of a straight track with its lowest point', () => {
+    const nodes = flat(['straight', 'straight']);
+    expect(penetration(nodes, seatedPose({ x: 2, y: 10 }, 0))).toBeCloseTo(0, 6);
+  });
+
+  const deepest = (pieces: readonly PieceKind[]): number => deepestOnRide(buildTrack({ ...TRACK_START, pieces }));
+
+  it.each([
+    ['straights', ['straight', 'straight', 'straight']],
+    ['crests', ['straight', 'curve-down', 'curve-down', 'straight']],
+  ] as const)('sits on the surface while riding %s', (_name, pieces) => {
+    expect(deepest(pieces)).toBeGreaterThanOrEqual(-1e-6);
+    expect(deepest(pieces)).toBeLessThanOrEqual(1e-6);
+  });
+
+  it.each([
+    ['curve-ups', ['straight', 'curve-up', 'curve-up', 'straight']],
+    ['bumps', ['straight', 'bump', 'bump', 'straight']],
+    ['a mix of bumps and curves', ['straight', 'bump', 'bump', 'curve-up', 'bump', 'curve-down', 'bump']],
+  ] as const)('does not go through the track while riding %s', (_name, pieces) => {
+    expect(deepest(pieces)).toBeLessThanOrEqual(0.01);
+  });
+
+  it.each([
+    ['crest', crest(), { ...lossless, startSpeed: 6.5 }, 1e-6],
+    ['demo', demo(), {}, 1e-6],
+    ['loop', flat(Array.from({ length: 12 }, (): PieceKind => 'curve-up')), { ...lossless, startSpeed: 9 }, 0.01],
+  ])('does not go through the track at a %s fly-off point', (_name, nodes, params, limit) => {
+    expect(penetration(nodes, flyOffPoint(nodes, params))).toBeLessThanOrEqual(limit);
+  });
+
+  it.each([0, 1, Math.PI / 2, -2])('stays within RIDER_HEIGHT of its origin at heading %s', (heading) => {
+    const pose = seatedPose({ x: 0, y: 0 }, heading);
+    for (const part of RIDER_PARTS) {
+      const shape = RIDER_SHAPES[part];
+      const far =
+        shape.kind === 'circle'
+          ? [Math.hypot(pose[part].x, pose[part].y) + shape.radius]
+          : boxCorners(pose[part], shape.width, shape.height).map(({ x, y }) => Math.hypot(x, y));
+      expect(Math.max(...far)).toBeLessThanOrEqual(RIDER_HEIGHT);
+    }
   });
 });

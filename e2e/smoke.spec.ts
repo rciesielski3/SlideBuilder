@@ -45,6 +45,7 @@ test('builds a track, rides it twice and returns to build with the track kept', 
   const score = await debugState(page);
   expect(score?.score).toBeGreaterThan(0);
   expect(score?.ragdollFrames).toBeGreaterThan(0);
+  expect(score?.crashMs).toBeGreaterThan(0);
 
   await tapAnywhere(page);
   await expectState(page, { screen: 'playing', rides: 2 });

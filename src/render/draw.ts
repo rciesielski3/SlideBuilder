@@ -1,5 +1,6 @@
 import * as Phaser from 'phaser';
 import {
+  boxCorners,
   groundYOf,
   RIDER_PARTS,
   RIDER_SHAPES,
@@ -12,7 +13,7 @@ import {
 import type { ButtonId } from './utils/flow';
 import { BAR_HEIGHT, type Button } from './utils/layout';
 import { pieceIcon } from './utils/pieceIcon';
-import { boxCorners } from './utils/ragdollView';
+import { TRACK_WIDTH_PX, trackStroke } from './utils/trackStroke';
 import type { ViewTransform } from './utils/view';
 
 const INK = 0x1d3557;
@@ -66,7 +67,7 @@ export const drawWorld = (gfx: Gfx, view: ViewTransform, nodes: readonly TrackNo
   }
   const ground = view.toScreen({ x: 0, y: groundY }).y;
   gfx.lineStyle(4, GROUND_COLOUR, 1).lineBetween(0, ground, screenWidth, ground);
-  gfx.lineStyle(8, TRACK_COLOUR, 1).strokePoints(onScreen(view, nodes));
+  gfx.lineStyle(TRACK_WIDTH_PX, TRACK_COLOUR, 1).strokePoints(onScreen(view, trackStroke(nodes, view.scale)));
 };
 
 export const drawRider = (gfx: Gfx, view: ViewTransform, pose: RagdollPose): void => {

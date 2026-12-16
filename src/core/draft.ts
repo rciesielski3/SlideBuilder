@@ -34,5 +34,5 @@ export const rideDraft = (draft: TrackDraft): DraftRun | undefined => {
   if (!canRide(draft)) return undefined;
   const nodes = buildTrack(draftSpec(draft));
   const ride = simulateRide(nodes);
-  return { nodes, ride, crash: simulateRagdoll(nodes, ride), score: scoreRide(ride) };
+  return { nodes, ride, crash: simulateRagdoll(nodes, ride), score: scoreRide(ride, draft.pieces) };
 };
