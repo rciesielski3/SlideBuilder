@@ -1,4 +1,5 @@
 import { DEMO_TRACK } from './demo';
+import { MAX_PIECES } from './draft';
 import { DEFAULT_RIDE, simulateRide, type Outcome, type RideParams } from './ride';
 import { scoreRide } from './score';
 import { buildTrack, PIECES, type PieceKind } from './track';
@@ -10,23 +11,32 @@ export interface SimReportOptions {
 }
 
 const MIN_PIECES = 1;
-const MAX_RANDOM_PIECES = 10;
+const TOP_TRACKS = 10;
 const KINDS = Object.keys(PIECES) as PieceKind[];
 
 interface Run {
-  readonly length: number;
+  readonly pieces: readonly PieceKind[];
   readonly outcome: Outcome;
+  readonly distance: number;
+  readonly topSpeed: number;
   readonly score: number;
 }
 
 const randomInt = (rng: Rng, size: number): number => Math.floor(rng() * size);
 
-const randomRun = (rng: Rng, params: RideParams): Run => {
-  const length = MIN_PIECES + randomInt(rng, MAX_RANDOM_PIECES - MIN_PIECES + 1);
-  const picks = Array.from({ length }, () => randomInt(rng, KINDS.length));
-  const pieces = picks.flatMap((i) => KINDS.slice(i, i + 1));
+const runTrack = (pieces: readonly PieceKind[], params: RideParams): Run => {
   const ride = simulateRide(buildTrack({ ...DEMO_TRACK, pieces }), params);
-  return { length, outcome: ride.outcome, score: scoreRide(ride) };
+  const { outcome, distance, topSpeed } = ride;
+  return { pieces, outcome, distance, topSpeed, score: scoreRide(ride) };
+};
+
+const randomRun = (rng: Rng, params: RideParams): Run => {
+  const length = MIN_PIECES + randomInt(rng, MAX_PIECES - MIN_PIECES + 1);
+  const picks = Array.from({ length }, () => randomInt(rng, KINDS.length));
+  return runTrack(
+    picks.flatMap((i) => KINDS.slice(i, i + 1)),
+    params,
+  );
 };
 
 const share = (part: number, whole: number): string =>
@@ -39,18 +49,27 @@ const scoreLine = (label: string, runs: readonly Run[]): string => {
   return `  ${label.padEnd(9)} min ${at(0)}  p25 ${at(0.25)}  median ${at(0.5)}  p75 ${at(0.75)}  max ${at(1)}  mean ${mean.toFixed(1)}`;
 };
 
+const topTracks = (runs: readonly Run[]): string[] => {
+  const byShape = new Map(runs.map((r) => [r.pieces.join(','), r]));
+  return [...byShape]
+    .sort(([a, runA], [b, runB]) => runB.score - runA.score || (a < b ? -1 : 1))
+    .slice(0, TOP_TRACKS)
+    .map(([shape, run]) => `  ${String(run.score).padStart(5)}  ${run.outcome.padEnd(9)} ${shape}`);
+};
+
 export const simReport = ({ seed, count }: SimReportOptions, params: RideParams = DEFAULT_RIDE): string => {
   const rng = createRng(seed);
   const runs = Array.from({ length: count }, () => randomRun(rng, params));
   const outcomes = [...new Set(runs.map((r) => r.outcome))].sort();
-  const lengths = [...new Set(runs.map((r) => r.length))].sort((a, b) => a - b);
+  const lengths = [...new Set(runs.map((r) => r.pieces.length))].sort((a, b) => a - b);
+  const straight = runTrack(Array<PieceKind>(MAX_PIECES).fill('straight'), params);
   const withOutcome = (outcome: Outcome): Run[] => runs.filter((r) => r.outcome === outcome);
   const header = Object.entries({ ...params })
     .map(([key, value]) => `${key}=${String(Number(value.toFixed(5)))}`)
     .join(' ');
 
   return [
-    `seed ${String(seed)}, tracks ${String(count)}, pieces ${String(MIN_PIECES)}-${String(MAX_RANDOM_PIECES)}, start heading ${String(DEMO_TRACK.startHeadingDeg)}`,
+    `seed ${String(seed)}, tracks ${String(count)}, pieces ${String(MIN_PIECES)}-${String(MAX_PIECES)}, start heading ${String(DEMO_TRACK.startHeadingDeg)}`,
     header,
     '',
     'Outcomes',
@@ -58,13 +77,19 @@ export const simReport = ({ seed, count }: SimReportOptions, params: RideParams 
     '',
     'Fly-off rate by track length (pieces)',
     ...lengths.map((length) => {
-      const same = runs.filter((r) => r.length === length);
+      const same = runs.filter((r) => r.pieces.length === length);
       return `  ${String(length).padStart(2)}  ${share(same.filter((r) => r.outcome === 'flew-off').length, same.length)}`;
     }),
     '',
     'Score distribution',
     scoreLine('all', runs),
     ...outcomes.map((o) => scoreLine(o, withOutcome(o))),
+    '',
+    'Top tracks',
+    ...topTracks(runs),
+    '',
+    `Reference: ${String(MAX_PIECES)} straights`,
+    `  outcome ${straight.outcome}  distance ${straight.distance.toFixed(2)}  top speed ${straight.topSpeed.toFixed(2)}  score ${String(straight.score)}`,
     '',
   ].join('\n');
 };
