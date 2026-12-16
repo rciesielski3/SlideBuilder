@@ -53,6 +53,15 @@ describe('simReport', () => {
     for (const row of rows) expect(row.pieces.split(',').length).toBeLessThanOrEqual(MAX_PIECES);
   });
 
+  it('is topped only by finished tracks that mix piece kinds', () => {
+    const rows = sectionLines(simReport({ seed: 1, count: 500 }), 'Top tracks').map((line) => line.trim().split(/\s+/));
+    expect(rows).toHaveLength(10);
+    for (const [, outcome, pieces = ''] of rows) {
+      expect(outcome).toBe('finished');
+      expect(new Set(pieces.split(',')).size).toBeGreaterThan(1);
+    }
+  });
+
   it('gives an all-straight track of maximum length as a reference', () => {
     const pieces = Array<PieceKind>(MAX_PIECES).fill('straight');
     const ride = simulateRide(buildTrack({ ...DEMO_TRACK, pieces }));
