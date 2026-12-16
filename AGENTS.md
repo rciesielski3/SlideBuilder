@@ -17,6 +17,7 @@ Imported by `CLAUDE.md`. Agent definitions live in `.claude/agents/`.
 - `pnpm verify`: format check, lint, typecheck (app, core, node), unit tests with coverage, build, agent validation.
 - `pnpm test:e2e`: Playwright smoke test against a production build.
 - `pnpm sim:report [seed] [count]`: outcome and score stats over seeded random tracks; not part of `verify`.
+- `pnpm measure:crash [--device]`: crash computation time in desktop Chromium (CPU-throttled) or on an attached phone; not part of `verify`.
 - `pnpm cap:sync`: build web assets and sync them into `android/`.
 - `pnpm cap:open`: open `android/` in Android Studio.
 - `pnpm version:check` / `pnpm version:bump <patch|minor|major>`: app version in `android/app/build.gradle` + `package.json`.
@@ -33,7 +34,7 @@ Imported by `CLAUDE.md`. Agent definitions live in `.claude/agents/`.
 - `src/render/`: Phaser scenes and drawing. No game rules here.
 - `src/platform/` (when needed): adapters for Capacitor plugins (storage, haptics, app lifecycle).
 - `e2e/`: Playwright specs. The app exposes `window.slideBuilder` in dev and `--mode e2e` builds only.
-- `scripts/`: repo tooling (`check-agents.mjs`, `version.mjs`, `sim-report.ts`).
+- `scripts/`: repo tooling (`check-agents.mjs`, `version.mjs`, `sim-report.ts`, `measure-crash.ts`, `non-debuggable.gradle`).
 - `.claude/`: agents, `settings.json`, hooks.
 
 ## Conventions
