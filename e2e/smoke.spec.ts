@@ -41,6 +41,7 @@ test('builds a track, rides it twice and returns to build with the track kept', 
   await expectState(page, { screen: 'playing', rides: 1, buttons: [], outcome: 'flew-off' });
   await tapAnywhere(page);
   await expectState(page, { screen: 'score', rides: 1 }, SKIP_TIMEOUT_MS);
+  await expectState(page, { scoreReady: true });
   const score = await debugState(page);
   expect(score?.score).toBeGreaterThan(0);
   expect(score?.ragdollFrames).toBeGreaterThan(0);
@@ -57,6 +58,7 @@ test('builds a track, rides it twice and returns to build with the track kept', 
   await expectState(page, { screen: 'playing', rides: 2 });
   await tapAnywhere(page);
   await expectState(page, { screen: 'score', rides: 2 }, SKIP_TIMEOUT_MS);
+  await expectState(page, { scoreReady: true });
 
   await tapButton(page, 'build');
   await expectState(page, { screen: 'build', pieces, rides: 2 });

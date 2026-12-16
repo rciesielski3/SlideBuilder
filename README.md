@@ -22,7 +22,7 @@ pnpm exec playwright install chromium && pnpm test:e2e
 
 ## Controls
 
-Add up to 12 pieces from the bottom bar, undo the last one, then press Ride. A tap during the ride or the crash skips to the score. On the score screen a tap rides the same track again, and the Build button returns to the editor with the track kept.
+Add up to 12 pieces from the bottom bar, undo the last one, then press Ride. A tap during the ride or the crash skips to the score. On the score screen, after half a second, a tap rides the same track again, and the Build button returns to the editor with the track kept.
 
 ## Android
 

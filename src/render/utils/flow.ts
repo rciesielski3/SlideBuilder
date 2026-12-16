@@ -10,12 +10,15 @@ import {
   type TrackDraft,
 } from '../../core';
 
+// without it the second tap of a double tap that skipped the ride would start the next one
+export const SCORE_DWELL = 0.5;
+
 export type ButtonId = PieceKind | 'undo' | 'ride' | 'build';
 
 export type FlowState =
   | { readonly screen: 'build'; readonly draft: TrackDraft }
   | { readonly screen: 'playing'; readonly draft: TrackDraft; readonly run: DraftRun; readonly elapsed: number }
-  | { readonly screen: 'score'; readonly draft: TrackDraft; readonly run: DraftRun };
+  | { readonly screen: 'score'; readonly draft: TrackDraft; readonly run: DraftRun; readonly shown: number };
 
 export type FlowEvent =
   { readonly type: 'tap'; readonly button?: ButtonId | undefined } | { readonly type: 'tick'; readonly dt: number };
@@ -29,6 +32,10 @@ export const isEnabled = (id: ButtonId, draft: TrackDraft): boolean => {
 };
 
 const play = (draft: TrackDraft, run: DraftRun): FlowState => ({ screen: 'playing', draft, run, elapsed: 0 });
+
+const showScore = (draft: TrackDraft, run: DraftRun): FlowState => ({ screen: 'score', draft, run, shown: 0 });
+
+export const isScoreReady = (state: FlowState): boolean => state.screen === 'score' && state.shown >= SCORE_DWELL;
 
 const edit = (state: FlowState, button: ButtonId | undefined): FlowState => {
   const { draft } = state;
@@ -47,14 +54,13 @@ export const reduceFlow = (state: FlowState, event: FlowEvent): FlowState => {
       return event.type === 'tap' ? edit(state, event.button) : state;
     case 'playing': {
       const { draft, run } = state;
-      if (event.type === 'tap') return { screen: 'score', draft, run };
+      if (event.type === 'tap') return showScore(draft, run);
       const elapsed = state.elapsed + event.dt;
-      return playbackAt(run.ride, run.crash, elapsed).phase === 'done'
-        ? { screen: 'score', draft, run }
-        : { ...state, elapsed };
+      return playbackAt(run.ride, run.crash, elapsed).phase === 'done' ? showScore(draft, run) : { ...state, elapsed };
     }
     case 'score':
-      if (event.type !== 'tap') return state;
+      if (event.type === 'tick') return isScoreReady(state) ? state : { ...state, shown: state.shown + event.dt };
+      if (!isScoreReady(state)) return state;
       return event.button === 'build' ? { screen: 'build', draft: state.draft } : play(state.draft, state.run);
   }
 };

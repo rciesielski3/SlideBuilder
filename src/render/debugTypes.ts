@@ -8,6 +8,7 @@ export interface DebugState {
   readonly pieceCount: number;
   readonly pieces: readonly PieceKind[];
   readonly rides: number;
+  readonly scoreReady: boolean;
   readonly buttons: readonly Button[];
   readonly outcome?: Outcome;
   readonly score?: number;

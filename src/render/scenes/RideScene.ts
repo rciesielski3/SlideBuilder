@@ -2,7 +2,7 @@ import * as Phaser from 'phaser';
 import { buildTrack, draftSpec, playbackAt } from '../../core';
 import { publishState } from '../debugState';
 import { drawBar, drawButtons, drawRider, drawWorld } from '../draw';
-import { initialFlow, isEnabled, reduceFlow, type FlowEvent, type FlowState } from '../utils/flow';
+import { initialFlow, isEnabled, isScoreReady, reduceFlow, type FlowEvent, type FlowState } from '../utils/flow';
 import { BAR_HEIGHT, buttonLayout, hitButton, type Button } from '../utils/layout';
 import { isTap } from '../utils/tap';
 import { buildView, focusOf, playbackCamera, poseOf, type Size } from '../utils/view';
@@ -47,7 +47,7 @@ export class RideScene extends Phaser.Scene {
   }
 
   update(_time: number, deltaMs: number): void {
-    if (this.state.screen === 'playing') this.dispatch({ type: 'tick', dt: deltaMs / 1000 });
+    if (this.state.screen !== 'build') this.dispatch({ type: 'tick', dt: deltaMs / 1000 });
   }
 
   private dispatch(event: FlowEvent): void {
@@ -57,7 +57,8 @@ export class RideScene extends Phaser.Scene {
     this.state = next;
     if (next.screen === 'playing' && previous.screen !== 'playing') this.rides += 1;
     this.render();
-    if (next.screen !== previous.screen || next.draft !== previous.draft) this.publish();
+    const changed = next.screen !== previous.screen || next.draft !== previous.draft;
+    if (changed || isScoreReady(next) !== isScoreReady(previous)) this.publish();
   }
 
   private get screenSize(): Size {
@@ -101,6 +102,7 @@ export class RideScene extends Phaser.Scene {
       pieceCount: state.draft.pieces.length,
       pieces: state.draft.pieces,
       rides: this.rides,
+      scoreReady: isScoreReady(state),
       buttons: this.buttons,
       ...(run && { outcome: run.ride.outcome, score: run.score, ragdollFrames: run.crash?.frames.length ?? 0 }),
     });

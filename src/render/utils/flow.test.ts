@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_RIDE, DEMO_TRACK, MAX_PIECES, playbackAt, type PieceKind } from '../../core';
-import { initialFlow, isEnabled, reduceFlow, type ButtonId, type FlowState } from './flow';
+import { initialFlow, isEnabled, isScoreReady, reduceFlow, SCORE_DWELL, type ButtonId, type FlowState } from './flow';
 
 const tap = (state: FlowState, button?: ButtonId): FlowState => reduceFlow(state, { type: 'tap', button });
 const tick = (state: FlowState, dt: number): FlowState => reduceFlow(state, { type: 'tick', dt });
@@ -19,7 +19,8 @@ const phases = [
   ['crash', ride.time + crash.crashEnd / 2],
   ['slowmo', ride.time + crash.crashEnd + 0.5],
 ] as const;
-const score = tap(flying);
+const skipped = tap(flying);
+const score = tick(skipped, SCORE_DWELL);
 
 describe('build screen', () => {
   it('starts empty', () => {
@@ -63,12 +64,12 @@ describe('playback', () => {
     if (state.screen !== 'playing') throw new Error('expected playback');
     expect(playbackAt(ride, crash, state.elapsed).phase).toBe(phase);
     for (const button of [undefined, 'straight', 'undo', 'ride', 'build'] as const) {
-      expect(tap(state, button)).toEqual({ screen: 'score', draft: flying.draft, run: flying.run });
+      expect(tap(state, button)).toEqual(skipped);
     }
   });
 
   it('reaches the score by itself when the crash playback ends', () => {
-    expect(tick(flying, 1000)).toEqual(score);
+    expect(tick(flying, 1000)).toEqual(skipped);
   });
 
   it('reaches the score by itself after a ride without a crash', () => {
@@ -94,8 +95,8 @@ describe('playback timing', () => {
 
   it('reaches the score after one very long frame without restarting', () => {
     const state = tick(flying, Number.MAX_SAFE_INTEGER);
-    expect(state).toEqual(score);
-    expect(tick(state, Number.MAX_SAFE_INTEGER)).toBe(state);
+    expect(state).toEqual(skipped);
+    expect(tap(tick(state, Number.MAX_SAFE_INTEGER))).toMatchObject({ screen: 'playing', elapsed: 0 });
   });
 });
 
@@ -117,7 +118,27 @@ describe('score screen', () => {
     expect(edited.run.nodes.length).toBeLessThan(flying.run.nodes.length);
   });
 
-  it('ignores passing time', () => {
+  it.each([undefined, 'build'] as const)('ignores the second tap of a double tap on %s', (button) => {
+    expect(tap(skipped, button)).toBe(skipped);
+    const almost = tick(skipped, SCORE_DWELL - 0.01);
+    expect(tap(almost, button)).toBe(almost);
+  });
+
+  it('ignores a tap right after playback ended by itself', () => {
+    const ended = tick(flying, 1000);
+    expect(isScoreReady(ended)).toBe(false);
+    expect(tap(ended)).toBe(ended);
+  });
+
+  it('accepts taps once the dwell has passed frame by frame', () => {
+    let state = skipped;
+    for (let frame = 0; frame <= SCORE_DWELL * 60; frame++) state = tick(state, 1 / 60);
+    expect(SCORE_DWELL).toBe(0.5);
+    expect(isScoreReady(state)).toBe(true);
+    expect(tap(state)).toMatchObject({ screen: 'playing', elapsed: 0 });
+  });
+
+  it('stops counting once ready', () => {
     expect(tick(score, 100)).toBe(score);
   });
 });
