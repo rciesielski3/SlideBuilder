@@ -133,6 +133,13 @@ describe('simulateRide', () => {
     }
   });
 
+  it('records strictly increasing sample times on a ride with a hop', () => {
+    const result = ride(-30, ['bump', 'straight'], { ...lossless, startSpeed: 4 });
+    expect(result.hops.length).toBeGreaterThan(0);
+    const times = result.samples.map(({ t }) => t);
+    expect(times.every((time, index) => index === 0 || time > (times[index - 1] ?? time))).toBe(true);
+  });
+
   it('accepts landings below and rejects landings above the angle threshold', () => {
     const thresholdDeg = (LANDING_MAX_ANGLE * 180) / Math.PI;
     const clean = simulateRide(landingTrack(thresholdDeg - 0.1), {

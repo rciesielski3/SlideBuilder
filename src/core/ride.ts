@@ -83,16 +83,27 @@ const pointOn = (span: Span, s: number): Point => {
 
 const cross = (a: Point, b: Point): number => a.x * b.y - a.y * b.x;
 
-const landingOn = (
-  from: Point,
-  to: Point,
-  flightVelocity: Point,
-  elapsed: number,
-  dt: number,
-  gravity: number,
-  takeoffDistance: number,
-  spans: readonly Span[],
-): Landing | undefined => {
+interface LandingQuery {
+  readonly from: Point;
+  readonly to: Point;
+  readonly flightVelocity: Point;
+  readonly elapsed: number;
+  readonly dt: number;
+  readonly gravity: number;
+  readonly takeoffDistance: number;
+  readonly spans: readonly Span[];
+}
+
+const landingOn = ({
+  from,
+  to,
+  flightVelocity,
+  elapsed,
+  dt,
+  gravity,
+  takeoffDistance,
+  spans,
+}: LandingQuery): Landing | undefined => {
   const flightStep = { x: to.x - from.x, y: to.y - from.y };
   let first: Landing | undefined;
 
@@ -137,6 +148,68 @@ const landingOn = (
   return first;
 };
 
+interface FlightParams {
+  readonly gravity: number;
+  readonly dt: number;
+  readonly maxTime: number;
+  readonly takeoffDistance: number;
+  readonly minTrackY: number;
+  readonly minTrackX: number;
+  readonly maxTrackX: number;
+}
+
+type FlightResult =
+  | { readonly kind: 'landed'; readonly landing: Landing; readonly samples: readonly RideSample[] }
+  | {
+      readonly kind: 'crash';
+    };
+
+const fly = (takeoff: RideSample, velocity: Point, spans: readonly Span[], params: FlightParams): FlightResult => {
+  let flightTime = 0;
+  let previous: Point = takeoff;
+  const samples: RideSample[] = [takeoff];
+
+  while (takeoff.t + flightTime < params.maxTime) {
+    const nextFlightTime = flightTime + params.dt;
+    const next = {
+      x: takeoff.x + velocity.x * nextFlightTime,
+      y: takeoff.y + velocity.y * nextFlightTime - 0.5 * params.gravity * nextFlightTime * nextFlightTime,
+    };
+    const landing = landingOn({
+      from: previous,
+      to: next,
+      flightVelocity: velocity,
+      elapsed: flightTime,
+      dt: params.dt,
+      gravity: params.gravity,
+      takeoffDistance: params.takeoffDistance,
+      spans,
+    });
+    if (landing) {
+      if (Math.abs(landing.angle) > LANDING_MAX_ANGLE) return { kind: 'crash' };
+      return { kind: 'landed', landing, samples };
+    }
+
+    flightTime = nextFlightTime;
+    const speed = Math.hypot(velocity.x, velocity.y - params.gravity * flightTime);
+    samples.push({
+      ...next,
+      t: takeoff.t + flightTime,
+      speed,
+      heading: Math.atan2(velocity.y - params.gravity * flightTime, velocity.x),
+    });
+    previous = next;
+    if (
+      (next.y < params.minTrackY && velocity.y - params.gravity * flightTime <= 0) ||
+      (velocity.x >= 0 && next.x > params.maxTrackX) ||
+      (velocity.x <= 0 && next.x < params.minTrackX)
+    ) {
+      break;
+    }
+  }
+  return { kind: 'crash' };
+};
+
 export const simulateRide = (nodes: readonly TrackNode[], params: RideParams = DEFAULT_RIDE): RideResult => {
   const spans = toSpans(nodes);
   const first = spans[0];
@@ -157,8 +230,6 @@ export const simulateRide = (nodes: readonly TrackNode[], params: RideParams = D
 
   const sample = (): void => {
     const point = pointOn(span, s);
-    const previous = samples.at(-1);
-    if (previous?.t === t && previous.x === point.x && previous.y === point.y) return;
     samples.push({ ...point, t, speed: v, heading: span.to.heading });
   };
 
@@ -189,66 +260,33 @@ export const simulateRide = (nodes: readonly TrackNode[], params: RideParams = D
       if (g * Math.cos(span.to.heading) + v * v * span.curvature <= 0) {
         s = span.to.distance;
         const takeoff = pointOn(span, s);
-        const takeoffT = t;
+        const takeoffSample: RideSample = { ...takeoff, t, speed: v, heading: span.to.heading };
         const velocity = { x: Math.cos(span.to.heading) * v, y: Math.sin(span.to.heading) * v };
-        let flightTime = 0;
-        let previous = takeoff;
-        const flightSamples: RideSample[] = [{ ...takeoff, t: takeoffT, speed: v, heading: span.to.heading }];
-        let landing: Landing | undefined;
-        let landingSpan: Span | undefined;
-
-        while (t + flightTime < params.maxTime) {
-          const nextFlightTime = flightTime + dt;
-          const next = {
-            x: takeoff.x + velocity.x * nextFlightTime,
-            y: takeoff.y + velocity.y * nextFlightTime - 0.5 * g * nextFlightTime * nextFlightTime,
-          };
-          const found = landingOn(previous, next, velocity, flightTime, dt, g, s, spans);
-          if (found) {
-            if (Math.abs(found.angle) > LANDING_MAX_ANGLE) return finish('flew-off');
-            landing = found;
-            landingSpan = spans[found.spanIndex];
-            break;
-          }
-
-          flightTime = nextFlightTime;
-          const speed = Math.hypot(velocity.x, velocity.y - g * flightTime);
-          flightSamples.push({
-            ...next,
-            t: takeoffT + flightTime,
-            speed,
-            heading: Math.atan2(velocity.y - g * flightTime, velocity.x),
-          });
-          previous = next;
-          if (
-            (next.y < minTrackY && velocity.y - g * flightTime <= 0) ||
-            (velocity.x >= 0 && next.x > maxTrackX) ||
-            (velocity.x <= 0 && next.x < minTrackX)
-          ) {
-            break;
-          }
-        }
-
-        if (!landing || !landingSpan) return finish('flew-off');
-
+        const flight = fly(takeoffSample, velocity, spans, {
+          gravity: g,
+          dt,
+          maxTime: params.maxTime,
+          takeoffDistance: s,
+          minTrackY,
+          minTrackX,
+          maxTrackX,
+        });
+        if (flight.kind === 'crash') return finish('flew-off');
+        const { landing } = flight;
+        const landingSpan = spans[landing.spanIndex];
+        if (!landingSpan) return finish('flew-off');
         const landingSpeed = landing.speed * Math.cos(landing.angle);
         if (!Number.isFinite(landingSpeed)) return finish('flew-off');
-        samples.push(...flightSamples);
-        samples.push({
-          ...landing.point,
-          t: takeoffT + landing.time,
-          speed: landingSpeed,
-          heading: landingSpan.to.heading,
-        });
+        samples.push(...flight.samples);
         hops.push({
-          takeoffT,
-          landingT: takeoffT + landing.time,
+          takeoffT: t,
+          landingT: t + landing.time,
           airtime: landing.time,
         });
         span = landingSpan;
         index = landing.spanIndex;
         s = landing.distance;
-        t = takeoffT + landing.time;
+        t += landing.time;
         v = landingSpeed;
         top = Math.max(top, v);
         break;

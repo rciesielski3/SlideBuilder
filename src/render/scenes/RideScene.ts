@@ -1,5 +1,5 @@
 import * as Phaser from 'phaser';
-import { buildTrack, draftSpec, playbackAt, type DraftRun } from '../../core';
+import { buildTrack, draftSpec, hopBonus, playbackAt, type DraftRun } from '../../core';
 import { readSafeArea, type Insets } from '../../platform/safeArea';
 import { logCrashTime, publishState } from '../debugState';
 import { drawRider, drawWorld } from '../draw';
@@ -189,7 +189,7 @@ export class RideScene extends Phaser.Scene {
     );
     if (!landed) return;
     this.lastHopCueAt = landed.landingT;
-    this.showHint(STRINGS.hopCue, HOP_CUE_DURATION_MS);
+    this.showHint(STRINGS.hopCue(hopBonus(landed.airtime)), HOP_CUE_DURATION_MS);
   }
 
   private readonly handleTap = (pointer: Phaser.Input.Pointer): void => {

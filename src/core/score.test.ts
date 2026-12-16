@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_PIECES } from './draft';
+import { MAX_PIECES, rideDraft } from './draft';
 import { DEFAULT_RIDE, simulateRide, type RideResult } from './ride';
-import { scoreRide } from './score';
+import { hopBonus, scoreRide } from './score';
 import { buildTrack, TRACK_START, type PieceKind } from './track';
 
 const ride = (outcome: RideResult['outcome']): RideResult => ({
@@ -35,7 +35,7 @@ describe('scoreRide', () => {
       { takeoffT: 3, landingT: 3.5, airtime: 0.5 },
     ];
     const finished = { ...ride('finished'), hops };
-    expect(scoreRide(finished, THREE_STRAIGHTS) - scoreRide(ride('finished'), THREE_STRAIGHTS)).toBe(15);
+    expect(scoreRide(finished, THREE_STRAIGHTS) - scoreRide(ride('finished'), THREE_STRAIGHTS)).toBe(225);
     for (const outcome of ['flew-off', 'stalled', 'timeout'] as const) {
       expect(scoreRide({ ...ride(outcome), hops }, THREE_STRAIGHTS)).toBe(scoreRide(ride(outcome), THREE_STRAIGHTS));
     }
@@ -47,6 +47,21 @@ describe('scoreRide', () => {
 
   it('scores a timeout like a stall', () => {
     expect(scoreRide(ride('timeout'), THREE_STRAIGHTS)).toBe(scoreRide(ride('stalled'), THREE_STRAIGHTS));
+  });
+
+  it('awards a 30-40 point bonus for the demo bump hop', () => {
+    const pieces: PieceKind[] = ['bump', 'straight'];
+    const draft = rideDraft({ pieces });
+    if (!draft) throw new Error('expected a ride draft');
+    const hop = draft.ride.hops[0];
+    if (!hop) throw new Error('expected the demo bump hop');
+
+    const bonus = hopBonus(hop.airtime);
+    const withoutHop = scoreRide({ ...draft.ride, hops: [] }, pieces);
+    expect(hop.airtime).toBeCloseTo(0.2270392457, 8);
+    expect(bonus).toBeGreaterThanOrEqual(30);
+    expect(bonus).toBeLessThanOrEqual(40);
+    expect(draft.score - withoutHop).toBe(bonus);
   });
 });
 
