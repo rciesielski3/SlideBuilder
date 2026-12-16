@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Ragdoll, RagdollPose } from './ragdoll';
-import { playbackAt, riderAt, SLOWMO_SPEED, SLOWMO_WINDOW } from './replay';
+import { elapsedAfterTap, playbackAt, riderAt, SLOWMO_SPEED, SLOWMO_WINDOW } from './replay';
 import type { RideResult } from './ride';
 
 const base: RideResult = {
@@ -69,8 +69,10 @@ describe('playbackAt', () => {
     return [playback.phase, playback.phase === 'ride' ? undefined : playback.pose?.torso.x];
   };
 
-  it('replays the last two seconds at 0.3x', () => {
-    expect([SLOWMO_WINDOW, SLOWMO_SPEED]).toEqual([2, 0.3]);
+  it('replays at most the last 1.2 s of a long crash at 0.4x, about 3 s on screen', () => {
+    expect([SLOWMO_WINDOW, SLOWMO_SPEED]).toEqual([1.2, 0.4]);
+    expect(at(slowStart + 3 - 1e-6)[0]).toBe('slowmo');
+    expect(at(slowStart + 3 + 1e-6)[0]).toBe('done');
   });
 
   it('plays the ride until it ends', () => {
@@ -85,8 +87,8 @@ describe('playbackAt', () => {
   });
 
   it('then replays the end of the crash in slow motion', () => {
-    expect(at(slowStart)).toEqual(['slowmo', 4]);
-    expect(at(slowStart + 0.6 / SLOWMO_SPEED)).toEqual(['slowmo', 5]);
+    expect(at(slowStart)).toEqual(['slowmo', 5]);
+    expect(at(slowStart + 0.6 / SLOWMO_SPEED)).toEqual(['slowmo', 6]);
     expect(at(doneAt - 1e-6)).toEqual(['slowmo', 7]);
   });
 
@@ -107,5 +109,31 @@ describe('playbackAt', () => {
   it('goes from the ride straight to done without a crash', () => {
     expect(playbackAt(base, undefined, 0)).toMatchObject({ phase: 'ride' });
     expect(playbackAt(base, undefined, base.time)).toEqual({ phase: 'done', rider: base.samples.at(-1) });
+  });
+});
+
+describe('elapsedAfterTap', () => {
+  const flown: RideResult = { ...base, outcome: 'flew-off' };
+  const crash = crashLasting(4);
+  const slowStart = flown.time + crash.crashEnd;
+  const doneAt = slowStart + SLOWMO_WINDOW / SLOWMO_SPEED;
+  const tap = (elapsed: number): number => elapsedAfterTap(flown, crash, elapsed);
+
+  it.each([slowStart, slowStart + 1, doneAt - 1e-6])('skips from slow motion at %s s to the score', (elapsed) => {
+    expect(playbackAt(flown, crash, tap(elapsed))).toEqual(playbackAt(flown, crash, doneAt + 1));
+  });
+
+  it('replays from the start once the score shows', () => {
+    expect(tap(doneAt + 1e-6)).toBe(0);
+    expect(tap(tap(slowStart))).toBe(0);
+  });
+
+  it.each([0, flown.time - 1e-9, flown.time, slowStart - 1e-9])('restarts on a tap at %s s', (elapsed) => {
+    expect(tap(elapsed)).toBe(0);
+  });
+
+  it('restarts a ride without a ragdoll', () => {
+    expect(elapsedAfterTap(base, undefined, 0.5)).toBe(0);
+    expect(elapsedAfterTap(base, undefined, base.time + 1)).toBe(0);
   });
 });

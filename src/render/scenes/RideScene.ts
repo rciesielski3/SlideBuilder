@@ -2,7 +2,9 @@ import * as Phaser from 'phaser';
 import {
   buildTrack,
   DEMO_TRACK,
+  elapsedAfterTap,
   playbackAt,
+  RIDER_PARTS,
   RIDER_SHAPES,
   scoreRide,
   simulateRagdoll,
@@ -24,12 +26,11 @@ const TEXT_PADDING_PX = 16;
 const TEXT_STYLE = { fontSize: '24px', color: '#1d3557' };
 
 const GROUND_COLOUR = 0x2a9d8f;
-// key order is the draw order, so the arm ends up in front of the torso
 const PART_COLOURS: Readonly<Record<RiderPart, number>> = {
   torso: 0xff6b35,
   head: 0xf4a261,
-  leg: 0x1d3557,
   arm: 0xc44d24,
+  leg: 0x1d3557,
 };
 
 export const HINT_EVENT = 'hint';
@@ -69,11 +70,11 @@ export class RideScene extends Phaser.Scene {
     this.hint = this.add.text(0, 0, '', { ...TEXT_STYLE, align: 'center' }).setOrigin(0.5, 1);
     this.layout();
 
-    this.input.on('pointerup', this.replay);
+    this.input.on('pointerup', this.handleTap);
     this.scale.on('resize', this.layout);
     this.game.events.on(HINT_EVENT, this.showHint);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
-      this.input.off('pointerup', this.replay);
+      this.input.off('pointerup', this.handleTap);
       this.hintTimer?.remove();
       this.scale.off('resize', this.layout);
       this.game.events.off(HINT_EVENT, this.showHint);
@@ -106,7 +107,7 @@ export class RideScene extends Phaser.Scene {
   private drawRagdoll(pose: RagdollPose, view: ViewTransform): void {
     const gfx = this.ragdollGfx;
     if (!gfx) return;
-    for (const part of Object.keys(PART_COLOURS) as RiderPart[]) {
+    for (const part of RIDER_PARTS) {
       const shape = RIDER_SHAPES[part];
       gfx.fillStyle(PART_COLOURS[part], 1);
       if (shape.kind === 'circle') {
@@ -118,9 +119,9 @@ export class RideScene extends Phaser.Scene {
     }
   }
 
-  private readonly replay = (pointer: Phaser.Input.Pointer): void => {
+  private readonly handleTap = (pointer: Phaser.Input.Pointer): void => {
     // Phaser reports a touch taken over by a system gesture as a pointerup too
-    if (isTap(pointer)) this.elapsed = 0;
+    if (this.ride && isTap(pointer)) this.elapsed = elapsedAfterTap(this.ride, this.crash, this.elapsed);
   };
 
   private readonly showHint = (text: string, durationMs: number): void => {

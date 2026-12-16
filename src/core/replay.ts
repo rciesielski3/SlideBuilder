@@ -2,8 +2,8 @@ import type { Ragdoll, RagdollPose } from './ragdoll';
 import { DEFAULT_RIDE, type RideResult } from './ride';
 import type { Point } from './track';
 
-export const SLOWMO_WINDOW = 2;
-export const SLOWMO_SPEED = 0.3;
+export const SLOWMO_WINDOW = 1.2;
+export const SLOWMO_SPEED = 0.4;
 
 export type Playback =
   | { readonly phase: 'ride'; readonly rider: Point }
@@ -42,3 +42,6 @@ export const playbackAt = (ride: RideResult, crash: Ragdoll | undefined, elapsed
 
   return { phase: 'done', rider: riderAt(ride, ride.time), pose: frameAt(crash.frames, Infinity).pose };
 };
+
+export const elapsedAfterTap = (ride: RideResult, crash: Ragdoll | undefined, elapsed: number): number =>
+  playbackAt(ride, crash, elapsed).phase === 'slowmo' ? Number.POSITIVE_INFINITY : 0;

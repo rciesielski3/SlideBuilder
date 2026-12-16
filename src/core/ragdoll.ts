@@ -1,8 +1,12 @@
 import { Box, Chain, Circle, Edge, RevoluteJoint, World, type Body } from 'planck';
 import { DEFAULT_RIDE, type RideResult } from './ride';
 import type { Point, TrackNode } from './track';
+import { rotate } from './utils/rotate';
 
-export type RiderPart = 'torso' | 'head' | 'arm' | 'leg';
+// order matters: planck creates the bodies in it, so changing it changes the simulation; render draws in it too
+export const RIDER_PARTS = ['torso', 'head', 'arm', 'leg'] as const;
+
+export type RiderPart = (typeof RIDER_PARTS)[number];
 
 export type PartShape =
   | { readonly kind: 'circle'; readonly radius: number }
@@ -38,14 +42,14 @@ export const RIDER_SHAPES: Readonly<Record<RiderPart, PartShape>> = {
 export const RAGDOLL_MAX_TIME = 10;
 
 // centres and joint anchors in the rider's own frame: x along the track, feet at y = 0
-const CENTRES: Readonly<Record<RiderPart, Point>> = {
+export const RIDER_CENTRES: Readonly<Record<RiderPart, Point>> = {
   torso: { x: 0, y: 0.62 },
   head: { x: 0, y: 0.93 },
   arm: { x: 0, y: 0.6 },
   leg: { x: 0, y: 0.21 },
 };
 
-const JOINTS: readonly { part: RiderPart; y: number; lower: number; upper: number }[] = [
+export const RIDER_JOINTS: readonly { part: RiderPart; y: number; lower: number; upper: number }[] = [
   { part: 'head', y: 0.82, lower: -0.5, upper: 0.5 },
   { part: 'arm', y: 0.78, lower: -2.5, upper: 2.5 },
   { part: 'leg', y: 0.42, lower: -0.5, upper: 1.8 },
@@ -54,17 +58,17 @@ const JOINTS: readonly { part: RiderPart; y: number; lower: number; upper: numbe
 const RIDER_GROUP = -1;
 const SPAWN_CLEARANCE = 0.05;
 const GROUND_MARGIN = 1;
-const RIDER_HEIGHT = CENTRES.head.y + HEAD_RADIUS;
+const RIDER_HEIGHT = RIDER_CENTRES.head.y + HEAD_RADIUS;
 const VELOCITY_ITERATIONS = 8;
 const POSITION_ITERATIONS = 3;
-const STILL_SPEED = 0.01;
-const STILL_SPIN = 0.02;
-const REST_TIME = 0.5;
+export const STILL_SPEED = 0.01;
+export const STILL_SPIN = 0.02;
+export const REST_TIME = 0.5;
 // joint friction: stops a loose limb from creeping for seconds after the fall
 const JOINT_FRICTION_TORQUE = 0.005;
 
 const moved = (from: RagdollPose, to: RagdollPose): boolean =>
-  (Object.keys(RIDER_SHAPES) as RiderPart[]).some(
+  RIDER_PARTS.some(
     (part) =>
       Math.hypot(to[part].x - from[part].x, to[part].y - from[part].y) > STILL_SPEED * DEFAULT_RIDE.dt ||
       Math.abs(to[part].angle - from[part].angle) > STILL_SPIN * DEFAULT_RIDE.dt,
@@ -75,9 +79,12 @@ const poseOf = (body: Body): Pose => {
   return { x, y, angle: body.getAngle() };
 };
 
+const perPart = <T>(make: (part: RiderPart) => T): Record<RiderPart, T> =>
+  Object.fromEntries(RIDER_PARTS.map((part) => [part, make(part)])) as Record<RiderPart, T>;
+
 const headingAt = (nodes: readonly TrackNode[], distance: number): number => {
-  const node = nodes.find((n) => n.distance >= distance - 1e-9) ?? nodes.at(-1);
-  if (!node) throw new Error('track has no nodes');
+  const node = nodes.find((n) => n.distance >= distance - 1e-9);
+  if (!node) throw new Error('fly-off lies beyond the track');
   return node.heading;
 };
 
@@ -92,12 +99,10 @@ export const simulateRagdoll = (
 
   const { dt, gravity } = DEFAULT_RIDE;
   const heading = headingAt(nodes, ride.distance);
-  const cos = Math.cos(heading);
-  const sin = Math.sin(heading);
-  const toWorld = ({ x, y }: Point): Point => ({
-    x: origin.x + x * cos - (y + SPAWN_CLEARANCE) * sin,
-    y: origin.y + x * sin + (y + SPAWN_CLEARANCE) * cos,
-  });
+  const toWorld = ({ x, y }: Point): Point => {
+    const offset = rotate({ x, y: y + SPAWN_CLEARANCE }, heading);
+    return { x: origin.x + offset.x, y: origin.y + offset.y };
+  };
 
   const world = new World({ gravity: { x: 0, y: -gravity }, allowSleep: true });
   const groundY = Math.min(...nodes.map((n) => n.y)) - GROUND_MARGIN;
@@ -118,7 +123,7 @@ export const simulateRagdoll = (
   const createPart = (part: RiderPart): Body => {
     const body = world.createBody({
       type: 'dynamic',
-      position: toWorld(CENTRES[part]),
+      position: toWorld(RIDER_CENTRES[part]),
       angle: heading,
       linearVelocity: ride.exitVelocity,
     });
@@ -130,14 +135,9 @@ export const simulateRagdoll = (
     return body;
   };
 
-  const bodies: Record<RiderPart, Body> = {
-    torso: createPart('torso'),
-    head: createPart('head'),
-    arm: createPart('arm'),
-    leg: createPart('leg'),
-  };
+  const bodies = perPart(createPart);
 
-  for (const { part, y, lower, upper } of JOINTS) {
+  for (const { part, y, lower, upper } of RIDER_JOINTS) {
     world.createJoint(
       new RevoluteJoint(
         {
@@ -157,12 +157,7 @@ export const simulateRagdoll = (
 
   const frameAt = (step: number): RagdollFrame => ({
     t: step * dt,
-    pose: {
-      torso: poseOf(bodies.torso),
-      head: poseOf(bodies.head),
-      arm: poseOf(bodies.arm),
-      leg: poseOf(bodies.leg),
-    },
+    pose: perPart((part) => poseOf(bodies[part])),
   });
 
   let previous = frameAt(0);
