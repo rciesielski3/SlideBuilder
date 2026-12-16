@@ -18,6 +18,10 @@ const DEMO_TRACK: TrackSpec = {
 };
 
 const MARGIN_PX = 60;
+const TEXT_PADDING_PX = 16;
+const TEXT_STYLE = { fontSize: '24px', color: '#1d3557' };
+
+export const HINT_EVENT = 'hint';
 
 export class RideScene extends Phaser.Scene {
   private nodes: TrackNode[] = [];
@@ -26,6 +30,8 @@ export class RideScene extends Phaser.Scene {
   private trackGfx: Phaser.GameObjects.Graphics | undefined;
   private rider: Phaser.GameObjects.Arc | undefined;
   private label: Phaser.GameObjects.Text | undefined;
+  private hint: Phaser.GameObjects.Text | undefined;
+  private hintTimer: Phaser.Time.TimerEvent | undefined;
   private elapsed = 0;
 
   constructor() {
@@ -38,13 +44,16 @@ export class RideScene extends Phaser.Scene {
     this.ride = simulateRide(this.nodes);
     this.trackGfx = this.add.graphics();
     this.rider = this.add.circle(0, 0, 10, 0xff6b35);
-    this.label = this.add.text(16, 16, '', { fontSize: '24px', color: '#1d3557' });
+    this.label = this.add.text(TEXT_PADDING_PX, TEXT_PADDING_PX, '', TEXT_STYLE);
+    this.hint = this.add.text(0, 0, '', { ...TEXT_STYLE, align: 'center' }).setOrigin(0.5, 1);
     this.layout();
 
     this.input.on('pointerdown', this.replay);
     this.scale.on('resize', this.layout);
+    this.game.events.on(HINT_EVENT, this.showHint);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.scale.off('resize', this.layout);
+      this.game.events.off(HINT_EVENT, this.showHint);
     });
     publishState({ scene: 'ride', outcome: this.ride.outcome, score: scoreRide(this.ride) });
   }
@@ -63,7 +72,16 @@ export class RideScene extends Phaser.Scene {
     this.elapsed = 0;
   };
 
+  private readonly showHint = (text: string, durationMs: number): void => {
+    this.hint?.setText(text);
+    this.hintTimer?.remove();
+    this.hintTimer = this.time.delayedCall(durationMs, () => this.hint?.setText(''));
+  };
+
   private readonly layout = (): void => {
+    const textWidth = this.scale.width - 2 * TEXT_PADDING_PX;
+    this.label?.setWordWrapWidth(textWidth, true);
+    this.hint?.setWordWrapWidth(textWidth, true).setPosition(this.scale.width / 2, this.scale.height - TEXT_PADDING_PX);
     const view = fitBounds(this.nodes, { width: this.scale.width, height: this.scale.height }, MARGIN_PX);
     this.view = view;
     const points = this.nodes.map((n) => {

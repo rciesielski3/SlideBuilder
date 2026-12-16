@@ -37,4 +37,19 @@ describe('fitBounds', () => {
   it('never returns a negative scale on a tiny screen', () => {
     expect(fitBounds(box, { width: 10, height: 10 }, 10).scale).toBe(0);
   });
+
+  it.each([
+    ['ultra-wide', { width: 2400, height: 1080 }],
+    ['4:3 tablet', { width: 1024, height: 768 }],
+    ['square', { width: 800, height: 800 }],
+    ['portrait', { width: 400, height: 900 }],
+  ])('keeps the track inside the margin on a %s screen, touching one far edge', (_name, screen) => {
+    const view = fitBounds(box, screen, 10);
+    const topLeft = view.toScreen({ x: 0, y: 5 });
+    const bottomRight = view.toScreen({ x: 10, y: 0 });
+    expect(topLeft).toEqual({ x: 10, y: 10 });
+    expect(bottomRight.x).toBeLessThanOrEqual(screen.width - 10);
+    expect(bottomRight.y).toBeLessThanOrEqual(screen.height - 10);
+    expect(Math.min(screen.width - 10 - bottomRight.x, screen.height - 10 - bottomRight.y)).toBeCloseTo(0);
+  });
 });

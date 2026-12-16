@@ -6,7 +6,7 @@ Build a playground slide from snap-together pieces, send a rider down it and sco
 
 - Node 24 (`.nvmrc`), pnpm 10 (`corepack enable`)
 - [gitleaks](https://github.com/gitleaks/gitleaks#installing) (pre-commit hook)
-- Android Studio with SDK 37 for device builds
+- Android builds: JDK 21, Android Studio 2026.1.4 or newer, SDK 37
 
 ## Start
 
@@ -21,14 +21,7 @@ pnpm exec playwright install chromium && pnpm test:e2e
 
 ## Android
 
-First time only:
-
-```bash
-pnpm build
-pnpm exec cap add android
-```
-
-Then set `versionName "0.1.0"` in `android/app/build.gradle` and add the release signing config that reads `UPLOAD_*` Gradle properties (keep them in `~/.gradle/gradle.properties`, never in the repo).
+Release signing reads the `UPLOAD_STORE_FILE`, `UPLOAD_STORE_PASSWORD`, `UPLOAD_KEY_ALIAS` and `UPLOAD_KEY_PASSWORD` Gradle properties (keep them in `~/.gradle/gradle.properties`, never in the repo). Without all four, release builds are unsigned.
 
 Day to day:
 
