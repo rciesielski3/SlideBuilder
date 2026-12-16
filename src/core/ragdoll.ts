@@ -58,7 +58,7 @@ export const RIDER_JOINTS: readonly { part: RiderPart; y: number; lower: number;
 const RIDER_GROUP = -1;
 const SPAWN_CLEARANCE = 0.05;
 const GROUND_MARGIN = 1;
-const RIDER_HEIGHT = RIDER_CENTRES.head.y + HEAD_RADIUS;
+export const RIDER_HEIGHT = RIDER_CENTRES.head.y + HEAD_RADIUS;
 const VELOCITY_ITERATIONS = 8;
 const POSITION_ITERATIONS = 3;
 export const STILL_SPEED = 0.01;
@@ -88,6 +88,16 @@ const headingAt = (nodes: readonly TrackNode[], distance: number): number => {
   return node.heading;
 };
 
+export const groundYOf = (nodes: readonly TrackNode[]): number => Math.min(...nodes.map((n) => n.y)) - GROUND_MARGIN;
+
+const riderToWorld = (origin: Point, heading: number, { x, y }: Point): Point => {
+  const offset = rotate({ x, y: y + SPAWN_CLEARANCE }, heading);
+  return { x: origin.x + offset.x, y: origin.y + offset.y };
+};
+
+export const standingPose = (origin: Point, heading: number): RagdollPose =>
+  perPart((part) => ({ ...riderToWorld(origin, heading, RIDER_CENTRES[part]), angle: heading }));
+
 export const simulateRagdoll = (
   nodes: readonly TrackNode[],
   ride: RideResult,
@@ -99,13 +109,10 @@ export const simulateRagdoll = (
 
   const { dt, gravity } = DEFAULT_RIDE;
   const heading = headingAt(nodes, ride.distance);
-  const toWorld = ({ x, y }: Point): Point => {
-    const offset = rotate({ x, y: y + SPAWN_CLEARANCE }, heading);
-    return { x: origin.x + offset.x, y: origin.y + offset.y };
-  };
+  const spawn = standingPose(origin, heading);
 
   const world = new World({ gravity: { x: 0, y: -gravity }, allowSleep: true });
-  const groundY = Math.min(...nodes.map((n) => n.y)) - GROUND_MARGIN;
+  const groundY = groundYOf(nodes);
   // energy bound on the speed, so no rider can reach the end of the ground within the time cap
   const topSpeed = Math.sqrt(
     ride.exitVelocity.x ** 2 + ride.exitVelocity.y ** 2 + 2 * gravity * Math.max(0, origin.y + RIDER_HEIGHT - groundY),
@@ -123,8 +130,8 @@ export const simulateRagdoll = (
   const createPart = (part: RiderPart): Body => {
     const body = world.createBody({
       type: 'dynamic',
-      position: toWorld(RIDER_CENTRES[part]),
-      angle: heading,
+      position: { x: spawn[part].x, y: spawn[part].y },
+      angle: spawn[part].angle,
       linearVelocity: ride.exitVelocity,
     });
     const shape = RIDER_SHAPES[part];
@@ -150,7 +157,7 @@ export const simulateRagdoll = (
         },
         bodies.torso,
         bodies[part],
-        toWorld({ x: 0, y }),
+        riderToWorld(origin, heading, { x: 0, y }),
       ),
     );
   }

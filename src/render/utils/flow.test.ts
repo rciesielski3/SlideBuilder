@@ -1,0 +1,162 @@
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_RIDE, DEMO_TRACK, MAX_PIECES, playbackAt, type PieceKind } from '../../core';
+import { initialFlow, isEnabled, isScoreReady, reduceFlow, SCORE_DWELL, type ButtonId, type FlowState } from './flow';
+
+const tap = (state: FlowState, button?: ButtonId): FlowState => reduceFlow(state, { type: 'tap', button });
+const tick = (state: FlowState, dt: number): FlowState => reduceFlow(state, { type: 'tick', dt });
+const built = (...pieces: PieceKind[]): FlowState => pieces.reduce<FlowState>(tap, initialFlow);
+const riding = (...pieces: PieceKind[]): Extract<FlowState, { screen: 'playing' }> => {
+  const state = tap(built(...pieces), 'ride');
+  if (state.screen !== 'playing') throw new Error('expected playback');
+  return state;
+};
+
+const flying = riding(...DEMO_TRACK.pieces);
+const { ride, crash } = flying.run;
+if (!crash) throw new Error('demo track must fly off');
+const phases = [
+  ['ride', ride.time / 2],
+  ['crash', ride.time + crash.crashEnd / 2],
+  ['slowmo', ride.time + crash.crashEnd + 0.5],
+] as const;
+const skipped = tap(flying);
+const score = tick(skipped, SCORE_DWELL);
+
+describe('build screen', () => {
+  it('starts empty', () => {
+    expect(initialFlow).toEqual({ screen: 'build', draft: { pieces: [] } });
+  });
+
+  it('adds and undoes pieces', () => {
+    expect(built('straight', 'bump').draft.pieces).toEqual(['straight', 'bump']);
+    expect(tap(built('straight', 'bump'), 'undo').draft.pieces).toEqual(['straight']);
+  });
+
+  it('starts playback from zero on Ride', () => {
+    expect(flying).toMatchObject({ screen: 'playing', elapsed: 0, draft: { pieces: DEMO_TRACK.pieces } });
+  });
+
+  it('ignores Ride while the draft is empty', () => {
+    expect(tap(initialFlow, 'ride')).toBe(initialFlow);
+  });
+
+  it('ignores undo on empty and pieces past the limit', () => {
+    const full = built(...Array.from({ length: MAX_PIECES }, (): PieceKind => 'straight'));
+    expect(tap(initialFlow, 'undo')).toBe(initialFlow);
+    expect(tap(full, 'bump')).toBe(full);
+  });
+
+  it('ignores taps outside the buttons, the Build button and passing time', () => {
+    const state = built('straight');
+    expect(tap(state)).toBe(state);
+    expect(tap(state, 'build')).toBe(state);
+    expect(tick(state, 100)).toBe(state);
+  });
+});
+
+describe('playback', () => {
+  it('advances with time', () => {
+    expect(tick(tick(flying, 0.25), 0.25)).toMatchObject({ screen: 'playing', elapsed: 0.5 });
+  });
+
+  it.each(phases)('goes straight to the score on any tap during the %s', (phase, elapsed) => {
+    const state = tick(flying, elapsed);
+    if (state.screen !== 'playing') throw new Error('expected playback');
+    expect(playbackAt(ride, crash, state.elapsed).phase).toBe(phase);
+    for (const button of [undefined, 'straight', 'undo', 'ride', 'build'] as const) {
+      expect(tap(state, button)).toEqual(skipped);
+    }
+  });
+
+  it('reaches the score by itself when the crash playback ends', () => {
+    expect(tick(flying, 1000)).toEqual(skipped);
+  });
+
+  it('reaches the score by itself after a ride without a crash', () => {
+    const state = riding('straight');
+    expect(state.run.crash).toBeUndefined();
+    expect(tick(state, state.run.ride.time)).toMatchObject({ screen: 'score' });
+  });
+});
+
+describe('playback timing', () => {
+  const FRAME = 1 / 60;
+  const longest: FlowState = {
+    ...flying,
+    run: { ...flying.run, crash: undefined, ride: { ...ride, outcome: 'timeout', time: DEFAULT_RIDE.maxTime } },
+  };
+
+  it('plays a ride at the time cap to its very end and can still be skipped', () => {
+    const late = tick(longest, DEFAULT_RIDE.maxTime - FRAME);
+    expect(late.screen).toBe('playing');
+    expect(tick(late, FRAME).screen).toBe('score');
+    expect(tap(late).screen).toBe('score');
+  });
+
+  it('reaches the score after one very long frame without restarting', () => {
+    const state = tick(flying, Number.MAX_SAFE_INTEGER);
+    expect(state).toEqual(skipped);
+    expect(tap(tick(state, Number.MAX_SAFE_INTEGER))).toMatchObject({ screen: 'playing', elapsed: 0 });
+  });
+});
+
+describe('score screen', () => {
+  it.each([undefined, 'straight', 'undo', 'ride'] as const)('rides the same run again on a tap on %s', (button) => {
+    const again = tap(score, button);
+    expect(again).toMatchObject({ screen: 'playing', elapsed: 0, draft: flying.draft });
+    expect(again.screen === 'playing' && again.run).toBe(flying.run);
+  });
+
+  it('goes back to build with the track kept on Build', () => {
+    expect(tap(score, 'build')).toEqual({ screen: 'build', draft: flying.draft });
+  });
+
+  it('rides the edited track, not the old run, after Build', () => {
+    const edited = tap(tap(tap(score, 'build'), 'undo'), 'ride');
+    if (edited.screen !== 'playing') throw new Error('expected playback');
+    expect(edited.draft.pieces).toEqual(DEMO_TRACK.pieces.slice(0, -1));
+    expect(edited.run.nodes.length).toBeLessThan(flying.run.nodes.length);
+  });
+
+  it.each([undefined, 'build'] as const)('ignores the second tap of a double tap on %s', (button) => {
+    expect(tap(skipped, button)).toBe(skipped);
+    const almost = tick(skipped, SCORE_DWELL - 0.01);
+    expect(tap(almost, button)).toBe(almost);
+  });
+
+  it('ignores a tap right after playback ended by itself', () => {
+    const ended = tick(flying, 1000);
+    expect(isScoreReady(ended)).toBe(false);
+    expect(tap(ended)).toBe(ended);
+  });
+
+  it('accepts taps once the dwell has passed frame by frame', () => {
+    let state = skipped;
+    for (let frame = 0; frame <= SCORE_DWELL * 60; frame++) state = tick(state, 1 / 60);
+    expect(SCORE_DWELL).toBe(0.5);
+    expect(isScoreReady(state)).toBe(true);
+    expect(tap(state)).toMatchObject({ screen: 'playing', elapsed: 0 });
+  });
+
+  it('stops counting once ready', () => {
+    expect(tick(score, 100)).toBe(score);
+  });
+});
+
+describe('isEnabled', () => {
+  const full = built(...Array.from({ length: MAX_PIECES }, (): PieceKind => 'straight')).draft;
+  const some = built('straight').draft;
+
+  it('disables Ride and Undo while the draft is empty', () => {
+    expect([isEnabled('ride', initialFlow.draft), isEnabled('undo', initialFlow.draft)]).toEqual([false, false]);
+    expect([isEnabled('ride', some), isEnabled('undo', some)]).toEqual([true, true]);
+  });
+
+  it('disables the pieces once the draft is full', () => {
+    expect([isEnabled('bump', some), isEnabled('bump', full), isEnabled('undo', full)]).toEqual([true, false, true]);
+  });
+
+  it('keeps Build available', () => {
+    expect(isEnabled('build', initialFlow.draft)).toBe(true);
+  });
+});

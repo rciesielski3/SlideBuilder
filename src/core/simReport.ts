@@ -10,7 +10,7 @@ export interface SimReportOptions {
 }
 
 const MIN_PIECES = 1;
-const MAX_PIECES = 10;
+const MAX_RANDOM_PIECES = 10;
 const KINDS = Object.keys(PIECES) as PieceKind[];
 
 interface Run {
@@ -22,7 +22,7 @@ interface Run {
 const randomInt = (rng: Rng, size: number): number => Math.floor(rng() * size);
 
 const randomRun = (rng: Rng, params: RideParams): Run => {
-  const length = MIN_PIECES + randomInt(rng, MAX_PIECES - MIN_PIECES + 1);
+  const length = MIN_PIECES + randomInt(rng, MAX_RANDOM_PIECES - MIN_PIECES + 1);
   const picks = Array.from({ length }, () => randomInt(rng, KINDS.length));
   const pieces = picks.flatMap((i) => KINDS.slice(i, i + 1));
   const ride = simulateRide(buildTrack({ ...DEMO_TRACK, pieces }), params);
@@ -50,7 +50,7 @@ export const simReport = ({ seed, count }: SimReportOptions, params: RideParams 
     .join(' ');
 
   return [
-    `seed ${String(seed)}, tracks ${String(count)}, pieces ${String(MIN_PIECES)}-${String(MAX_PIECES)}, start heading ${String(DEMO_TRACK.startHeadingDeg)}`,
+    `seed ${String(seed)}, tracks ${String(count)}, pieces ${String(MIN_PIECES)}-${String(MAX_RANDOM_PIECES)}, start heading ${String(DEMO_TRACK.startHeadingDeg)}`,
     header,
     '',
     'Outcomes',

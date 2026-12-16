@@ -1,127 +1,116 @@
 import * as Phaser from 'phaser';
-import {
-  buildTrack,
-  DEMO_TRACK,
-  elapsedAfterTap,
-  playbackAt,
-  RIDER_PARTS,
-  RIDER_SHAPES,
-  scoreRide,
-  simulateRagdoll,
-  simulateRide,
-  type Point,
-  type Ragdoll,
-  type RagdollPose,
-  type RiderPart,
-  type RideResult,
-  type TrackNode,
-} from '../../core';
+import { buildTrack, draftSpec, playbackAt } from '../../core';
 import { publishState } from '../debugState';
-import { boundsPoints, boxCorners } from '../utils/ragdollView';
+import { drawBar, drawButtons, drawRider, drawWorld } from '../draw';
+import { initialFlow, isEnabled, isScoreReady, reduceFlow, type FlowEvent, type FlowState } from '../utils/flow';
+import { BAR_HEIGHT, buttonLayout, hitButton, type Button } from '../utils/layout';
 import { isTap } from '../utils/tap';
-import { fitBounds, type ViewTransform } from '../utils/view';
+import { buildView, focusOf, playbackCamera, poseOf, type Size } from '../utils/view';
 
-const MARGIN_PX = 60;
+const BUILD_MARGIN_PX = 32;
+const PLAY_MARGIN_PX = 40;
 const TEXT_PADDING_PX = 16;
 const TEXT_STYLE = { fontSize: '24px', color: '#1d3557' };
 
-const GROUND_COLOUR = 0x2a9d8f;
-const PART_COLOURS: Readonly<Record<RiderPart, number>> = {
-  torso: 0xff6b35,
-  head: 0xf4a261,
-  arm: 0xc44d24,
-  leg: 0x1d3557,
-};
-
 export const HINT_EVENT = 'hint';
 
-const toScreenPoints = (view: ViewTransform, points: readonly Point[]): Phaser.Math.Vector2[] =>
-  points.map((point) => {
-    const { x, y } = view.toScreen(point);
-    return new Phaser.Math.Vector2(x, y);
-  });
-
 export class RideScene extends Phaser.Scene {
-  private nodes: TrackNode[] = [];
-  private ride: RideResult | undefined;
-  private crash: Ragdoll | undefined;
-  private view: ViewTransform | undefined;
-  private trackGfx: Phaser.GameObjects.Graphics | undefined;
-  private rider: Phaser.GameObjects.Arc | undefined;
-  private ragdollGfx: Phaser.GameObjects.Graphics | undefined;
+  private state: FlowState = initialFlow;
+  private rides = 0;
+  private readonly camera = playbackCamera(PLAY_MARGIN_PX);
+  private gfx: Phaser.GameObjects.Graphics | undefined;
   private label: Phaser.GameObjects.Text | undefined;
   private hint: Phaser.GameObjects.Text | undefined;
   private hintTimer: Phaser.Time.TimerEvent | undefined;
-  private elapsed = 0;
 
   constructor() {
     super('ride');
   }
 
   create(): void {
-    this.elapsed = 0;
-    this.nodes = buildTrack(DEMO_TRACK);
-    this.ride = simulateRide(this.nodes);
-    this.crash = simulateRagdoll(this.nodes, this.ride);
-    this.trackGfx = this.add.graphics();
-    this.ragdollGfx = this.add.graphics();
-    this.rider = this.add.circle(0, 0, 10, 0xff6b35);
+    this.state = initialFlow;
+    this.rides = 0;
+    this.gfx = this.add.graphics();
     this.label = this.add.text(TEXT_PADDING_PX, TEXT_PADDING_PX, '', TEXT_STYLE);
     this.hint = this.add.text(0, 0, '', { ...TEXT_STYLE, align: 'center' }).setOrigin(0.5, 1);
-    this.layout();
 
     this.input.on('pointerup', this.handleTap);
-    this.scale.on('resize', this.layout);
+    this.scale.on('resize', this.handleResize);
     this.game.events.on(HINT_EVENT, this.showHint);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.input.off('pointerup', this.handleTap);
       this.hintTimer?.remove();
-      this.scale.off('resize', this.layout);
+      this.scale.off('resize', this.handleResize);
       this.game.events.off(HINT_EVENT, this.showHint);
     });
-    publishState({
-      scene: 'ride',
-      outcome: this.ride.outcome,
-      score: scoreRide(this.ride),
-      ragdollFrames: this.crash?.frames.length ?? 0,
-    });
+    this.handleResize();
   }
 
   update(_time: number, deltaMs: number): void {
-    const { ride, rider, view } = this;
-    if (!ride || !rider || !view) return;
-    this.elapsed += deltaMs / 1000;
-    const playback = playbackAt(ride, this.crash, this.elapsed);
-    const pose = 'pose' in playback ? playback.pose : undefined;
-    this.ragdollGfx?.clear();
-    rider.setVisible(!pose);
-    if (pose) this.drawRagdoll(pose, view);
-    else if ('rider' in playback) {
-      const pos = view.toScreen(playback.rider);
-      rider.setPosition(pos.x, pos.y);
-    }
-    const done = playback.phase === 'done';
-    this.label?.setText(done ? `${ride.outcome.toUpperCase()}  score ${String(scoreRide(ride))}  (tap to replay)` : '');
+    if (this.state.screen !== 'build') this.dispatch({ type: 'tick', dt: deltaMs / 1000 });
   }
 
-  private drawRagdoll(pose: RagdollPose, view: ViewTransform): void {
-    const gfx = this.ragdollGfx;
+  private dispatch(event: FlowEvent): void {
+    const previous = this.state;
+    const next = reduceFlow(previous, event);
+    if (next === previous) return;
+    this.state = next;
+    if (next.screen === 'playing' && previous.screen !== 'playing') this.rides += 1;
+    this.render();
+    const changed = next.screen !== previous.screen || next.draft !== previous.draft;
+    if (changed || isScoreReady(next) !== isScoreReady(previous)) this.publish();
+  }
+
+  private get screenSize(): Size {
+    return { width: this.scale.width, height: this.scale.height };
+  }
+
+  private get buttons(): Button[] {
+    return buttonLayout(this.state.screen, this.screenSize);
+  }
+
+  private render(): void {
+    const { gfx, state } = this;
     if (!gfx) return;
-    for (const part of RIDER_PARTS) {
-      const shape = RIDER_SHAPES[part];
-      gfx.fillStyle(PART_COLOURS[part], 1);
-      if (shape.kind === 'circle') {
-        const centre = view.toScreen(pose[part]);
-        gfx.fillCircle(centre.x, centre.y, shape.radius * view.scale);
-      } else {
-        gfx.fillPoints(toScreenPoints(view, boxCorners(pose[part], shape.width, shape.height)), true);
-      }
+    const screen = this.screenSize;
+    gfx.clear();
+    let text = '';
+    if (state.screen === 'build') {
+      const nodes = buildTrack(draftSpec(state.draft));
+      drawWorld(gfx, buildView(nodes, screen, BAR_HEIGHT, BUILD_MARGIN_PX), nodes, screen.width);
+      drawBar(gfx, screen);
+    } else {
+      const { nodes, ride, crash, score } = state.run;
+      const playback = playbackAt(ride, crash, state.screen === 'playing' ? state.elapsed : Number.POSITIVE_INFINITY);
+      // the strip under the view stays clear for the Build button, also while riding so the camera does not jump
+      const area = { width: screen.width, height: screen.height - BAR_HEIGHT };
+      const view = this.camera(state.run, area, focusOf(playback));
+      drawWorld(gfx, view, nodes, screen.width);
+      drawRider(gfx, view, poseOf(playback));
+      if (state.screen === 'score') text = `${ride.outcome.toUpperCase()}  score ${String(score)}  (tap to ride again)`;
     }
+    drawButtons(gfx, this.buttons, (id) => !isEnabled(id, state.draft));
+    this.label?.setText(text);
+  }
+
+  private publish(): void {
+    const { state } = this;
+    const run = state.screen === 'build' ? undefined : state.run;
+    publishState({
+      scene: 'ride',
+      screen: state.screen,
+      pieceCount: state.draft.pieces.length,
+      pieces: state.draft.pieces,
+      rides: this.rides,
+      scoreReady: isScoreReady(state),
+      buttons: this.buttons,
+      ...(run && { outcome: run.ride.outcome, score: run.score, ragdollFrames: run.crash?.frames.length ?? 0 }),
+    });
   }
 
   private readonly handleTap = (pointer: Phaser.Input.Pointer): void => {
     // Phaser reports a touch taken over by a system gesture as a pointerup too
-    if (this.ride && isTap(pointer)) this.elapsed = elapsedAfterTap(this.ride, this.crash, this.elapsed);
+    if (isTap(pointer)) this.dispatch({ type: 'tap', button: hitButton(this.buttons, pointer) });
   };
 
   private readonly showHint = (text: string, durationMs: number): void => {
@@ -130,17 +119,12 @@ export class RideScene extends Phaser.Scene {
     this.hintTimer = this.time.delayedCall(durationMs, () => this.hint?.setText(''));
   };
 
-  private readonly layout = (): void => {
-    const textWidth = this.scale.width - 2 * TEXT_PADDING_PX;
+  private readonly handleResize = (): void => {
+    const { width, height } = this.screenSize;
+    const textWidth = width - 2 * TEXT_PADDING_PX;
     this.label?.setWordWrapWidth(textWidth, true);
-    this.hint?.setWordWrapWidth(textWidth, true).setPosition(this.scale.width / 2, this.scale.height - TEXT_PADDING_PX);
-    const screen = { width: this.scale.width, height: this.scale.height };
-    const view = fitBounds(boundsPoints(this.nodes, this.crash), screen, MARGIN_PX);
-    this.view = view;
-    this.trackGfx?.clear().lineStyle(8, 0x457b9d, 1).strokePoints(toScreenPoints(view, this.nodes));
-    if (this.crash) {
-      const { y } = view.toScreen({ x: 0, y: this.crash.groundY });
-      this.trackGfx?.lineStyle(4, GROUND_COLOUR, 1).lineBetween(0, y, screen.width, y);
-    }
+    this.hint?.setWordWrapWidth(textWidth, true).setPosition(width / 2, height - BAR_HEIGHT - TEXT_PADDING_PX / 2);
+    this.render();
+    this.publish();
   };
 }

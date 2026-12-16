@@ -1,14 +1,15 @@
 import type { Ragdoll, RagdollPose } from './ragdoll';
-import { DEFAULT_RIDE, type RideResult } from './ride';
-import type { Point } from './track';
+import { DEFAULT_RIDE, type RideResult, type RideSample } from './ride';
+
+export type RiderPosition = Pick<RideSample, 'x' | 'y' | 'heading'>;
 
 export const SLOWMO_WINDOW = 1.2;
 export const SLOWMO_SPEED = 0.4;
 
 export type Playback =
-  | { readonly phase: 'ride'; readonly rider: Point }
+  | { readonly phase: 'ride'; readonly rider: RiderPosition }
   | { readonly phase: 'crash' | 'slowmo'; readonly pose: RagdollPose }
-  | { readonly phase: 'done'; readonly rider: Point; readonly pose?: RagdollPose };
+  | { readonly phase: 'done'; readonly rider: RiderPosition; readonly pose?: RagdollPose };
 
 const frameAt = <T extends { readonly t: number }>(frames: readonly T[], t: number): T => {
   const next = frames.findIndex((f) => f.t > t);
@@ -17,7 +18,7 @@ const frameAt = <T extends { readonly t: number }>(frames: readonly T[], t: numb
   return frame;
 };
 
-export const riderAt = (ride: RideResult, t: number, gravity: number = DEFAULT_RIDE.gravity): Point => {
+export const riderAt = (ride: RideResult, t: number, gravity: number = DEFAULT_RIDE.gravity): RiderPosition => {
   const last = ride.samples.at(-1);
   if (!last) throw new Error('ride has no samples');
   if (t < ride.time) return frameAt(ride.samples, t);
@@ -26,6 +27,7 @@ export const riderAt = (ride: RideResult, t: number, gravity: number = DEFAULT_R
   return {
     x: last.x + ride.exitVelocity.x * air,
     y: last.y + ride.exitVelocity.y * air - 0.5 * gravity * air * air,
+    heading: last.heading,
   };
 };
 
@@ -42,6 +44,3 @@ export const playbackAt = (ride: RideResult, crash: Ragdoll | undefined, elapsed
 
   return { phase: 'done', rider: riderAt(ride, ride.time), pose: frameAt(crash.frames, Infinity).pose };
 };
-
-export const elapsedAfterTap = (ride: RideResult, crash: Ragdoll | undefined, elapsed: number): number =>
-  playbackAt(ride, crash, elapsed).phase === 'slowmo' ? Number.POSITIVE_INFINITY : 0;

@@ -7,6 +7,7 @@ import {
   RIDER_JOINTS,
   RIDER_PARTS,
   simulateRagdoll,
+  standingPose,
   STILL_SPEED,
   STILL_SPIN,
   type Ragdoll,
@@ -90,7 +91,7 @@ describe('simulateRagdoll', () => {
       distance: 8,
       topSpeed: 1,
       time: 1,
-      samples: [{ x: 8, y: 10, t: 1, speed: 1 }],
+      samples: [{ x: 8, y: 10, t: 1, speed: 1, heading: 0 }],
       exitVelocity: { x: 0.3, y: 1 },
     };
     const crash = simulateRagdoll(nodes, launch);
@@ -204,5 +205,27 @@ describe('simulateRagdoll', () => {
     const { ride, crash } = run(nodes, params);
     expect(ride.outcome).toBe(outcome);
     expect(crash).toBeUndefined();
+  });
+});
+
+describe('standingPose', () => {
+  it('is exactly where the ragdoll takes over, so the rider does not jump', () => {
+    const nodes = demo();
+    const { ride, crash } = run(nodes);
+    const last = ride.samples.at(-1);
+    if (!last || !crash) throw new Error('expected a fly-off');
+    const pose = standingPose(last, last.heading);
+    for (const part of RIDER_PARTS) {
+      expect(crash.frames[0]?.pose[part].x).toBeCloseTo(pose[part].x, 9);
+      expect(crash.frames[0]?.pose[part].y).toBeCloseTo(pose[part].y, 9);
+      expect(crash.frames[0]?.pose[part].angle).toBeCloseTo(pose[part].angle, 9);
+    }
+  });
+
+  it('stands the rider across the track heading', () => {
+    const pose = standingPose({ x: 0, y: 0 }, Math.PI / 2);
+    expect(pose.head.x).toBeLessThan(pose.torso.x);
+    expect(pose.torso.x).toBeLessThan(pose.leg.x);
+    expect(pose.head.y).toBeCloseTo(0);
   });
 });

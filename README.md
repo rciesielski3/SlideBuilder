@@ -14,11 +14,15 @@ Build a playground slide from snap-together pieces, send a rider down it and sco
 nvm use
 corepack enable
 pnpm install
-pnpm dev          # http://localhost:5173, tap to replay the demo ride
+pnpm dev          # http://localhost:5173
 pnpm verify       # the quality gate
 pnpm sim:report   # random-track outcome and score stats, args: [seed] [count]
 pnpm exec playwright install chromium && pnpm test:e2e
 ```
+
+## Controls
+
+Add up to 12 pieces from the bottom bar, undo the last one, then press Ride. A tap during the ride or the crash skips to the score. On the score screen, after half a second, a tap rides the same track again, and the Build button returns to the editor with the track kept.
 
 ## Android
 

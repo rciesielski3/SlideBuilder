@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { DEMO_TRACK } from './demo';
 import { riderAt } from './replay';
 import { DEFAULT_RIDE, simulateRide, type RideParams, type RideResult } from './ride';
 import { buildTrack, type PieceKind, type TrackNode } from './track';
@@ -104,6 +105,13 @@ describe('simulateRide', () => {
 
   it('loses speed to air drag', () => {
     expect(ride(-30, LONG_DESCENT, { drag: 0 }).topSpeed).toBeGreaterThan(ride(-30, LONG_DESCENT).topSpeed);
+  });
+
+  it('records the heading of the track under the rider', () => {
+    const nodes = buildTrack(DEMO_TRACK);
+    const { samples } = simulateRide(nodes);
+    expect(samples[0]?.heading).toBe(nodes[1]?.heading);
+    expect(new Set(samples.map((s) => s.heading)).size).toBeGreaterThan(1);
   });
 
   it('samples the final position at the end of the run', () => {
