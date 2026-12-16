@@ -1,22 +1,8 @@
 import * as Phaser from 'phaser';
-import {
-  buildTrack,
-  riderAt,
-  scoreRide,
-  simulateRide,
-  type RideResult,
-  type TrackNode,
-  type TrackSpec,
-} from '../../core';
+import { buildTrack, DEMO_TRACK, riderAt, scoreRide, simulateRide, type RideResult, type TrackNode } from '../../core';
 import { publishState } from '../debugState';
 import { isTap } from '../utils/tap';
 import { fitBounds, type ViewTransform } from '../utils/view';
-
-const DEMO_TRACK: TrackSpec = {
-  start: { x: 0, y: 10 },
-  startHeadingDeg: -40,
-  pieces: ['straight', 'straight', 'straight', 'curve-up', 'bump', 'straight', 'curve-down'],
-};
 
 const MARGIN_PX = 60;
 const TEXT_PADDING_PX = 16;
