@@ -43,7 +43,8 @@
     "@capacitor/app": "^9.0.2",
     "@capacitor/core": "^9.2.0",
     "@capacitor/screen-orientation": "^9.0.2",
-    "phaser": "^4.3.0"
+    "phaser": "^4.3.0",
+    "planck": "^1.5.1"
   },
   "devDependencies": {
     "@capacitor/android": "^9.2.0",
