@@ -3,8 +3,9 @@ import { DEMO_TRACK } from './demo';
 import { MAX_PIECES } from './draft';
 import { simulateRide } from './ride';
 import { scoreRide } from './score';
-import { simReport, type SimReportOptions } from './simReport';
+import { randomPieces, simReport, type SimReportOptions } from './simReport';
 import { buildTrack, type PieceKind } from './track';
+import { createRng } from './utils/rng';
 
 const options: SimReportOptions = { seed: 1, count: 40 };
 
@@ -34,10 +35,40 @@ describe('simReport', () => {
   });
 
   it('draws tracks of every length up to the draft limit', () => {
-    const lengths = sectionLines(simReport({ seed: 1, count: 500 }), 'Fly-off rate by track length (pieces)').map(
-      (line) => Number(line.trim().split(' ')[0]),
-    );
+    const lengths = sectionLines(
+      simReport({ seed: 1, count: 500 }),
+      'Hop and fly-off rate by track length (pieces)',
+    ).map((line) => Number(line.trim().split(/\s+/)[0]));
     expect(lengths).toEqual(Array.from({ length: MAX_PIECES }, (_, i) => i + 1));
+  });
+
+  it('reports hop and fly-off rates by track length', () => {
+    const seed = 1;
+    const count = 500;
+    const report = simReport({ seed, count });
+    const rows = sectionLines(report, 'Hop and fly-off rate by track length (pieces)');
+    const expected = new Map<number, { tracks: number; hops: number; flewOff: number }>();
+    const rng = createRng(seed);
+    for (let i = 0; i < count; i++) {
+      const pieces = randomPieces(rng);
+      const ride = simulateRide(buildTrack({ ...DEMO_TRACK, pieces }));
+      const stats = expected.get(pieces.length) ?? { tracks: 0, hops: 0, flewOff: 0 };
+      stats.tracks++;
+      stats.hops += Number(ride.hops.length > 0);
+      stats.flewOff += Number(ride.outcome === 'flew-off');
+      expected.set(pieces.length, stats);
+    }
+    expect(
+      rows.map((line) => {
+        const match = /^\s*(\d+)\s+hops\s+(\d+)\s+\/\s+(\d+)\s+\S+\s+flew-off\s+(\d+)\s+\/\s+(\d+)/.exec(line);
+        if (!match) throw new Error(`invalid hop rate row: ${line}`);
+        return match.slice(1).map(Number);
+      }),
+    ).toEqual(
+      [...expected]
+        .sort(([lengthA], [lengthB]) => lengthA - lengthB)
+        .map(([length, stats]) => [length, stats.hops, stats.tracks, stats.flewOff, stats.tracks]),
+    );
   });
 
   it('lists the ten best distinct tracks, best first and ties by piece names', () => {

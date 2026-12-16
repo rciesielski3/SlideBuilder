@@ -8,6 +8,7 @@ const base: RideResult = {
   distance: 2,
   topSpeed: 2,
   time: 1,
+  hops: [],
   samples: [
     { x: 0, y: 0, t: 0, speed: 0, heading: 0 },
     { x: 1, y: 0, t: 0.5, speed: 2, heading: 0 },

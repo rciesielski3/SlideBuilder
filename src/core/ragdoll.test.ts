@@ -70,7 +70,7 @@ describe('simulateRagdoll', () => {
   });
 
   it('rests 0.5 s after the last visible movement', () => {
-    const nodes = buildTrack({ ...DEMO_TRACK, pieces: ['straight', 'bump', 'straight'] });
+    const nodes = buildTrack({ ...DEMO_TRACK, pieces: ['straight', 'curve-up', 'bump'] });
     const { end, crashEnd, frames } = crashOf(nodes);
     expect(REST_TIME).toBe(0.5);
     expect(end).toBe('rest');
@@ -101,6 +101,7 @@ describe('simulateRagdoll', () => {
       topSpeed: 1,
       time: 1,
       samples: [{ x: 8, y: 10, t: 1, speed: 1, heading: 0 }],
+      hops: [],
       exitVelocity: { x: 0.3, y: 1 },
     };
     const crash = simulateRagdoll(nodes, launch);

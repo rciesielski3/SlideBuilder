@@ -5,6 +5,7 @@ import { logCrashTime, publishState } from '../debugState';
 import { drawRider, drawWorld } from '../draw';
 import { drawButtons, drawCard, drawPanel, drawStrips } from '../drawHud';
 import { createHudTexts, type HudTexts } from '../hudTexts';
+import { STRINGS } from '../strings';
 import { hudText } from '../utils/hud';
 import {
   initialFlow,
@@ -21,6 +22,8 @@ import { buildView, focusOf, playbackCamera, poseOf, type Size } from '../utils/
 
 const BUILD_MARGIN_PX = 24;
 const PLAY_MARGIN_PX = 24;
+const HOP_CUE_DURATION_MS = 600;
+const HOP_CUE_COOLDOWN = 0.5;
 
 export const HINT_EVENT = 'hint';
 
@@ -36,6 +39,7 @@ export class RideScene extends Phaser.Scene {
   private modal: Phaser.GameObjects.Graphics | undefined;
   private texts: HudTexts | undefined;
   private hintTimer: Phaser.Time.TimerEvent | undefined;
+  private lastHopCueAt = Number.NEGATIVE_INFINITY;
 
   constructor() {
     super('ride');
@@ -70,7 +74,12 @@ export class RideScene extends Phaser.Scene {
 
   update(_time: number, deltaMs: number): void {
     if (this.rideTappedAt === undefined) {
-      if (this.state.screen !== 'build') this.dispatch({ type: 'tick', dt: deltaMs / 1000 });
+      if (this.state.screen !== 'build') {
+        const previous = this.state;
+        const nextElapsed = previous.screen === 'playing' ? previous.elapsed + deltaMs / 1000 : undefined;
+        this.dispatch({ type: 'tick', dt: deltaMs / 1000 });
+        if (previous.screen === 'playing' && nextElapsed !== undefined) this.showLandingCue(previous, nextElapsed);
+      }
     } else if (this.game.loop.frame > this.rideTappedAt) {
       // input arrives between frames and a frame renders after its update, so by the next one the press is on screen
       this.rideTappedAt = undefined;
@@ -84,6 +93,7 @@ export class RideScene extends Phaser.Scene {
     const started = previous.screen === 'build' ? performance.now() : undefined;
     const next = reduceFlow(previous, event);
     if (next === previous) return;
+    if (next.screen === 'playing' && previous.screen !== 'playing') this.lastHopCueAt = Number.NEGATIVE_INFINITY;
     // only leaving the build screen computes a run, a replay reuses it
     if (started !== undefined && next.screen === 'playing') this.timeCrash(next.run, performance.now() - started);
     this.state = next;
@@ -171,6 +181,16 @@ export class RideScene extends Phaser.Scene {
     this.pressed = undefined;
     this.render();
   };
+
+  private showLandingCue(previous: Extract<FlowState, { screen: 'playing' }>, nextElapsed: number): void {
+    const landed = previous.run.ride.hops.find(
+      ({ landingT }) =>
+        landingT > previous.elapsed && landingT <= nextElapsed && landingT - this.lastHopCueAt >= HOP_CUE_COOLDOWN,
+    );
+    if (!landed) return;
+    this.lastHopCueAt = landed.landingT;
+    this.showHint(STRINGS.hopCue, HOP_CUE_DURATION_MS);
+  }
 
   private readonly handleTap = (pointer: Phaser.Input.Pointer): void => {
     if (this.rideTappedAt !== undefined) return;

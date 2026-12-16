@@ -93,6 +93,9 @@ describe('every draft a player can build', () => {
         ride.time,
         ride.distance,
         ride.topSpeed,
+        ride.exitVelocity.x,
+        ride.exitVelocity.y,
+        ...ride.hops.flatMap((hop) => [hop.takeoffT, hop.landingT, hop.airtime]),
         ...nodes.flatMap((n) => [n.x, n.y, n.heading]),
         ...ride.samples.flatMap((s) => [s.x, s.y, s.speed, s.heading]),
         ...(crash?.frames ?? []).flatMap((f) =>

@@ -10,6 +10,7 @@ const ride = (outcome: RideResult['outcome']): RideResult => ({
   topSpeed: 4,
   time: 3,
   samples: [],
+  hops: [],
   exitVelocity: { x: 0, y: 0 },
 });
 
@@ -26,6 +27,18 @@ describe('scoreRide', () => {
 
   it('scores a fly-off by distance alone', () => {
     expect(scoreRide(ride('flew-off'), THREE_STRAIGHTS)).toBe(50);
+  });
+
+  it('adds hop airtime only to a finished ride', () => {
+    const hops = [
+      { takeoffT: 1, landingT: 2, airtime: 1 },
+      { takeoffT: 3, landingT: 3.5, airtime: 0.5 },
+    ];
+    const finished = { ...ride('finished'), hops };
+    expect(scoreRide(finished, THREE_STRAIGHTS) - scoreRide(ride('finished'), THREE_STRAIGHTS)).toBe(15);
+    for (const outcome of ['flew-off', 'stalled', 'timeout'] as const) {
+      expect(scoreRide({ ...ride(outcome), hops }, THREE_STRAIGHTS)).toBe(scoreRide(ride(outcome), THREE_STRAIGHTS));
+    }
   });
 
   it('gives no style to a stall', () => {

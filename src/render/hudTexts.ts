@@ -21,7 +21,7 @@ export const createHudTexts = (add: Phaser.GameObjects.GameObjectFactory): HudTe
   const speed = add.text(0, 0, '', textStyle(TEXT_SIZE.speed)).setOrigin(1, 0.5);
   const count = centred(TEXT_SIZE.body);
   const hint = add
-    .text(0, 0, '', { ...textStyle(TEXT_SIZE.label), align: 'center' })
+    .text(0, 0, '', { ...textStyle(TEXT_SIZE.label, PALETTE.star), align: 'center' })
     .setStroke(css(PALETTE.surface), HINT_STROKE)
     .setOrigin(0.5);
   const outcome = centred(TEXT_SIZE.body);

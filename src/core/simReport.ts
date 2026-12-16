@@ -19,6 +19,7 @@ interface Run {
   readonly outcome: Outcome;
   readonly distance: number;
   readonly topSpeed: number;
+  readonly hops: number;
   readonly score: number;
 }
 
@@ -27,7 +28,7 @@ const randomInt = (rng: Rng, size: number): number => Math.floor(rng() * size);
 const runTrack = (pieces: readonly PieceKind[], params: RideParams): Run => {
   const ride = simulateRide(buildTrack({ ...DEMO_TRACK, pieces }), params);
   const { outcome, distance, topSpeed } = ride;
-  return { pieces, outcome, distance, topSpeed, score: scoreRide(ride, pieces) };
+  return { pieces, outcome, distance, topSpeed, hops: ride.hops.length, score: scoreRide(ride, pieces) };
 };
 
 export const randomPieces = (rng: Rng): PieceKind[] => {
@@ -72,10 +73,12 @@ export const simReport = ({ seed, count }: SimReportOptions, params: RideParams 
     'Outcomes',
     ...outcomes.map((o) => `  ${o.padEnd(9)} ${share(withOutcome(o).length, count)}`),
     '',
-    'Fly-off rate by track length (pieces)',
+    'Hop and fly-off rate by track length (pieces)',
     ...lengths.map((length) => {
       const same = runs.filter((r) => r.pieces.length === length);
-      return `  ${String(length).padStart(2)}  ${share(same.filter((r) => r.outcome === 'flew-off').length, same.length)}`;
+      const hopped = same.filter((r) => r.hops > 0).length;
+      const flewOff = same.filter((r) => r.outcome === 'flew-off').length;
+      return `  ${String(length).padStart(2)}  hops ${share(hopped, same.length)}  flew-off ${share(flewOff, same.length)}`;
     }),
     '',
     'Score distribution',

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { rideDraft, type PieceKind } from '../../core';
 import { STRINGS } from '../strings';
 import { hudLayout, type Button } from '../utils/layout';
 import { HINT_EVENT, RideScene } from './RideScene';
@@ -167,6 +168,26 @@ describe('RideScene', () => {
     const published = publishState.mock.lastCall?.[0];
     expect(published).toMatchObject({ screen: 'playing', outcome: crashed ? 'flew-off' : 'finished' });
     expect(published && 'crashMs' in published).toBe(crashed);
+  });
+
+  it('shows the themed hop cue when a recorded landing is reached', () => {
+    const candidates: readonly PieceKind[][] = [
+      ['bump'],
+      ['straight', 'bump'],
+      ['bump', 'straight'],
+      ['curve-up', 'bump'],
+      ['curve-up', 'bump', 'straight'],
+      ['straight', 'curve-up', 'bump'],
+    ];
+    const pieces = candidates.find((candidate) => (rideDraft({ pieces: candidate })?.ride.hops.length ?? 0) > 0);
+    if (!pieces) throw new Error('expected a track with a hop');
+    const hop = rideDraft({ pieces })?.ride.hops[0];
+    if (!hop) throw new Error('expected a recorded landing');
+
+    const scene = start();
+    tap(scene, ...pieces, 'ride');
+    scene.update(0, (hop.landingT + 0.01) * 1000);
+    expect(onScreen()).toContain(STRINGS.hopCue);
   });
 
   it('presses a button on a tap but not on a cancelled pointer', () => {
