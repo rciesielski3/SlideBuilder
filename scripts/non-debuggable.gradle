@@ -1,0 +1,7 @@
+// WebView 113+ is inspectable in every android:debuggable app, whatever the Capacitor config says:
+// https://developer.android.com/reference/android/webkit/WebView#setWebContentsDebuggingEnabled(boolean)
+allprojects {
+    plugins.withId('com.android.application') {
+        android.buildTypes.debug.debuggable = false
+    }
+}

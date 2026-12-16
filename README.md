@@ -18,6 +18,7 @@ pnpm dev          # http://localhost:5173
 pnpm verify       # the quality gate
 pnpm sim:report   # random-track outcome and score stats, args: [seed] [count]
 pnpm exec playwright install chromium && pnpm test:e2e
+pnpm measure:crash # crash computation time, needs the Chromium above; --device for a phone, see Android
 ```
 
 ## Controls
@@ -34,6 +35,15 @@ Day to day:
 pnpm cap:sync     # build + copy web assets into android/
 pnpm cap:open     # run on a device or emulator from Android Studio
 ```
+
+Crash computation time (`crashMs`), not part of the gate:
+
+```bash
+pnpm measure:crash            # desktop Playwright Chromium (install it first, see Start) at 1x, 4x and 6x CPU throttling
+pnpm measure:crash --device   # attached phone over adb; set ANDROID_SERIAL if several are attached
+```
+
+`--device` installs a debuggable e2e build, then reinstalls the normal web assets in a non-debuggable, debug-signed APK. It needs `adb` on `PATH`, and `ANDROID_HOME` or `android/local.properties` for Gradle. Keep the phone unlocked. It never uninstalls, so an app signed with another key makes the install fail. Gradle needs JDK 21 or newer in `JAVA_HOME` (Android Studio's bundled JBR works). Capacitor enables WebView debugging only when `SLIDE_WEBVIEW_DEBUG=1` is set during `cap sync`, but WebView itself always allows it in a debuggable APK, including a plain `installDebug`.
 
 ## Release
 
