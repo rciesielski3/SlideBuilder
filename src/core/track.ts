@@ -1,0 +1,56 @@
+export type PieceKind = 'straight' | 'curve-down' | 'curve-up' | 'bump';
+
+export interface Segment {
+  readonly length: number;
+  readonly turnRad: number;
+}
+
+export interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+
+export interface TrackNode extends Point {
+  readonly heading: number;
+  readonly distance: number;
+}
+
+export interface TrackSpec {
+  readonly start: Point;
+  readonly startHeadingDeg: number;
+  readonly pieces: readonly PieceKind[];
+}
+
+const ARC_STEPS = 6;
+const deg = (d: number): number => (d * Math.PI) / 180;
+
+const arc = (length: number, turnDeg: number): Segment[] =>
+  Array.from({ length: ARC_STEPS }, () => ({
+    length: length / ARC_STEPS,
+    turnRad: deg(turnDeg) / ARC_STEPS,
+  }));
+
+export const PIECES: Readonly<Record<PieceKind, readonly Segment[]>> = {
+  straight: [{ length: 2, turnRad: 0 }],
+  'curve-down': arc(2, -30),
+  'curve-up': arc(2, 30),
+  bump: [...arc(1, 20), ...arc(2, -40), ...arc(1, 20)],
+};
+
+export const buildTrack = (spec: TrackSpec): TrackNode[] => {
+  let heading = deg(spec.startHeadingDeg);
+  let { x, y } = spec.start;
+  let distance = 0;
+  const nodes: TrackNode[] = [{ x, y, heading, distance }];
+
+  for (const kind of spec.pieces) {
+    for (const seg of PIECES[kind]) {
+      heading += seg.turnRad;
+      x += Math.cos(heading) * seg.length;
+      y += Math.sin(heading) * seg.length;
+      distance += seg.length;
+      nodes.push({ x, y, heading, distance });
+    }
+  }
+  return nodes;
+};

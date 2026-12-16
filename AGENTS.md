@@ -1,0 +1,44 @@
+# Agents and project facts
+
+Imported by `CLAUDE.md`. Agent definitions live in `.claude/agents/`.
+
+## Agents
+
+| Agent              | Role                                               | Tools                                           | Use when                                      | Returns                                                               |
+| ------------------ | -------------------------------------------------- | ----------------------------------------------- | --------------------------------------------- | --------------------------------------------------------------------- |
+| `implementer`      | Implements one scoped task against its AC          | read, write, edit, bash                         | writing or changing production code           | files changed, AC mapping, gate result, open questions                |
+| `qa-engineer`      | Designs tests for the AC and runs the gate         | read, write, edit, bash                         | after implementation, before review           | AC-to-test mapping, files changed, gate summary, defects              |
+| `reviewer`         | Read-only code, architecture and security review   | read-only, bash (git, `pnpm verify`)            | before every commit and before merging a PR   | findings ranked blocker/major/minor, then APPROVE or CHANGES REQUIRED |
+| `security-auditor` | Read-only audit of secrets, deps, release, privacy | read-only, bash (`gitleaks`, `pnpm audit`, git) | before a Play release or on sensitive changes | findings by priority with file:line, impact and fix                   |
+
+## Commands
+
+- `pnpm dev`: Vite dev server (desktop browser, hot reload).
+- `pnpm verify`: format check, lint, typecheck (app, core, node), unit tests with coverage, build, agent validation.
+- `pnpm test:e2e`: Playwright smoke test against a production build.
+- `pnpm cap:sync`: build web assets and sync them into `android/`.
+- `pnpm cap:open`: open `android/` in Android Studio.
+- `pnpm version:check` / `pnpm version:bump <patch|minor|major>`: app version in `android/app/build.gradle` + `package.json`.
+- `pnpm fix`: auto-fix lint and formatting.
+
+## Stack
+
+- TypeScript (strict), Vite, Phaser 4, Capacitor 9 (Android first, iOS later), Node 24, pnpm.
+- Vitest (unit, `src/core` coverage gate 90%), Playwright (browser smoke), ESLint, Prettier, husky, commitlint, gitleaks.
+
+## Layout
+
+- `src/core/`: game rules, track geometry, ride simulation, scoring. Pure and deterministic; co-located `*.test.ts`.
+- `src/render/`: Phaser scenes and drawing. No game rules here.
+- `src/platform/` (when needed): adapters for Capacitor plugins (storage, haptics, app lifecycle).
+- `e2e/`: Playwright specs. The app exposes `window.slideBuilder` in dev and `--mode e2e` builds only.
+- `scripts/`: repo tooling (`check-agents.mjs`, `version.mjs`).
+- `.claude/`: agents, `settings.json`, hooks.
+
+## Conventions
+
+- `src/core` must not import Phaser, `@capacitor/*` or `src/render`, and must not use `Math.random`, `Date.now` or `performance.now` (ESLint + `tsconfig.core.json` enforce it). Inject RNG and clock.
+- Ride physics runs on a fixed timestep, so the same track always gives the same result.
+- Shared helpers live in `src/core/utils` or `src/render/utils`; reuse before adding.
+- Tests are named by behaviour; no snapshot tests.
+- No network calls, ads, analytics or third-party SDKs in v1 (Google Play Families policy).

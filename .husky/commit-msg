@@ -1,0 +1,2 @@
+pnpm exec commitlint --edit "$1"
+sh .claude/hooks/no-ai-trailers.sh "$1"
