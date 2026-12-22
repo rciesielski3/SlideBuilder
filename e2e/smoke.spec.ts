@@ -182,6 +182,32 @@ test('goes on to level 2 with Next and counts the attempt of a fixed track once'
   await expectState(page, { progress: { levels: { 'w1-l01': { attempts: 1 } } } });
 });
 
+test('walks one journey: home to level 1, three stars, Next to level 2, restart, progress kept', async ({ page }) => {
+  await page.goto('/');
+  await openLevel(page);
+  await expectState(page, { scene: 'ride', screen: 'build', levelId: 'w1-l01', progress: { levels: {} } });
+
+  await finishRide(page, reference);
+  await expectState(page, { screen: 'score', stars: 3, goalsMet: [true, true, true] });
+  await tapButton(page, 'next');
+  await expectState(page, { screen: 'build', levelId: 'w1-l02', pieceCount: 0 });
+
+  await page.reload();
+  await expectMenu(page, {
+    scene: 'menu',
+    screen: 'home',
+    progress: { levels: { 'w1-l01': { stars: 3, attempts: 1 } } },
+  });
+  await tapMenu(page, 'play');
+  await expectMenu(page, { screen: 'worldMap' });
+  await tapMenu(page, 'world:w1');
+  await expectMenu(page, { screen: 'levelSelect', worldId: 'w1' });
+  const items = (await menuState(page))?.items ?? [];
+  expect(items.find((i) => i.id === 'level:0')).toMatchObject({ stars: 3, look: 'card' });
+  expect(items.find((i) => i.id === 'level:1')).toMatchObject({ stars: 0, look: 'card' });
+  expect(items.find((i) => i.id === 'level:2')).toMatchObject({ look: 'locked' });
+});
+
 test('keeps one star after a reload and shows it with level 2 open in the level select', async ({ page }) => {
   await openApp(page);
   await tapButton(page, 'straight');
