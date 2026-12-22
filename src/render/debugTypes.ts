@@ -15,4 +15,9 @@ export interface DebugState {
   readonly ragdollFrames?: number;
   readonly rideMs?: number;
   readonly ragdollMs?: number;
+  readonly ragdollReadyAtMs?: number;
+  readonly crashFrameAtMs?: number;
+  readonly readinessMarginMs?: number;
+  readonly holdPoseFallback?: boolean;
+  readonly holdPoseFallbackFrames?: number;
 }

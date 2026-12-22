@@ -7,7 +7,7 @@ import { drawButtons, drawCard, drawPanel, drawStrips } from '../drawHud';
 import { createHudTexts, type HudTexts } from '../hudTexts';
 import { STRINGS } from '../strings';
 import { hudText } from '../utils/hud';
-import { simulateRagdollInWorker } from '../utils/ragdollWorker';
+import { createRagdollWorker, type RagdollWorkerClient } from '../utils/ragdollWorker';
 import {
   initialFlow,
   isEnabled,
@@ -34,8 +34,14 @@ export class RideScene extends Phaser.Scene {
   private rides = 0;
   private rideMs: number | undefined;
   private ragdollMs: number | undefined;
+  private ragdollReadyAtMs: number | undefined;
+  private crashFrameAtMs: number | undefined;
+  private readinessMarginMs: number | undefined;
+  private holdPoseFallback = false;
+  private holdPoseFallbackFrames = 0;
   private runToken = 0;
-  private ragdollAbortController: AbortController | undefined;
+  private activeRagdollRequestId: number | undefined;
+  private ragdollWorker: RagdollWorkerClient | undefined;
   private pressed: ButtonId | undefined;
   private rideTappedAt: number | undefined;
   private safeArea: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -51,12 +57,17 @@ export class RideScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.ragdollAbortController?.abort();
-    this.ragdollAbortController = undefined;
+    this.ragdollWorker ??= createRagdollWorker();
+    this.activeRagdollRequestId = undefined;
     this.state = initialFlow;
     this.rides = 0;
     this.rideMs = undefined;
     this.ragdollMs = undefined;
+    this.ragdollReadyAtMs = undefined;
+    this.crashFrameAtMs = undefined;
+    this.readinessMarginMs = undefined;
+    this.holdPoseFallback = false;
+    this.holdPoseFallbackFrames = 0;
     this.runToken += 1;
     this.pressed = undefined;
     this.rideTappedAt = undefined;
@@ -71,8 +82,9 @@ export class RideScene extends Phaser.Scene {
     this.game.events.on(HINT_EVENT, this.showHint);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.runToken += 1;
-      this.ragdollAbortController?.abort();
-      this.ragdollAbortController = undefined;
+      this.activeRagdollRequestId = undefined;
+      this.ragdollWorker?.shutdown();
+      this.ragdollWorker = undefined;
       this.input.off('pointerdown', this.handlePress);
       this.input.off('pointerup', this.handleTap);
       this.input.off('pointerupoutside', this.release);
@@ -89,8 +101,29 @@ export class RideScene extends Phaser.Scene {
       if (this.state.screen !== 'build') {
         const previous = this.state;
         const nextElapsed = previous.screen === 'playing' ? previous.elapsed + deltaMs / 1000 : undefined;
+        let timingChanged = false;
+        if (
+          previous.screen === 'playing' &&
+          previous.run.ride.outcome === 'flew-off' &&
+          nextElapsed !== undefined &&
+          nextElapsed >= previous.run.ride.time
+        ) {
+          if (this.crashFrameAtMs === undefined) {
+            this.crashFrameAtMs = performance.now();
+            if (this.ragdollReadyAtMs !== undefined) {
+              this.readinessMarginMs = this.crashFrameAtMs - this.ragdollReadyAtMs;
+            }
+            timingChanged = true;
+          }
+          if (previous.run.crash === undefined) {
+            this.holdPoseFallback = true;
+            this.holdPoseFallbackFrames += 1;
+            timingChanged = true;
+          }
+        }
         this.dispatch({ type: 'tick', dt: deltaMs / 1000 });
         if (previous.screen === 'playing' && nextElapsed !== undefined) this.showLandingCue(previous, nextElapsed);
+        if (timingChanged) this.publish();
       }
     } else if (this.game.loop.frame > this.rideTappedAt) {
       // input arrives between frames and a frame renders after its update, so by the next one the press is on screen
@@ -109,13 +142,17 @@ export class RideScene extends Phaser.Scene {
     if (next === previous) return;
     if (next.screen === 'playing' && previous.screen !== 'playing') this.lastHopCueAt = Number.NEGATIVE_INFINITY;
     if (startsRide !== undefined || (previous.screen !== 'build' && next.screen === 'build')) {
-      this.ragdollAbortController?.abort();
-      this.ragdollAbortController = undefined;
+      this.activeRagdollRequestId = undefined;
     }
     const runToken = startsRide === undefined ? undefined : ++this.runToken;
     if (startsRide !== undefined && next.screen === 'playing') {
       this.rideMs = performance.now() - startsRide;
       this.ragdollMs = undefined;
+      this.ragdollReadyAtMs = undefined;
+      this.crashFrameAtMs = undefined;
+      this.readinessMarginMs = undefined;
+      this.holdPoseFallback = false;
+      this.holdPoseFallbackFrames = 0;
       logRideTime(this.rideMs);
     }
     this.state = next;
@@ -129,23 +166,31 @@ export class RideScene extends Phaser.Scene {
   }
 
   private startRagdoll(run: DraftRun, runToken: number): void {
-    const started = performance.now();
-    const controller = new AbortController();
-    this.ragdollAbortController = controller;
-    void simulateRagdollInWorker(run.nodes, run.ride, controller.signal).then(
-      (crash) => {
-        if (this.ragdollAbortController === controller) this.ragdollAbortController = undefined;
+    const worker = this.ragdollWorker;
+    if (!worker) {
+      logRagdollWorkerError(new Error('Ragdoll worker is unavailable'));
+      return;
+    }
+    const { requestId, result } = worker.request(run.nodes, run.ride);
+    this.activeRagdollRequestId = requestId;
+    void result.then(
+      ({ requestId: responseId, crash, computeMs, readyAtMs }) => {
+        if (this.activeRagdollRequestId !== responseId) return;
+        this.activeRagdollRequestId = undefined;
         const state = this.state;
         if (this.runToken !== runToken || state.screen === 'build' || state.run !== run) return;
-        this.ragdollMs = performance.now() - started;
+        this.ragdollMs = computeMs;
+        this.ragdollReadyAtMs = readyAtMs;
+        if (this.crashFrameAtMs !== undefined) this.readinessMarginMs = this.crashFrameAtMs - readyAtMs;
         logRagdollTime(this.ragdollMs);
         this.state = { ...state, run: { ...run, crash } };
         this.render();
         this.publish();
       },
       (error: unknown) => {
-        if (this.ragdollAbortController === controller) this.ragdollAbortController = undefined;
-        if (this.runToken === runToken && !controller.signal.aborted) logRagdollWorkerError(error);
+        if (this.activeRagdollRequestId !== requestId) return;
+        this.activeRagdollRequestId = undefined;
+        if (this.runToken === runToken) logRagdollWorkerError(error);
       },
     );
   }
@@ -210,6 +255,10 @@ export class RideScene extends Phaser.Scene {
       ...(run && { outcome: run.ride.outcome, score: run.score, ragdollFrames: run.crash?.frames.length ?? 0 }),
       ...(run && this.rideMs !== undefined && { rideMs: this.rideMs }),
       ...(run?.crash && this.ragdollMs !== undefined && { ragdollMs: this.ragdollMs }),
+      ...(run && { holdPoseFallback: this.holdPoseFallback, holdPoseFallbackFrames: this.holdPoseFallbackFrames }),
+      ...(run && this.ragdollReadyAtMs !== undefined && { ragdollReadyAtMs: this.ragdollReadyAtMs }),
+      ...(run && this.crashFrameAtMs !== undefined && { crashFrameAtMs: this.crashFrameAtMs }),
+      ...(run && this.readinessMarginMs !== undefined && { readinessMarginMs: this.readinessMarginMs }),
     });
   }
 
