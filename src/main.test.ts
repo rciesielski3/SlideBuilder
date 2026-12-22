@@ -48,9 +48,12 @@ vi.mock('./platform/progressStore', () => ({
 }));
 
 const stored: Progress = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   levels: { 'w1-l01': { stars: 3, bestScore: 280, attempts: 2 } },
   rewards: [],
+  look: {},
+  keyUnlocked: [],
+  packs: [],
 };
 
 const backOptions = (): BackToExitOptions => {

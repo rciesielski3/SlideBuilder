@@ -39,6 +39,38 @@ describe('progressStore', () => {
     expect(loaded).toEqual({ progress: sample, status: 'ok' });
   });
 
+  it('loads a stored v1 save as v2 without losing progress and without rewriting it', async () => {
+    const v1 = JSON.stringify({
+      schemaVersion: 1,
+      levels: { 'w1-1': { stars: 3, bestScore: 250, attempts: 5 } },
+      rewards: ['hat'],
+    });
+    const prefs = fakePrefs(new Map([[PROGRESS_KEY, v1]]));
+    const loaded = await createProgressStore(prefs).loadStoredProgress();
+    expect(loaded.status).toBe('migrated');
+    expect(loaded.progress).toEqual({
+      schemaVersion: 2,
+      levels: { 'w1-1': { stars: 3, bestScore: 250, attempts: 5 } },
+      rewards: ['hat'],
+      look: {},
+      keyUnlocked: [],
+      packs: [],
+    });
+    expect(prefs.data.get(PROGRESS_KEY)).toBe(v1);
+    expect(prefs.data.has(PROGRESS_CORRUPT_KEY)).toBe(false);
+  });
+
+  it('saves a migrated v1 save as v2 and reloads it unchanged', async () => {
+    const prefs = fakePrefs(
+      new Map([[PROGRESS_KEY, JSON.stringify({ schemaVersion: 1, levels: {}, rewards: ['hat'] })]]),
+    );
+    const store = createProgressStore(prefs);
+    const { progress } = await store.loadStoredProgress();
+    await store.save(progress);
+    expect(JSON.parse(prefs.data.get(PROGRESS_KEY) ?? '')).toMatchObject({ schemaVersion: 2 });
+    expect(await createProgressStore(prefs).loadStoredProgress()).toEqual({ progress, status: 'ok' });
+  });
+
   it('backs up unparseable data to the corrupt key without deleting the original', async () => {
     const prefs = fakePrefs(new Map([[PROGRESS_KEY, '{broken']]));
     const loaded = await createProgressStore(prefs).loadStoredProgress();

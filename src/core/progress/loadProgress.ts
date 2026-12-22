@@ -11,7 +11,9 @@ type Obj = Record<string, unknown>;
 
 export type ProgressMigration = (json: Obj) => Obj;
 
-export const migrateProgress: Readonly<Record<number, ProgressMigration>> = {};
+const addLookAndKeys: ProgressMigration = (o) => ({ ...o, look: {}, keyUnlocked: [], packs: [] });
+
+export const migrateProgress: Readonly<Record<number, ProgressMigration>> = { 1: addLookAndKeys };
 
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -24,9 +26,16 @@ const parseLevel = (v: unknown): LevelProgress | undefined => {
   return { stars: stars as StarCount, bestScore, attempts };
 };
 
+const isStrings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
+
 const parseCurrent = (o: Obj): Progress | undefined => {
   if (!isObj(o.levels) || !Array.isArray(o.rewards)) return undefined;
-  if (!o.rewards.every((r) => typeof r === 'string')) return undefined;
+  if (!isStrings(o.rewards)) return undefined;
+  const look = o.look ?? {};
+  const keyUnlocked = o.keyUnlocked ?? [];
+  const packs = o.packs ?? [];
+  if (!isObj(look) || !Object.values(look).every((v) => typeof v === 'string')) return undefined;
+  if (!isStrings(keyUnlocked) || !isStrings(packs)) return undefined;
   const entries: [string, LevelProgress][] = [];
   for (const [id, raw] of Object.entries(o.levels)) {
     const level = parseLevel(raw);
@@ -37,6 +46,9 @@ const parseCurrent = (o: Obj): Progress | undefined => {
     schemaVersion: PROGRESS_SCHEMA_VERSION,
     levels: Object.fromEntries(entries),
     rewards: [...o.rewards],
+    look: { ...(look as Record<string, string>) },
+    keyUnlocked: [...keyUnlocked],
+    packs: [...packs],
   };
 };
 
