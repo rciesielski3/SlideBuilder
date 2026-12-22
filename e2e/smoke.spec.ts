@@ -1,6 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { DebugState } from '../src/render/debugTypes';
 import type { ButtonId } from '../src/render/utils/flow';
+import w1Json from '../src/content/worlds/w1.json' with { type: 'json' };
+import { parseWorld } from '../src/core/levels';
+
+const reference = parseWorld(w1Json).levels[0]?.reference ?? [];
 
 interface DebugWindow {
   slideBuilder?: DebugState;
@@ -9,7 +13,9 @@ interface DebugWindow {
 const debugState = (page: Page): Promise<DebugState | undefined> =>
   page.evaluate(() => (window as DebugWindow).slideBuilder);
 
-const expectState = (page: Page, expected: Partial<DebugState>, timeout?: number): Promise<void> =>
+type Expected = { readonly [K in keyof DebugState]?: unknown };
+
+const expectState = (page: Page, expected: Expected, timeout?: number): Promise<void> =>
   expect.poll(() => debugState(page), timeout ? { timeout } : {}).toMatchObject(expected);
 
 const tapButton = async (page: Page, id: ButtonId): Promise<void> => {
@@ -18,20 +24,26 @@ const tapButton = async (page: Page, id: ButtonId): Promise<void> => {
   await page.touchscreen.tap(button.x + button.width / 2, button.y + button.height / 2);
 };
 
+const openApp = async (page: Page): Promise<void> => {
+  await page.goto('/');
+  await expectState(page, { scene: 'ride', screen: 'build' });
+};
+
 const tapAnywhere = (page: Page): Promise<void> => page.touchscreen.tap(400, 120);
 
 // far shorter than the whole playback of this track, so reaching the score in time proves the tap skipped
 const SKIP_TIMEOUT_MS = 1500;
 
 test('builds a track, rides it twice and returns to build with the track kept', async ({ page }) => {
-  await page.goto('/');
-  await expectState(page, { scene: 'ride', screen: 'build', pieceCount: 0, rides: 0 });
+  await openApp(page);
+  await expectState(page, { scene: 'ride', screen: 'build', pieceCount: 0, rides: 0, levelId: 'w1-l01', budget: 3 });
 
-  for (let i = 0; i < 4; i++) await tapButton(page, 'curve-down');
+  for (let i = 0; i < 3; i++) await tapButton(page, 'curve-down');
   await tapButton(page, 'straight');
-  await expectState(page, { pieces: ['curve-down', 'curve-down', 'curve-down', 'curve-down', 'straight'] });
+  await expectState(page, { pieces: ['curve-down', 'curve-down', 'curve-down'] });
   await tapButton(page, 'undo');
-  const pieces = ['curve-down', 'curve-down', 'curve-down', 'curve-down'] as const;
+  await tapButton(page, 'curve-down');
+  const pieces = ['curve-down', 'curve-down', 'curve-down'] as const;
   await expectState(page, { pieces });
   await expectState(page, { screen: 'build', pieces });
 
@@ -47,7 +59,9 @@ test('builds a track, rides it twice and returns to build with the track kept', 
   expect(score?.ragdollFrames).toBeGreaterThan(0);
   expect(score?.rideMs).toBeGreaterThanOrEqual(0);
 
-  await tapAnywhere(page);
+  await tapButton(page, 'build');
+  await expectState(page, { screen: 'build', pieces, rides: 1 });
+  await tapButton(page, 'ride');
   await expectState(page, { screen: 'playing', rides: 2 });
   const landscape = page.viewportSize();
   if (!landscape) throw new Error('expected a viewport');
@@ -61,12 +75,12 @@ test('builds a track, rides it twice and returns to build with the track kept', 
   await expectState(page, { screen: 'score', rides: 2 }, SKIP_TIMEOUT_MS);
   await expectState(page, { scoreReady: true });
 
-  await tapButton(page, 'build');
+  await tapButton(page, 'levels');
   await expectState(page, { screen: 'build', pieces, rides: 2 });
 });
 
 test('lands the rider on their feet after the track end and then shows the score', async ({ page }) => {
-  await page.goto('/');
+  await openApp(page);
   await tapButton(page, 'straight');
   await tapButton(page, 'ride');
   await expectState(page, { screen: 'playing', outcome: 'finished' });
@@ -75,9 +89,9 @@ test('lands the rider on their feet after the track end and then shows the score
 });
 
 test('clears the track at once for a short one and after confirmation for a longer one', async ({ page }) => {
-  await page.goto('/');
+  await openApp(page);
   await tapButton(page, 'straight');
-  await tapButton(page, 'bump');
+  await tapButton(page, 'curve-down');
   await tapButton(page, 'clear');
   await expectState(page, { screen: 'build', pieceCount: 0, confirmingClear: false });
 
@@ -92,4 +106,40 @@ test('clears the track at once for a short one and after confirmation for a long
   await tapButton(page, 'clear');
   await tapButton(page, 'confirm');
   await expectState(page, { screen: 'build', pieceCount: 0, pieces: [], confirmingClear: false });
+});
+
+test('plays level 1 with its reference track, earns three stars and keeps them after a reload', async ({ page }) => {
+  await openApp(page);
+  await expectState(page, { levelId: 'w1-l01', progress: { levels: {} } });
+  expect((await debugState(page))?.buttons.map((b) => b.id)).toEqual([
+    'straight',
+    'curve-down',
+    'undo',
+    'clear',
+    'ride',
+  ]);
+
+  for (const id of reference) await tapButton(page, id);
+  await expectState(page, { pieces: reference, pieceCount: 3 });
+  await tapButton(page, 'ride');
+  await expectState(page, { screen: 'playing', outcome: 'finished' });
+  await tapAnywhere(page);
+  await expectState(page, { screen: 'score', stars: 3, goalsMet: [true, true, true] }, SKIP_TIMEOUT_MS);
+  await expectState(page, { scoreReady: true });
+  expect((await debugState(page))?.buttons.map((b) => b.id)).toEqual(['levels', 'build', 'next']);
+  await expectState(page, { progress: { levels: { 'w1-l01': { stars: 3, attempts: 1 } } } });
+
+  await page.reload();
+  await expectState(page, { screen: 'build', levelId: 'w1-l02', progress: { levels: { 'w1-l01': { stars: 3 } } } });
+});
+
+test('goes on to level 2 with Next and counts the attempt of a fixed track once', async ({ page }) => {
+  await openApp(page);
+  for (const id of reference) await tapButton(page, id);
+  await tapButton(page, 'ride');
+  await tapAnywhere(page);
+  await expectState(page, { screen: 'score', scoreReady: true }, SKIP_TIMEOUT_MS);
+  await tapButton(page, 'next');
+  await expectState(page, { screen: 'build', levelId: 'w1-l02', pieceCount: 0 });
+  await expectState(page, { progress: { levels: { 'w1-l01': { attempts: 1 } } } });
 });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { LevelDef, WorldDef } from '../levels';
 import { freshProgress, type Progress, type StarCount } from './schema';
-import { isLevelUnlocked, isWorldUnlocked, missingStars, totalStars } from './unlock';
+import { entryLevel, isLevelUnlocked, isWorldUnlocked, missingStars, nextLevel, totalStars } from './unlock';
 
 const lvl = (id: string): LevelDef => ({
   id,
@@ -129,5 +129,39 @@ describe('totalStars', () => {
 
   it('counts only the given worlds', () => {
     expect(totalStars(p, [w2])).toBe(0);
+  });
+});
+
+describe('nextLevel', () => {
+  it('returns the following level of the world once it is unlocked', () => {
+    const ref = { worldId: 'a', levelIndex: 0 };
+    expect(nextLevel(worlds, ref, freshProgress())).toBeUndefined();
+    expect(nextLevel(worlds, ref, progressOf({ 'a-0': 1 }))).toEqual({ worldId: 'a', levelIndex: 1 });
+  });
+
+  it('stops at the last level of a world', () => {
+    expect(nextLevel(worlds, { worldId: 'a', levelIndex: 5 }, w1Stars(18))).toBeUndefined();
+  });
+});
+
+describe('entryLevel', () => {
+  it('starts at the first level without progress', () => {
+    expect(entryLevel(worlds, freshProgress())).toEqual({ worldId: 'a', levelIndex: 0 });
+  });
+
+  it('picks the first unlocked level that is not at three stars', () => {
+    expect(entryLevel(worlds, progressOf({ 'a-0': 3, 'a-1': 2, 'a-2': 3 }))).toEqual({ worldId: 'a', levelIndex: 1 });
+    expect(entryLevel(worlds, progressOf({ 'a-0': 3, 'a-1': 1 }))).toEqual({ worldId: 'a', levelIndex: 1 });
+  });
+
+  it('moves on to the next world when every level before it is at three stars', () => {
+    expect(entryLevel(worlds, w1Stars(18))).toEqual({ worldId: 'b', levelIndex: 0 });
+  });
+
+  it('falls back to the first level when everything is at three stars', () => {
+    const all = progressOf(
+      Object.fromEntries(worlds.flatMap((w) => w.levels.map((l): [string, StarCount] => [l.id, 3]))),
+    );
+    expect(entryLevel(worlds, all)).toEqual({ worldId: 'a', levelIndex: 0 });
   });
 });

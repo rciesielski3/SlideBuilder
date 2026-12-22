@@ -1,6 +1,7 @@
 import { PIECES, type PieceKind, type Point } from '../../core';
 import type { Insets } from '../../platform/safeArea';
 import type { ButtonId, FlowState } from './flow';
+import type { ResultButtonId } from './game';
 import type { Size } from './view';
 
 export const BUTTON_SIZE = 64;
@@ -14,18 +15,31 @@ const TOP_ROW_HEIGHT = 48;
 const SPEED_WIDTH = 216;
 const COUNT_WIDTH = 88;
 const CARD_WIDTH = 400;
-const CARD_HEIGHT = 272;
+const CARD_HEIGHT = 280;
 const CONFIRM_HEIGHT = 176;
 const CARD_PADDING = 16;
 const BUTTON_ICON_X = 24;
 const BUTTON_LABEL_SHIFT_X = 20;
 const OUTCOME_ICON_WIDTH = 40;
 const OUTCOME_GAP = 12;
+const GOAL_COUNT = 3;
+const GOAL_ICON_X = 16;
+const GOAL_TEXT_X = 34;
+const STAR_SPACING = 48;
+const CHECK_MARK_X = 40;
+const CHECK_TEXT_X = 56;
+const CHECK_ROW_HEIGHT = 21;
 
 export interface Rect extends Point, Size {}
 
 export interface Button extends Rect {
   readonly id: ButtonId;
+}
+
+export interface GoalSlot {
+  readonly cell: Rect;
+  readonly icon: Point;
+  readonly text: Point;
 }
 
 export interface HudLayout {
@@ -35,11 +49,11 @@ export interface HudLayout {
   readonly speed: Rect;
   readonly count: Rect;
   readonly hint: Rect;
+  readonly goals: readonly GoalSlot[];
   readonly barPanel: Rect;
   readonly barButtons: readonly Button[];
 }
 
-type CardButtonId = Extract<ButtonId, 'build' | 'replay'>;
 type ConfirmButtonId = Extract<ButtonId, 'cancel' | 'confirm'>;
 
 export interface ConfirmLayout {
@@ -53,15 +67,20 @@ export interface ConfirmLayout {
 export interface CardLayout {
   readonly card: Rect;
   readonly outcome: Point;
-  readonly caption: Point;
+  readonly stars: readonly Point[];
   readonly score: Point;
-  readonly topSpeed: Point;
+  readonly checklist: readonly { readonly mark: Point; readonly text: Point }[];
   readonly buttons: readonly Button[];
-  readonly icons: Readonly<Record<CardButtonId, Point>>;
-  readonly labels: Readonly<Record<CardButtonId, Point>>;
 }
 
-const TOOL_IDS: readonly ButtonId[] = [...(Object.keys(PIECES) as PieceKind[]), 'undo'];
+export const ALL_PIECES = Object.keys(PIECES) as readonly PieceKind[];
+export const RESULT_BUTTONS: readonly ResultButtonId[] = ['levels', 'build', 'next'];
+
+export interface ButtonSet {
+  readonly confirming?: boolean;
+  readonly pieces?: readonly PieceKind[];
+  readonly result?: readonly ResultButtonId[];
+}
 
 const floored = ({ top, right, bottom, left }: Insets): Insets => ({
   top: Math.max(MIN_INSET, top),
@@ -70,16 +89,17 @@ const floored = ({ top, right, bottom, left }: Insets): Insets => ({
   left: Math.max(MIN_INSET, left),
 });
 
-export const hudLayout = (screen: Size, safeArea: Insets): HudLayout => {
+export const hudLayout = (screen: Size, safeArea: Insets, pieces: readonly PieceKind[] = ALL_PIECES): HudLayout => {
   const safe = floored(safeArea);
+  const toolIds: readonly ButtonId[] = [...ALL_PIECES.filter((kind) => pieces.includes(kind)), 'undo'];
   const usable = screen.width - safe.left - safe.right;
   // Clear sits alone at the left edge and Ride at the right, the tools share what is left between them
   const toolLeft = safe.left + BUTTON_SIZE + CLEAR_GAP;
   const toolArea = usable - BUTTON_SIZE - CLEAR_GAP - RIDE_SIZE - RIDE_GAP;
-  const oneRow = toolArea >= TOOL_IDS.length * BUTTON_SIZE + (TOOL_IDS.length - 1) * PADDING;
+  const oneRow = toolArea >= toolIds.length * BUTTON_SIZE + (toolIds.length - 1) * PADDING;
   const fitting = Math.floor((toolArea + PADDING) / (BUTTON_SIZE + PADDING));
-  const columns = oneRow ? TOOL_IDS.length : Math.min(fitting, Math.ceil(TOOL_IDS.length / 2));
-  const rows = Math.ceil(TOOL_IDS.length / columns);
+  const columns = oneRow ? toolIds.length : Math.min(fitting, Math.ceil(toolIds.length / 2));
+  const rows = Math.ceil(toolIds.length / columns);
   const gap = Math.min(MAX_GAP, (toolArea - columns * BUTTON_SIZE) / (columns - 1));
   const gridWidth = columns * BUTTON_SIZE + (columns - 1) * gap;
   const gridHeight = rows * BUTTON_SIZE + (rows - 1) * PADDING;
@@ -107,13 +127,24 @@ export const hudLayout = (screen: Size, safeArea: Insets): HudLayout => {
     width: SPEED_WIDTH,
     height: TOP_ROW_HEIGHT,
   };
+  const count = { ...speed, x: speed.x + SPEED_WIDTH - COUNT_WIDTH, width: COUNT_WIDTH };
+  const goalWidth = Math.floor((count.x - PADDING - safe.left) / GOAL_COUNT);
   return {
     safe,
     topBar: { x: 0, y: 0, width: screen.width, height: safe.top + TOP_ROW_HEIGHT },
     bottomBar: { x: 0, y: barTop - PADDING, width: screen.width, height: screen.height - barTop + PADDING },
     speed,
     // shares the slot of the speed panel: one shows while building, the other while riding
-    count: { ...speed, x: speed.x + SPEED_WIDTH - COUNT_WIDTH, width: COUNT_WIDTH },
+    count,
+    goals: Array.from({ length: GOAL_COUNT }, (_, i) => {
+      const cell = { x: safe.left + i * goalWidth, y: safe.top, width: goalWidth, height: TOP_ROW_HEIGHT };
+      const middle = cell.y + cell.height / 2;
+      return {
+        cell,
+        icon: { x: cell.x + GOAL_ICON_X, y: middle },
+        text: { x: cell.x + GOAL_TEXT_X, y: middle },
+      };
+    }),
     hint: { x: safe.left, y: safe.top, width: speed.x - PADDING - safe.left, height: TOP_ROW_HEIGHT },
     barPanel: {
       x: gridX - PADDING / 2,
@@ -122,7 +153,7 @@ export const hudLayout = (screen: Size, safeArea: Insets): HudLayout => {
       height: gridHeight + PADDING,
     },
     barButtons: [
-      ...TOOL_IDS.map((id, i) => ({
+      ...toolIds.map((id, i) => ({
         id,
         x: gridX + (i % columns) * (BUTTON_SIZE + gap),
         y: gridY + Math.floor(i / columns) * (BUTTON_SIZE + PADDING),
@@ -146,8 +177,8 @@ const modalRect = (screen: Size, safeArea: Insets, height: number): Rect => {
   };
 };
 
-const modalButton = (card: Rect, id: ButtonId, column: number): Button => {
-  const width = (card.width - 3 * CARD_PADDING) / 2;
+const modalButton = (card: Rect, id: ButtonId, column: number, columns = 2): Button => {
+  const width = (card.width - (columns + 1) * CARD_PADDING) / columns;
   return {
     id,
     x: card.x + CARD_PADDING + column * (width + CARD_PADDING),
@@ -164,20 +195,24 @@ const buttonLabel = ({ x, y, width, height }: Button): Point => ({
   y: y + height / 2,
 });
 
-export const cardLayout = (screen: Size, safeArea: Insets): CardLayout => {
+export const cardLayout = (
+  screen: Size,
+  safeArea: Insets,
+  result: readonly ResultButtonId[] = RESULT_BUTTONS,
+): CardLayout => {
   const card = modalRect(screen, safeArea, CARD_HEIGHT);
-  const at = (dy: number): Point => ({ x: card.x + card.width / 2, y: card.y + dy });
-  const build = modalButton(card, 'build', 0);
-  const replay = modalButton(card, 'replay', 1);
+  const centre = card.x + card.width / 2;
+  const at = (dy: number): Point => ({ x: centre, y: card.y + dy });
   return {
     card,
-    outcome: at(36),
-    caption: at(76),
-    score: at(120),
-    topSpeed: at(166),
-    buttons: [build, replay],
-    icons: { build: buttonIcon(build), replay: buttonIcon(replay) },
-    labels: { build: buttonLabel(build), replay: buttonLabel(replay) },
+    outcome: at(28),
+    stars: [-1, 0, 1].map((i) => ({ x: centre + i * STAR_SPACING, y: card.y + 70 })),
+    score: at(108),
+    checklist: [0, 1, 2].map((i) => {
+      const y = card.y + 144 + i * CHECK_ROW_HEIGHT;
+      return { mark: { x: card.x + CHECK_MARK_X, y }, text: { x: card.x + CHECK_TEXT_X, y } };
+    }),
+    buttons: result.map((id, column) => modalButton(card, id, column, result.length)),
   };
 };
 
@@ -207,11 +242,11 @@ export const buttonLayout = (
   screen: FlowState['screen'],
   size: Size,
   safeArea: Insets,
-  confirming = false,
+  { confirming = false, pieces = ALL_PIECES, result = RESULT_BUTTONS }: ButtonSet = {},
 ): readonly Button[] => {
   if (screen === 'playing') return [];
-  if (screen === 'score') return cardLayout(size, safeArea).buttons;
-  return confirming ? confirmLayout(size, safeArea).buttons : hudLayout(size, safeArea).barButtons;
+  if (screen === 'score') return cardLayout(size, safeArea, result).buttons;
+  return confirming ? confirmLayout(size, safeArea).buttons : hudLayout(size, safeArea, pieces).barButtons;
 };
 
 // only the build screen has buttons to put on a bottom bar

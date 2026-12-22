@@ -30,7 +30,7 @@ const record = (draw: (gfx: Gfx) => void): unknown[][] => {
 const cardCalls = (outcome: Outcome): unknown[][] =>
   record((gfx) => {
     const card = cardLayout(screen, { top: 0, right: 0, bottom: 0, left: 0 });
-    drawCard(gfx, screen, card, outcome, { x: 100, y: 50 });
+    drawCard(gfx, screen, card, { outcome, stars: 0, goals: [false, false, false] }, { x: 100, y: 50 });
   });
 
 const uses = (outcome: Outcome, colour: number): boolean => cardCalls(outcome).some((call) => call.includes(colour));
@@ -63,7 +63,8 @@ describe('button look', () => {
     'cancel',
     'ride',
     'build',
-    'replay',
+    'levels',
+    'next',
   ];
   const styles = (id: ButtonId, dimmed: boolean, pressed?: ButtonId): unknown[][] =>
     record((gfx) => {
@@ -90,12 +91,39 @@ describe('button look', () => {
     expect(PALETTE.muted).not.toBe(PALETTE.fail);
   });
 
-  it('draws undo as a straight arrow, not as the replay loop', () => {
-    const shapes = (id: ButtonId): unknown[] =>
-      record((gfx) => {
+  it('draws the result buttons without an icon', () => {
+    for (const id of ['build', 'levels', 'next'] as const) {
+      const names = record((gfx) => {
         drawButtons(gfx, [{ id, x: 0, y: 0, width: 64, height: 64 }], { isDimmed: () => false, pressed: undefined });
       }).map(([name]) => name);
-    expect(shapes('replay')).toContain('arc');
-    expect(shapes('undo')).not.toContain('arc');
+      expect(names).toEqual(['fillStyle', 'fillRoundedRect', 'lineStyle', 'strokeRoundedRect']);
+    }
+  });
+});
+
+describe('result card marks', () => {
+  const marks = (stars: number, goals: readonly boolean[]): { filled: number; ringed: number } => {
+    const calls = record((gfx) => {
+      const card = cardLayout(screen, { top: 0, right: 0, bottom: 0, left: 0 });
+      drawCard(gfx, screen, card, { outcome: 'flew-off', stars, goals }, { x: 100, y: 50 });
+    });
+    return {
+      filled: calls.filter(([name, colour]) => (name === 'fillCircle' && colour !== undefined) || false).length,
+      ringed: calls.filter(([name]) => name === 'strokeCircle').length,
+    };
+  };
+
+  it('fills the circle of a met goal and leaves an empty ring for an unmet one, never a cross', () => {
+    expect(marks(2, [true, true, false])).toEqual({ filled: 2, ringed: 1 });
+    expect(marks(0, [false, false, false])).toEqual({ filled: 0, ringed: 3 });
+  });
+
+  it('lights one star per earned star', () => {
+    const lit = (stars: number): number =>
+      record((gfx) => {
+        const card = cardLayout(screen, { top: 0, right: 0, bottom: 0, left: 0 });
+        drawCard(gfx, screen, card, { outcome: 'flew-off', stars, goals: [] }, { x: 100, y: 50 });
+      }).filter((call) => call[0] === 'fillStyle' && call[1] === PALETTE.star).length;
+    expect([0, 1, 3].map(lit)).toEqual([0, 1, 3]);
   });
 });

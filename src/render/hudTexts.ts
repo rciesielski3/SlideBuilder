@@ -24,17 +24,18 @@ export const createHudTexts = (add: Phaser.GameObjects.GameObjectFactory): HudTe
     .text(0, 0, '', { ...textStyle(TEXT_SIZE.label, PALETTE.star), align: 'center' })
     .setStroke(css(PALETTE.surface), HINT_STROKE)
     .setOrigin(0.5);
+  const leftAligned = (): Phaser.GameObjects.Text => add.text(0, 0, '', textStyle(TEXT_SIZE.label)).setOrigin(0, 0.5);
+  const goals = [leftAligned(), leftAligned(), leftAligned()];
+  const checklist = [leftAligned(), leftAligned(), leftAligned()];
   const outcome = centred(TEXT_SIZE.body);
-  const caption = centred(TEXT_SIZE.label);
-  const score = centred(TEXT_SIZE.score);
-  const topSpeed = centred(TEXT_SIZE.body);
-  const labels = { build: centred(TEXT_SIZE.label), replay: centred(TEXT_SIZE.label) };
+  const score = centred(TEXT_SIZE.speed);
+  const labels = { levels: centred(TEXT_SIZE.label), build: centred(TEXT_SIZE.label), next: centred(TEXT_SIZE.label) };
   const prompt = centred(TEXT_SIZE.body);
   const confirmLabels = { cancel: centred(TEXT_SIZE.label), confirm: centred(TEXT_SIZE.label) };
 
   return {
     update: (
-      { speed: current, count: pieces, result }: Hud,
+      { speed: current, count: pieces, goals: views, result }: Hud,
       layout: HudLayout,
       card: CardLayout,
       confirm: ConfirmLayout | undefined,
@@ -44,15 +45,25 @@ export const createHudTexts = (add: Phaser.GameObjects.GameObjectFactory): HudTe
       count
         .setPosition(layout.count.x + layout.count.width / 2, layout.count.y + layout.count.height / 2)
         .setText(pieces);
+      goals.forEach((text, i) => {
+        const slot = layout.goals[i];
+        const view = result ? undefined : views[i];
+        text.setPosition(slot?.text.x ?? 0, slot?.text.y ?? 0).setText(view?.short ?? '');
+      });
+      checklist.forEach((text, i) => {
+        const at = card.checklist[i]?.text;
+        const sentence = result ? views[i]?.sentence : undefined;
+        text.setPosition(at?.x ?? 0, at?.y ?? 0).setText(sentence ?? '');
+      });
       outcome.setText(result?.outcomeLabel ?? '');
       const row = outcomeRow(card.outcome, outcome.width);
       outcome.setPosition(row.label.x, row.label.y);
-      caption.setPosition(card.caption.x, card.caption.y).setText(result ? STRINGS.score : '');
       score.setPosition(card.score.x, card.score.y).setText(result?.score ?? '');
-      topSpeed.setPosition(card.topSpeed.x, card.topSpeed.y).setText(result?.topSpeed ?? '');
-      for (const id of ['build', 'replay'] as const) {
-        const { x: labelX, y: labelY } = card.labels[id];
-        labels[id].setPosition(labelX, labelY).setText(result ? STRINGS[id] : '');
+      for (const id of ['levels', 'build', 'next'] as const) {
+        const button = card.buttons.find((b) => b.id === id);
+        labels[id]
+          .setPosition((button?.x ?? 0) + (button?.width ?? 0) / 2, (button?.y ?? 0) + (button?.height ?? 0) / 2)
+          .setText(result && button ? STRINGS[id] : '');
       }
       prompt.setPosition(confirm?.prompt.x ?? 0, confirm?.prompt.y ?? 0).setText(confirm ? STRINGS.clearPrompt : '');
       for (const id of ['cancel', 'confirm'] as const) {

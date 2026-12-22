@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BackToExitOptions } from './platform/backButton';
+import type { Progress } from './core';
 import { HINT_EVENT } from './render/scenes/RideScene';
 import { STRINGS } from './render/strings';
 import { PALETTE } from './render/theme';
@@ -10,6 +11,8 @@ const mocks = vi.hoisted(() => ({
   handleBack: vi.fn<() => boolean>(),
   lockLandscape: vi.fn<() => Promise<void>>(),
   registerBackToExit: vi.fn<(options: BackToExitOptions) => () => void>(),
+  loadStoredProgress: vi.fn<() => Promise<{ progress: Progress; status: string }>>(),
+  save: vi.fn<(progress: Progress) => Promise<void>>(),
 }));
 
 vi.mock('phaser', () => ({
@@ -27,6 +30,15 @@ vi.mock('phaser', () => ({
 }));
 vi.mock('./platform/orientation', () => ({ lockLandscape: mocks.lockLandscape }));
 vi.mock('./platform/backButton', () => ({ registerBackToExit: mocks.registerBackToExit }));
+vi.mock('./platform/progressStore', () => ({
+  createProgressStore: (): object => ({ loadStoredProgress: mocks.loadStoredProgress, save: mocks.save }),
+}));
+
+const stored: Progress = {
+  schemaVersion: 1,
+  levels: { 'w1-l01': { stars: 3, bestScore: 280, attempts: 2 } },
+  rewards: [],
+};
 
 const backOptions = (): BackToExitOptions => {
   const options = mocks.registerBackToExit.mock.calls[0]?.[0];
@@ -38,7 +50,12 @@ beforeEach(async () => {
   vi.resetAllMocks();
   vi.resetModules();
   mocks.lockLandscape.mockResolvedValue();
+  mocks.loadStoredProgress.mockResolvedValue({ progress: stored, status: 'ok' });
+  mocks.save.mockResolvedValue();
   await import('./main');
+  await vi.waitFor(() => {
+    expect(mocks.registerBackToExit).toHaveBeenCalled();
+  });
 });
 
 afterEach(() => {
@@ -78,8 +95,15 @@ describe('app bootstrap', () => {
     expect(mocks.handleBack).toHaveBeenCalledTimes(1);
   });
 
-  it('boots the ride scene', async () => {
+  it('boots one ride scene that starts where the stored progress left off and saves through the store', async () => {
     const scenes = await import('./render/scenes/RideScene');
-    expect(mocks.createGame).toHaveBeenCalledWith(expect.objectContaining({ scene: [scenes.RideScene] }));
+    const [config] = mocks.createGame.mock.calls[0] as [{ scene: unknown[] }];
+    expect(config.scene).toHaveLength(1);
+    const [scene] = config.scene;
+    expect(scene).toBeInstanceOf(scenes.RideScene);
+    const deps = (scene as { deps: { progress: Progress; save: (p: Progress) => Promise<void> } }).deps;
+    expect(deps.progress).toBe(stored);
+    await deps.save(stored);
+    expect(mocks.save).toHaveBeenCalledWith(stored);
   });
 });

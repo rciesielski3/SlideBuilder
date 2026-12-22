@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { playbackAt, type PieceKind } from '../../core';
-import { initialFlow, reduceFlow, type ButtonId, type FlowState } from './flow';
-import { hudText, toKmh } from './hud';
+import { initialFlow, testSession } from '../testFixtures';
+import { reduceFlow, startFlow, type ButtonId, type FlowState } from './flow';
+import { hudText } from './hud';
+import { toKmh } from './speed';
 
 const tap = (state: FlowState, button?: ButtonId): FlowState => reduceFlow(state, { type: 'tap', button });
 const CRASH_PIECES = ['curve-down', 'curve-down', 'bump', 'curve-down'] as const;
@@ -12,12 +14,6 @@ const riding = (...pieces: PieceKind[]): Extract<FlowState, { screen: 'playing' 
   return state;
 };
 
-describe('toKmh', () => {
-  it('converts metres per second to whole kilometres per hour', () => {
-    expect([toKmh(0), toKmh(10), toKmh(10.2), toKmh(15.04)]).toEqual([0, 36, 37, 54]);
-  });
-});
-
 describe('hudText', () => {
   const flown = riding(...CRASH_PIECES);
   const { ride, crash } = flown.run;
@@ -27,7 +23,14 @@ describe('hudText', () => {
   };
 
   it('is empty while building', () => {
-    expect(hudText(initialFlow)).toEqual({ speed: '', count: '0/12', result: undefined });
+    expect(hudText(initialFlow)).toMatchObject({ speed: '', count: '0/12', result: undefined });
+  });
+
+  it('counts against the budget of the level and lists its three goals while building', () => {
+    const hud = hudText(startFlow(testSession(1)));
+    expect(hud.count).toBe('0/4');
+    expect(hud.goals.map((g) => g.short)).toEqual(['Meta', '1 hop', '300 pkt']);
+    expect(hud.goals.map((g) => g.met)).toEqual([false, false, false]);
   });
 
   it('counts the pieces of the draft against the limit', () => {
@@ -41,6 +44,7 @@ describe('hudText', () => {
     expect(hudText({ ...flown, elapsed: sample.t + 1e-9 })).toEqual({
       speed: `${String(toKmh(sample.speed))} km/h`,
       count: '',
+      goals: [],
       result: undefined,
     });
   });
@@ -61,27 +65,31 @@ describe('hudText', () => {
     expect(at(ride.time + crash.crashEnd)).toEqual(['slowmo', '']);
   });
 
-  it('shows the result with the top speed on the score screen', () => {
-    expect(hudText(tap(flown))).toEqual({
+  it('shows the result with the stars and the checklist on the score screen', () => {
+    expect(hudText(tap(flown))).toMatchObject({
       speed: '',
       count: '',
-      result: {
-        outcome: 'flew-off',
-        outcomeLabel: 'Wywrotka!',
-        score: String(flown.run.score),
-        topSpeed: `Maks. ${String(toKmh(ride.topSpeed))} km/h`,
-      },
+      result: { outcome: 'flew-off', outcomeLabel: 'Wywrotka!', score: String(flown.run.score), stars: 0 },
     });
+    expect(hudText(tap(flown)).goals.map((g) => g.met)).toEqual([false, false, false]);
   });
 
-  it('hides the speed once a finished ride ends and keeps its top speed for the score', () => {
+  it('marks the goals a finished ride met and counts the stars', () => {
     const done = riding('straight');
+    const hud = hudText(tap(done));
     expect(done.run.ride.outcome).toBe('finished');
-    expect(hudText({ ...done, elapsed: done.run.ride.time })).toEqual({ speed: '', count: '', result: undefined });
-    expect(hudText(tap(done)).result).toMatchObject({
-      outcomeLabel: 'Meta!',
-      score: String(done.run.score),
-      topSpeed: `Maks. ${String(toKmh(done.run.ride.topSpeed))} km/h`,
+    expect(hud.result).toMatchObject({ outcomeLabel: 'Meta!', score: String(done.run.score), stars: 1 });
+    expect(hud.goals.map((g) => g.met)).toEqual([true, false, false]);
+    expect(hud.goals.map((g) => g.sentence)).toEqual(['Dojedź do mety', 'Zrób 1 hop', 'Zdobądź 300 punktów']);
+  });
+
+  it('hides the speed once a finished ride ends', () => {
+    const done = riding('straight');
+    expect(hudText({ ...done, elapsed: done.run.ride.time })).toEqual({
+      speed: '',
+      count: '',
+      goals: [],
+      result: undefined,
     });
   });
 

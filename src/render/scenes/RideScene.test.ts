@@ -1,9 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEMO_TRACK, DISMOUNT_BONUS, hopBonus, needsRagdoll, rideDraft, scoreRide, type PieceKind } from '../../core';
+import {
+  DEMO_TRACK,
+  DISMOUNT_BONUS,
+  freshProgress,
+  hopBonus,
+  needsRagdoll,
+  rideDraft,
+  scoreRide,
+  type PieceKind,
+  type Progress,
+} from '../../core';
 import { STRINGS } from '../strings';
+import { TEST_WORLD } from '../testFixtures';
 import { hudLayout, type Button } from '../utils/layout';
 import { runRagdollTask, type RagdollWorkerRequest, type RagdollWorkerResponse } from '../workers/ragdollTask';
-import { HINT_EVENT, RideScene } from './RideScene';
+import { HINT_EVENT, RideScene, type SceneDeps } from './RideScene';
 
 const publishState = vi.hoisted(() =>
   vi.fn<
@@ -34,6 +45,7 @@ const draw = vi.hoisted(() => ({
       (gfx: unknown, buttons: unknown, look: { pressed: string | undefined; isDimmed: (id: string) => boolean }) => void
     >(),
   drawCard: vi.fn(),
+  drawGoalIcon: vi.fn(),
   drawPanel: vi.fn(),
   drawStrips: vi.fn(),
 }));
@@ -148,6 +160,7 @@ interface Emitter {
 
 interface FakeScene {
   create: () => void;
+  handleBack: () => boolean;
   update: (time: number, deltaMs: number) => void;
   events: Emitter;
   input: Emitter;
@@ -156,10 +169,21 @@ interface FakeScene {
   timer: { remove: () => void };
 }
 
-const start = (): FakeScene => {
-  const scene = new RideScene() as unknown as FakeScene;
+const save = vi.fn<(progress: Progress) => Promise<void>>(() => Promise.resolve());
+
+const start = (deps: Partial<SceneDeps> = {}): FakeScene => {
+  const scene = new RideScene({
+    worlds: [TEST_WORLD],
+    progress: freshProgress(),
+    save,
+    ...deps,
+  }) as unknown as FakeScene;
   scene.create();
   return scene;
+};
+
+const skip = (scene: FakeScene): void => {
+  scene.input.emit('pointerup', { x: 1, y: 1, wasCanceled: false, getDistance: () => 0 });
 };
 
 const pointer = (id: string, wasCanceled = false): object => {
@@ -571,7 +595,14 @@ describe('RideScene', () => {
     scene.input.emit('pointerup', { x: 1, y: 1, wasCanceled: false, getDistance: () => 0 });
     expect(draw.drawCard).toHaveBeenCalled();
     expect(onScreen()).toEqual(
-      expect.arrayContaining([STRINGS.outcome.finished, STRINGS.score, STRINGS.build, STRINGS.replay]),
+      expect.arrayContaining([
+        STRINGS.outcome.finished,
+        STRINGS.build,
+        STRINGS.levels,
+        'Dojedź do mety',
+        'Zrób 1 hop',
+        'Zdobądź 300 punktów',
+      ]),
     );
   });
 
@@ -606,20 +637,85 @@ describe('RideScene', () => {
     }
   });
 
-  it('shows the score and top speed, then replays or goes back to build', () => {
+  it('shows the score and the checklist, then goes back to build with the track kept', () => {
     const scene = start();
     tap(scene, 'straight', 'ride');
-    scene.input.emit('pointerup', { x: 1, y: 1, wasCanceled: false, getDistance: () => 0 });
+    skip(scene);
     const { score } = publishState.mock.lastCall?.[0] as { score?: number };
-    expect(onScreen()).toEqual(
-      expect.arrayContaining([String(score), expect.stringMatching(new RegExp(`^${STRINGS.topSpeed} \\d+ `))]),
-    );
+    expect(onScreen()).toEqual(expect.arrayContaining([String(score)]));
     scene.update(0, 600);
-    tap(scene, 'replay');
-    expect(publishState).toHaveBeenLastCalledWith(expect.objectContaining({ screen: 'playing', rides: 2 }));
-    scene.input.emit('pointerup', { x: 1, y: 1, wasCanceled: false, getDistance: () => 0 });
-    scene.update(0, 600);
+    expect(published().map((b) => b.id)).toEqual(['levels', 'build', 'next']);
     tap(scene, 'build');
     expect(publishState).toHaveBeenLastCalledWith(expect.objectContaining({ screen: 'build', pieceCount: 1 }));
+  });
+
+  it('starts on the first level that is not at three stars and counts against its budget', () => {
+    const progress: Progress = { ...freshProgress(), levels: { t1: { stars: 3, bestScore: 1, attempts: 1 } } };
+    start({ progress });
+    expect(publishState).toHaveBeenLastCalledWith(
+      expect.objectContaining({ levelId: 't2', budget: 4, screen: 'build' }),
+    );
+    expect(published().map((b) => b.id)).toEqual(['straight', 'curve-down', 'undo', 'clear', 'ride']);
+    expect(onScreen()).toContain('0/4');
+  });
+
+  it('opens the level it is asked to', () => {
+    const scene = start();
+    tap(scene, 'straight');
+    (scene as unknown as { openLevel: (ref: object) => void }).openLevel({ worldId: 'tw', levelIndex: 1 });
+    expect(publishState).toHaveBeenLastCalledWith(expect.objectContaining({ levelId: 't2', pieceCount: 0 }));
+  });
+
+  it('saves the progress once per result and publishes the stars', () => {
+    const scene = start();
+    tap(scene, 'straight', 'ride');
+    expect(save).not.toHaveBeenCalled();
+    skip(scene);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save.mock.lastCall?.[0].levels.t1).toMatchObject({ stars: 1, attempts: 1 });
+    expect(publishState).toHaveBeenLastCalledWith(
+      expect.objectContaining({ screen: 'score', stars: 1, goalsMet: [true, false, false] }),
+    );
+    scene.update(0, 600);
+    scene.update(0, 600);
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it('goes on to the next level with Next', () => {
+    const scene = start();
+    tap(scene, 'straight', 'ride');
+    skip(scene);
+    scene.update(0, 600);
+    tap(scene, 'next');
+    expect(publishState).toHaveBeenLastCalledWith(
+      expect.objectContaining({ screen: 'build', levelId: 't2', pieceCount: 0 }),
+    );
+  });
+
+  it('does not record or save a ride that Android back interrupts, and returns to build', () => {
+    const scene = start();
+    tap(scene, 'straight', 'ride');
+    expect(scene.handleBack()).toBe(true);
+    expect(save).not.toHaveBeenCalled();
+    expect(publishState).toHaveBeenLastCalledWith(expect.objectContaining({ screen: 'build', pieceCount: 1 }));
+  });
+
+  it('leaves back on the build screen to the app, so the exit hint still works', () => {
+    const scene = start();
+    tap(scene, 'straight');
+    expect(scene.handleBack()).toBe(false);
+  });
+
+  it('hands Levels and Android back to the level select seam once it is connected', () => {
+    const onExitLevel = vi.fn();
+    const scene = start({ onExitLevel });
+    expect(scene.handleBack()).toBe(true);
+    expect(onExitLevel).toHaveBeenCalledTimes(1);
+    tap(scene, 'straight', 'ride');
+    skip(scene);
+    scene.update(0, 600);
+    tap(scene, 'levels');
+    expect(onExitLevel).toHaveBeenCalledTimes(2);
+    expect(publishState).toHaveBeenLastCalledWith(expect.objectContaining({ screen: 'score' }));
   });
 });

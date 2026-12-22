@@ -1,4 +1,4 @@
-import type { Outcome, PieceKind, Point } from '../core';
+import type { Goal, Outcome, PieceKind, Point } from '../core';
 import { vectors, type Gfx } from './draw';
 import { PALETTE } from './theme';
 import type { ButtonId } from './utils/flow';
@@ -7,6 +7,20 @@ import type { Button, CardLayout, ConfirmLayout, Rect } from './utils/layout';
 import { pieceIcon } from './utils/pieceIcon';
 import type { Size } from './utils/view';
 
+const STAR: [number, number][] = [
+  [0, -20],
+  [5, -7],
+  [19, -6],
+  [8, 3],
+  [12, 17],
+  [0, 9],
+  [-12, 17],
+  [-8, 3],
+  [-19, -6],
+  [-5, -7],
+];
+const STAR_SCALE = 0.75;
+const RING_RADIUS = 7;
 const RADIUS = 14;
 const PANEL_ALPHA = 0.75;
 const BACKDROP_ALPHA = 0.55;
@@ -78,24 +92,6 @@ const drawIcon = (gfx: Gfx, icon: IconId, centre: Point, alpha: number): void =>
       gfx.lineStyle(8, PALETTE.ink, alpha);
       gfx.lineBetween(x - 12, y - 12, x + 12, y + 12).lineBetween(x - 12, y + 12, x + 12, y - 12);
       return;
-    case 'hammer':
-      gfx.lineStyle(7, PALETTE.ink, alpha).lineBetween(x - 14, y + 16, x + 4, y - 2);
-      polygon(gfx, centre, PALETTE.track, alpha, [
-        [-6, -12],
-        [4, -22],
-        [22, -4],
-        [12, 6],
-      ]);
-      return;
-    case 'loop':
-      gfx.lineStyle(5, PALETTE.go, alpha).beginPath();
-      gfx.arc(x, y, 13, 0, Math.PI * 1.5).strokePath();
-      polygon(gfx, centre, PALETTE.go, alpha, [
-        [0, -22],
-        [13, -13],
-        [0, -4],
-      ]);
-      return;
     default:
       drawPiece(gfx, icon, centre, alpha);
   }
@@ -112,7 +108,8 @@ export const drawButtons = (
     const fill = FILLS[id] ?? PALETTE.surface;
     gfx.fillStyle(id === pressed ? PALETTE.head : fill, alpha).fillRoundedRect(x, y, width, height, RADIUS);
     gfx.lineStyle(2, PALETTE.ink, alpha).strokeRoundedRect(x, y, width, height, RADIUS);
-    drawIcon(gfx, BUTTON_ICONS[id], icons[id] ?? { x: x + width / 2, y: y + height / 2 }, alpha);
+    const icon = BUTTON_ICONS[id];
+    if (icon) drawIcon(gfx, icon, icons[id] ?? { x: x + width / 2, y: y + height / 2 }, alpha);
   }
 };
 
@@ -120,18 +117,7 @@ const drawOutcome = (gfx: Gfx, outcome: Outcome, centre: Point): void => {
   const { x, y } = centre;
   switch (outcome) {
     case 'finished':
-      polygon(gfx, centre, PALETTE.star, 1, [
-        [0, -20],
-        [5, -7],
-        [19, -6],
-        [8, 3],
-        [12, 17],
-        [0, 9],
-        [-12, 17],
-        [-8, 3],
-        [-19, -6],
-        [-5, -7],
-      ]);
+      polygon(gfx, centre, PALETTE.star, 1, STAR);
       return;
     case 'flew-off':
       gfx.lineStyle(8, PALETTE.fail, 1);
@@ -152,11 +138,83 @@ const drawModal = (gfx: Gfx, screen: Size, { x, y, width, height }: Rect): void 
   gfx.fillStyle(PALETTE.surface, 1).fillRoundedRect(x, y, width, height, RADIUS);
 };
 
-export const drawCard = (gfx: Gfx, screen: Size, { card }: CardLayout, result: Outcome, icon: Point): void => {
+export interface CardResult {
+  readonly outcome: Outcome;
+  readonly stars: number;
+  readonly goals: readonly boolean[];
+}
+
+const drawStar = (gfx: Gfx, { x, y }: Point, earned: boolean): void => {
+  const offsets = STAR.map(([dx, dy]): [number, number] => [dx * STAR_SCALE, dy * STAR_SCALE]);
+  if (earned) {
+    polygon(gfx, { x, y }, PALETTE.star, 1, offsets);
+    return;
+  }
+  const points = offsets.map(([dx, dy]) => ({ x: x + dx, y: y + dy }));
+  gfx.lineStyle(3, PALETTE.muted, 1).strokePoints(vectors(points), true);
+};
+
+const drawCheck = (gfx: Gfx, { x, y }: Point, met: boolean): void => {
+  if (met) gfx.fillStyle(PALETTE.go, 1).fillCircle(x, y, RING_RADIUS);
+  else gfx.lineStyle(3, PALETTE.muted, 1).strokeCircle(x, y, RING_RADIUS);
+};
+
+export const drawCard = (
+  gfx: Gfx,
+  screen: Size,
+  { card, stars, checklist }: CardLayout,
+  result: CardResult,
+  icon: Point,
+): void => {
   drawModal(gfx, screen, card);
-  drawOutcome(gfx, result, icon);
+  drawOutcome(gfx, result.outcome, icon);
+  stars.forEach((centre, i) => {
+    drawStar(gfx, centre, i < result.stars);
+  });
+  checklist.forEach(({ mark }, i) => {
+    drawCheck(gfx, mark, result.goals[i] === true);
+  });
 };
 
 export const drawConfirm = (gfx: Gfx, screen: Size, { card }: ConfirmLayout): void => {
   drawModal(gfx, screen, card);
+};
+
+export const drawGoalIcon = (gfx: Gfx, goal: Goal, centre: Point): void => {
+  const { x, y } = centre;
+  gfx.lineStyle(3, PALETTE.ink, 1);
+  switch (goal.type) {
+    case 'finish':
+      gfx.lineBetween(x - 6, y - 10, x - 6, y + 10);
+      polygon(gfx, centre, PALETTE.ink, 1, [
+        [-6, -10],
+        [10, -5],
+        [-6, 0],
+      ]);
+      return;
+    case 'minHops':
+      gfx.beginPath();
+      gfx.arc(x, y + 6, 10, Math.PI, 0).strokePath();
+      return;
+    case 'minTopSpeed':
+      gfx.lineBetween(x - 10, y - 7, x - 2, y).lineBetween(x - 2, y, x - 10, y + 7);
+      gfx.lineBetween(x + 1, y - 7, x + 9, y).lineBetween(x + 9, y, x + 1, y + 7);
+      return;
+    case 'landOnFeet':
+      gfx.fillStyle(PALETTE.ink, 1);
+      for (const dx of [-8, 2]) gfx.fillRect(x + dx, y - 3, 6, 12);
+      return;
+    case 'maxTime':
+      gfx.strokeCircle(x, y, 10);
+      gfx.lineBetween(x, y, x, y - 6).lineBetween(x, y, x + 5, y);
+      return;
+    case 'minScore':
+      polygon(
+        gfx,
+        centre,
+        PALETTE.star,
+        1,
+        STAR.map(([dx, dy]): [number, number] => [dx * 0.55, dy * 0.55]),
+      );
+  }
 };

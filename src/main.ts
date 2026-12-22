@@ -1,27 +1,35 @@
 import * as Phaser from 'phaser';
 import { lockLandscape } from './platform/orientation';
 import { registerBackToExit } from './platform/backButton';
+import { createProgressStore } from './platform/progressStore';
+import { WORLDS } from './content/worlds';
 import { HINT_EVENT, RideScene } from './render/scenes/RideScene';
 import { STRINGS } from './render/strings';
 import { PALETTE } from './render/theme';
 
 const EXIT_WINDOW_MS = 2000;
 
-const game = new Phaser.Game({
-  type: Phaser.AUTO,
-  parent: 'game',
-  backgroundColor: PALETTE.sky,
-  scale: {
-    mode: Phaser.Scale.RESIZE,
-    autoCenter: Phaser.Scale.CENTER_BOTH,
-  },
-  scene: [RideScene],
-});
+const boot = async (): Promise<void> => {
+  const store = createProgressStore();
+  const { progress } = await store.loadStoredProgress();
+  const game = new Phaser.Game({
+    type: Phaser.AUTO,
+    parent: 'game',
+    backgroundColor: PALETTE.sky,
+    scale: {
+      mode: Phaser.Scale.RESIZE,
+      autoCenter: Phaser.Scale.CENTER_BOTH,
+    },
+    scene: [new RideScene({ worlds: WORLDS, progress, save: (next): Promise<void> => store.save(next) })],
+  });
+
+  registerBackToExit({
+    onBack: () => game.scene.getScene<RideScene>('ride').handleBack(),
+    onHint: () => game.events.emit(HINT_EVENT, STRINGS.exitHint, EXIT_WINDOW_MS),
+    now: () => performance.now(),
+    windowMs: EXIT_WINDOW_MS,
+  });
+};
 
 void lockLandscape();
-registerBackToExit({
-  onBack: () => game.scene.getScene<RideScene>('ride').handleBack(),
-  onHint: () => game.events.emit(HINT_EVENT, STRINGS.exitHint, EXIT_WINDOW_MS),
-  now: () => performance.now(),
-  windowMs: EXIT_WINDOW_MS,
-});
+void boot();

@@ -29,7 +29,7 @@ describe('player-facing strings', () => {
     expect(Object.keys(sources)).not.toContain('./strings.ts');
   });
 
-  it.each(["emit('Naciśnij')", "label.setText('Play')", "add.text(0, 0, 'Play')", "const label = 'Buduj';"])(
+  it.each(["emit('Naciśnij')", "label.setText('Play')", "add.text(0, 0, 'Play')", "const label = 'Popraw tor';"])(
     'catches %s',
     (line) => {
       expect(strayText(line)).toEqual([line]);
