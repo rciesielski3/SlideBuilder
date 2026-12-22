@@ -1,4 +1,4 @@
-import type { Goal, Outcome } from '../core';
+import type { Goal, Outcome, Reward } from '../core';
 import { toKmh } from './utils/speed';
 
 const OUTCOMES: Readonly<Record<Outcome, string>> = {
@@ -6,6 +6,14 @@ const OUTCOMES: Readonly<Record<Outcome, string>> = {
   'flew-off': 'Wywrotka!',
   stalled: 'Utknął',
   timeout: 'Koniec czasu',
+};
+
+// placeholder until the content carries PL/EN names
+const REWARD_NAMES: Readonly<Record<string, string>> = {
+  cap: 'czapka',
+  hoodie: 'bluza',
+  ponytail: 'kucyk',
+  crown: 'korona',
 };
 
 const plural = (n: number, one: string, few: string, many: string): string => {
@@ -72,5 +80,10 @@ export const STRINGS = {
   pieceCount: (count: number, max: number): string => `${String(count)}/${String(max)}`,
   goalSentence,
   goalShort,
+  rewardBanner: ({ id }: Reward): string => `Nowa nagroda: ${REWARD_NAMES[id] ?? id}`,
+  unlockBanner: (names: readonly string[]): string => {
+    const [first = '', ...rest] = names;
+    return `Odblokowano świat: ${first}${rest.length > 0 ? ` +${String(rest.length)}` : ''}`;
+  },
   outcome: OUTCOMES,
 } as const;

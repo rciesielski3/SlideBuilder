@@ -307,3 +307,115 @@ test.describe('menus', () => {
     await expectMenu(page, { screen: 'home' });
   });
 });
+
+const levels = parseWorld(w1Json).levels;
+const earned = (stars: number): { stars: number; bestScore: number; attempts: number } => ({
+  stars,
+  bestScore: 1,
+  attempts: 1,
+});
+
+const seedProgress = (
+  page: Page,
+  stars: Readonly<Record<string, number>>,
+  rewards: readonly string[] = [],
+): Promise<unknown> => {
+  const saved = JSON.stringify({
+    schemaVersion: 1,
+    levels: Object.fromEntries(Object.entries(stars).map(([id, count]) => [id, earned(count)])),
+    rewards,
+  });
+  return page.addInitScript((value) => {
+    const key = 'CapacitorStorage.slidebuilder.progress';
+    if (window.localStorage.getItem(key) === null) window.localStorage.setItem(key, value);
+  }, saved);
+};
+
+const threeStars = (ids: readonly string[]): Record<string, number> => Object.fromEntries(ids.map((id) => [id, 3]));
+const FIRST_FIVE = ['w1-l01', 'w1-l02', 'w1-l03', 'w1-l04', 'w1-l05'];
+
+const finishRide = async (page: Page, pieces: readonly ButtonId[]): Promise<void> => {
+  for (const id of pieces) await tapButton(page, id);
+  await tapButton(page, 'ride');
+  await expectState(page, { screen: 'playing' });
+  await tapAnywhere(page);
+  await waitForScoreReady(page);
+};
+
+const playLevel = async (page: Page, index: number, pieces?: readonly ButtonId[]): Promise<void> => {
+  await page.goto('/');
+  await openLevel(page, index);
+  await expectState(page, { scene: 'ride', screen: 'build', levelId: levels[index]?.id });
+  await finishRide(page, pieces ?? levels[index]?.reference ?? []);
+};
+
+const bannerTexts = async (page: Page): Promise<string[] | undefined> =>
+  (await debugState(page))?.banners?.map((b) => b.text);
+
+const reopenWorldMap = async (page: Page): Promise<void> => {
+  await page.reload();
+  await expectMenu(page, { scene: 'menu', screen: 'home' });
+  await tapMenu(page, 'play');
+  await expectMenu(page, { screen: 'worldMap' });
+};
+
+const worldCard = async (page: Page, id: string): Promise<MenuDebugState['items'][number] | undefined> => {
+  await reopenWorldMap(page);
+  return (await menuState(page))?.items.find((item) => item.id === `world:${id}`);
+};
+
+test.describe('result banners', () => {
+  test('crossing 16 stars unlocks the mock world and grants the reward once', async ({ page }) => {
+    await seedProgress(page, threeStars(FIRST_FIVE), ['skin:cap']);
+    await playLevel(page, 5);
+    expect(await bannerTexts(page)).toEqual(['Nowa nagroda: bluza', 'Odblokowano świat: Testowy park']);
+
+    await tapButton(page, 'build');
+    await expectState(page, { screen: 'build' });
+    await finishRide(page, levels[5]?.reference ?? []);
+    expect(await bannerTexts(page)).toEqual([]);
+
+    const card = await worldCard(page, 'w2');
+    expect(card).toMatchObject({ look: 'card', tappable: true });
+    const { progress } = (await menuState(page)) ?? { progress: undefined };
+    expect(progress?.rewards.filter((r) => r === 'skin:hoodie')).toEqual(['skin:hoodie']);
+    expect(progress?.rewards).toEqual(['skin:cap', 'skin:hoodie']);
+    await tapMenu(page, 'world:w2');
+    await expectMenu(page, { screen: 'levelSelect', worldId: 'w2' });
+  });
+
+  test('stopping at 15 stars shows no unlock banner and keeps the mock world locked', async ({ page }) => {
+    await seedProgress(page, threeStars(['w1-l01', 'w1-l02', 'w1-l03', 'w1-l04']), ['skin:cap']);
+    await playLevel(page, 4);
+    expect(await bannerTexts(page)).toEqual([]);
+
+    const card = await worldCard(page, 'w2');
+    expect(card).toMatchObject({ look: 'locked', missing: 1 });
+  });
+
+  test('a world already open at 16 stars is not announced again', async ({ page }) => {
+    await seedProgress(page, { ...threeStars(FIRST_FIVE), 'w1-l06': 1 }, ['skin:cap']);
+    await playLevel(page, 5);
+    expect(await bannerTexts(page)).toEqual(['Nowa nagroda: bluza']);
+  });
+
+  test('a zero-star result on a rewarded level shows no banners and grants nothing', async ({ page }) => {
+    await seedProgress(page, threeStars(['w1-l01', 'w1-l02']));
+    await playLevel(page, 2, ['curve-down', 'curve-down', 'curve-down']);
+    expect(await bannerTexts(page)).toEqual([]);
+    await tapButton(page, 'levels');
+    await expectMenu(page, { screen: 'levelSelect', worldId: 'w1' });
+    const progress = (await menuState(page))?.progress;
+    expect(progress?.rewards).toEqual([]);
+    expect(progress?.levels['w1-l03']?.stars ?? 0).toBe(0);
+  });
+
+  test('Levels on a result opens the level select without starting the level under the button', async ({ page }) => {
+    await seedProgress(page, threeStars(FIRST_FIVE), ['skin:cap']);
+    await playLevel(page, 5);
+    await tapButton(page, 'levels');
+    await expectMenu(page, { scene: 'menu', screen: 'levelSelect', worldId: 'w1' });
+    await page.waitForTimeout(300);
+    await expectMenu(page, { scene: 'menu', screen: 'levelSelect', worldId: 'w1' });
+  });
+});

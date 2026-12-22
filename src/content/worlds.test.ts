@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { canAddPiece, rideDraft } from '../core/draft';
-import { evaluateStars, levelContext, validateWorlds } from '../core/levels';
+import { evaluateStars, levelContext, parseWorld, validateWorlds } from '../core/levels';
+import mockJson from './e2eWorlds/w2.json';
 import { WORLDS } from './worlds';
 
 const levels = WORLDS.flatMap((world) => world.levels.map((level) => ({ world, level })));
@@ -34,5 +35,22 @@ describe('world content', () => {
       expect(again?.score).toBe(run?.score);
       expect(again?.ride).toEqual(run?.ride);
     });
+  });
+});
+
+describe('e2e mock world', () => {
+  const mock = parseWorld(mockJson);
+  const all = [...WORLDS, mock];
+
+  it('is a valid second world that opens at 16 stars of the first', () => {
+    expect(() => {
+      validateWorlds(all);
+    }).not.toThrow();
+    expect(mock).toMatchObject({ order: 2, unlock: { minStars: 16 } });
+  });
+
+  it.each(mock.levels)('$id reference finishes with 3 stars', (level) => {
+    const run = rideDraft({ pieces: level.reference }, levelContext(mock, level));
+    expect(run && evaluateStars(level, run.ride, run.score).stars).toBe(3);
   });
 });

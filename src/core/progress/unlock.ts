@@ -53,3 +53,6 @@ export const entryLevel = (worlds: readonly WorldDef[], progress: Progress): Lev
   }
   return { worldId: worlds[0]?.id ?? '', levelIndex: 0 };
 };
+
+export const newlyUnlockedWorlds = (worlds: readonly WorldDef[], before: Progress, after: Progress): WorldDef[] =>
+  worlds.filter((w) => !isWorldUnlocked(worlds, w.id, before) && isWorldUnlocked(worlds, w.id, after));

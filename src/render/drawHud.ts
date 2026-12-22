@@ -162,7 +162,7 @@ const drawCheck = (gfx: Gfx, { x, y }: Point, met: boolean): void => {
 export const drawCard = (
   gfx: Gfx,
   screen: Size,
-  { card, stars, checklist }: CardLayout,
+  { card, stars, checklist, banners }: CardLayout,
   result: CardResult,
   icon: Point,
 ): void => {
@@ -174,6 +174,9 @@ export const drawCard = (
   checklist.forEach(({ mark }, i) => {
     drawCheck(gfx, mark, result.goals[i] === true);
   });
+  for (const { x, y, width, height } of banners) {
+    gfx.fillStyle(PALETTE.star, 1).fillRoundedRect(x, y, width, height, height / 2);
+  }
 };
 
 export const drawConfirm = (gfx: Gfx, screen: Size, { card }: ConfirmLayout): void => {

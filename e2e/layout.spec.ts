@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import w1Json from '../src/content/worlds/w1.json' with { type: 'json' };
+import w2Json from '../src/content/e2eWorlds/w2.json' with { type: 'json' };
 import { MAX_PIECES } from '../src/core/draft';
 import { parseWorld, type WorldDef } from '../src/core/levels';
 import { freshProgress } from '../src/core/progress';
@@ -121,6 +122,39 @@ test.describe('goal wording', () => {
         if (!id) throw new Error(`unexpected ${button.id}`);
         const width = await widthOf(STRINGS[id], TEXT_SIZE.label);
         expect(button.width - width - 2 * BUTTON_LABEL_MARGIN, id).toBeGreaterThanOrEqual(MIN_SLACK);
+      }
+    });
+  }
+});
+
+const allWorlds = [parseWorld(w1Json), parseWorld(w2Json)];
+const rewardBanners = [
+  ...allWorlds.flatMap((w) => w.levels.flatMap((level) => (level.reward ? [level.reward] : []))),
+  { kind: 'skin' as const, id: 'unknown-reward-id', when: 'complete' as const },
+].map((reward) => STRINGS.rewardBanner(reward));
+const widestWorld = allWorlds.map((w) => w.name).sort((a, b) => b.length - a.length)[0] ?? '';
+const unlockBanners = [
+  ...allWorlds.map((w) => STRINGS.unlockBanner([w.name])),
+  STRINGS.unlockBanner([widestWorld, 'B', 'C']),
+];
+
+test.describe('result banners', () => {
+  for (const { name, size, insets } of variants) {
+    test(`fit their rows inside the card with room to spare on ${name}`, async ({ page }) => {
+      const widthOf = await measureWith(page);
+      const { card, banners, buttons, checklist } = cardLayout(size, insets, undefined, 2);
+      expect(banners).toHaveLength(2);
+      for (const text of [...rewardBanners, ...unlockBanners]) {
+        const width = await widthOf(text, TEXT_SIZE.label);
+        for (const rect of banners) {
+          expect(rect.width - width, `${text} slack`).toBeGreaterThanOrEqual(2 * MIN_SLACK);
+        }
+      }
+      for (const rect of banners) {
+        expect(rect.x - card.x, 'card left').toBeGreaterThanOrEqual(MIN_SLACK);
+        expect(card.x + card.width - (rect.x + rect.width), 'card right').toBeGreaterThanOrEqual(MIN_SLACK);
+        expect(rect.y + rect.height, 'above buttons').toBeLessThanOrEqual(Math.min(...buttons.map((b) => b.y)));
+        expect(rect.y, 'below checklist').toBeGreaterThan(Math.max(...checklist.map((row) => row.text.y)));
       }
     });
   }

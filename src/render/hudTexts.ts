@@ -29,6 +29,7 @@ export const createHudTexts = (add: Phaser.GameObjects.GameObjectFactory): HudTe
   const checklist = [leftAligned(), leftAligned(), leftAligned()];
   const outcome = centred(TEXT_SIZE.body);
   const score = centred(TEXT_SIZE.speed);
+  const banners = [centred(TEXT_SIZE.label), centred(TEXT_SIZE.label)];
   const labels = { levels: centred(TEXT_SIZE.label), build: centred(TEXT_SIZE.label), next: centred(TEXT_SIZE.label) };
   const prompt = centred(TEXT_SIZE.body);
   const confirmLabels = { cancel: centred(TEXT_SIZE.label), confirm: centred(TEXT_SIZE.label) };
@@ -59,6 +60,13 @@ export const createHudTexts = (add: Phaser.GameObjects.GameObjectFactory): HudTe
       const row = outcomeRow(card.outcome, outcome.width);
       outcome.setPosition(row.label.x, row.label.y);
       score.setPosition(card.score.x, card.score.y).setText(result?.score ?? '');
+      banners.forEach((text, i) => {
+        const rect = card.banners[i];
+        const line = rect ? result?.banners[i] : undefined;
+        text
+          .setPosition((rect?.x ?? 0) + (rect?.width ?? 0) / 2, (rect?.y ?? 0) + (rect?.height ?? 0) / 2)
+          .setText(line ?? '');
+      });
       for (const id of ['levels', 'build', 'next'] as const) {
         const button = card.buttons.find((b) => b.id === id);
         labels[id]

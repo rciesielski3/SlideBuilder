@@ -1,4 +1,5 @@
 import {
+  newlyUnlockedWorlds,
   nextLevel,
   recordResult,
   levelContext,
@@ -22,6 +23,7 @@ export interface GameState {
   readonly flow: FlowState;
   readonly progress: Progress;
   readonly newRewards: readonly Reward[];
+  readonly unlockedWorlds: readonly WorldDef[];
 }
 
 export type ResultButtonId = Extract<ButtonId, 'levels' | 'build' | 'next'>;
@@ -34,7 +36,7 @@ export const makeSession = (worlds: readonly WorldDef[], ref: LevelRef): LevelSe
 
 export const startLevel = (worlds: readonly WorldDef[], ref: LevelRef, progress: Progress): GameState | undefined => {
   const session = makeSession(worlds, ref);
-  return session && { flow: startFlow(session), progress, newRewards: [] };
+  return session && { flow: startFlow(session), progress, newRewards: [], unlockedWorlds: [] };
 };
 
 // the main action goes last: Next after a clean finish, Fix track after any fall
@@ -70,7 +72,13 @@ export const reduceGame = (
       next.evaluation.stars,
       next.run.score,
     );
-    return { flow: next, progress, newRewards };
+    return { flow: next, progress, newRewards, unlockedWorlds: newlyUnlockedWorlds(worlds, game.progress, progress) };
   }
-  return { ...game, flow: next, newRewards: next.screen === 'score' ? game.newRewards : [] };
+  const kept = next.screen === 'score';
+  return {
+    ...game,
+    flow: next,
+    newRewards: kept ? game.newRewards : [],
+    unlockedWorlds: kept ? game.unlockedWorlds : [],
+  };
 };

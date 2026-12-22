@@ -34,6 +34,7 @@ describe('startLevel', () => {
     expect(game.flow.session.level.id).toBe('t2');
     expect(game.progress).toBe(progress);
     expect(game.newRewards).toEqual([]);
+    expect(game.unlockedWorlds).toEqual([]);
   });
 
   it('refuses a level that does not exist', () => {
@@ -113,6 +114,34 @@ describe('recording results', () => {
     expect(send(game, { type: 'tick', dt: 1 }).newRewards).toEqual(game.newRewards);
     expect(tap(game, 'build').newRewards).toEqual([]);
   });
+
+  describe('world unlocks', () => {
+    const second: WorldDef = { ...TEST_WORLD, id: 'tw2', order: 2, unlock: { minStars: 1 }, levels: [] };
+    const both = [TEST_WORLD, second];
+    const rode = (progress: Progress, ...pieces: PieceKind[]): GameState => {
+      const built = pieces.reduce<GameState>((g, piece) => tap(g, piece, both), begin(0, progress, both));
+      return send(tap(tap(built, 'ride', both), undefined, both), { type: 'tick', dt: 1 }, both);
+    };
+
+    it('names the worlds this result opened, until the result is left', () => {
+      const game = rode(freshProgress(), 'straight');
+      expect(game.unlockedWorlds).toEqual([second]);
+      expect(send(game, { type: 'tick', dt: 1 }, both).unlockedWorlds).toEqual([second]);
+      expect(tap(game, 'build', both).unlockedWorlds).toEqual([]);
+    });
+
+    it('does not announce a world again on a replay', () => {
+      const first = rode(freshProgress(), 'straight');
+      const replay = rode(first.progress, 'straight');
+      expect(replay.unlockedWorlds).toEqual([]);
+    });
+
+    it('announces nothing for a result without stars', () => {
+      const game = rode(freshProgress(), ...CRASH);
+      expect(game.flow.screen === 'score' && game.flow.evaluation.stars).toBe(0);
+      expect(game.unlockedWorlds).toEqual([]);
+    });
+  });
 });
 
 describe('result buttons', () => {
@@ -153,6 +182,7 @@ describe('Next', () => {
     expect(next.flow.session.level.id).toBe('t2');
     expect(next.progress).toBe(result.progress);
     expect(next.newRewards).toEqual([]);
+    expect(next.unlockedWorlds).toEqual([]);
   });
 
   it('does nothing while the next level is locked, or before the result is ready', () => {
