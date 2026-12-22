@@ -48,8 +48,6 @@ describe('loadProgress', () => {
     ['non-object', 'text'],
     ['array', []],
     ['missing version', { levels: {}, rewards: [] }],
-    ['look not an object', { ...valid, look: [] }],
-    ['non-string look value', { ...valid, look: { hat: 1 } }],
     ['keyUnlocked not an array', { ...valid, keyUnlocked: 'skin:x' }],
     ['non-string pack', { ...valid, packs: [1] }],
     ['fractional version', { ...valid, schemaVersion: 1.5 }],
@@ -66,6 +64,22 @@ describe('loadProgress', () => {
     ['negative attempts', { ...valid, levels: { a: { stars: 1, bestScore: 0, attempts: -1 } } }],
   ])('treats %s as corrupt and starts fresh', (_name, raw) => {
     expect(loadProgress(raw)).toEqual({ progress: freshProgress(), status: 'corrupt' });
+  });
+
+  it.each([
+    ['an array', []],
+    ['a string', 'hat'],
+    ['null', null],
+  ])('treats look as empty when it is %s and keeps the rest of the save', (_name, look) => {
+    const r = loadProgress({ ...valid, look });
+    expect(r.status).toBe('ok');
+    expect(r.progress).toEqual({ ...valid, look: {} });
+  });
+
+  it('drops look entries that are not strings and keeps the valid ones and the rest of the save', () => {
+    const r = loadProgress({ ...valid, look: { hat: 1, top: 'skin:hoodie', hair: null, face: { a: 1 } } });
+    expect(r.status).toBe('ok');
+    expect(r.progress).toEqual({ ...valid, look: { top: 'skin:hoodie' } });
   });
 
   it('reads a current-version save without the key and look fields as ok with empty defaults', () => {

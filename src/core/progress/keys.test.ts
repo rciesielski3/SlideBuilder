@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { rewardKey } from './recordResult';
 import { isOwned, keysAvailable, resetProgress, unlockWithKey } from './keys';
 import { freshProgress, type Progress } from './schema';
 
@@ -47,6 +48,21 @@ describe('keysAvailable with repeated or odd entries', () => {
 
   it('ignores pack ids that are inherited object keys', () => {
     expect(keysAvailable({ ...freshProgress(), packs: ['constructor', '__proto__', 'keys_1'] })).toBe(1);
+  });
+});
+
+describe('reward keys', () => {
+  const cap = rewardKey({ kind: 'skin', id: 'cap', when: 'complete' });
+
+  it('unlocks and gives back the key for an item named by its rewardKey', () => {
+    const unlocked = unlockWithKey({ ...freshProgress(), packs: ['keys_1'] }, cap, [cap]);
+    expect(unlocked?.keyUnlocked).toEqual(['skin:cap']);
+    expect(unlocked && keysAvailable(unlocked)).toBe(0);
+    expect(unlocked && keysAvailable({ ...unlocked, rewards: [cap] })).toBe(1);
+  });
+
+  it('does not match a bare skin id from skins.json', () => {
+    expect(unlockWithKey({ ...freshProgress(), packs: ['keys_1'] }, 'cap', [cap])).toBeUndefined();
   });
 });
 

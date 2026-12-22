@@ -3,6 +3,7 @@ import { freshProgress, type Progress } from './schema';
 export const PACK_KEYS: Readonly<Record<string, number>> = { keys_1: 1, keys_3: 3 };
 export const ALL_KEYS_PACK = 'keys_all';
 
+// itemId and keyable are full reward keys as built by rewardKey ('skin:cap'), not bare ids from skins.json.
 export const keysAvailable = (progress: Progress): number => {
   const bought = [...new Set(progress.packs)].reduce(
     (sum, id) => sum + (Object.hasOwn(PACK_KEYS, id) ? (PACK_KEYS[id] ?? 0) : 0),
