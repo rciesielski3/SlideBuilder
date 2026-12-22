@@ -20,7 +20,8 @@ import { drawRider, drawWorld } from '../draw';
 import { drawButtons, drawCard, drawConfirm, drawGoalIcon, drawPanel, drawStrips } from '../drawHud';
 import { createHudTexts, type HudTexts } from '../hudTexts';
 import { STRINGS } from '../strings';
-import { hudText } from '../utils/hud';
+import type { DebugBanner } from '../debugTypes';
+import { hudText, resultBanners } from '../utils/hud';
 import { createRagdollWorker, type RagdollWorkerClient } from '../utils/ragdollWorker';
 import { isEnabled, isExit, isScoreReady, type ButtonId, type FlowEvent, type FlowState } from '../utils/flow';
 import { reduceGame, resultButtons, startLevel, type GameState } from '../utils/game';
@@ -283,7 +284,23 @@ export class RideScene extends Phaser.Scene {
       confirming: this.confirming,
       pieces: this.state.session.context.pieces,
       result: resultButtons(this.deps.worlds, this.app),
+      banners: this.banners.length,
     });
+  }
+
+  private get banners(): readonly string[] {
+    return this.state.screen === 'score' ? resultBanners(this.app) : [];
+  }
+
+  private get bannerViews(): readonly DebugBanner[] {
+    const texts = this.banners;
+    const { banners } = cardLayout(
+      this.screenSize,
+      this.safeArea,
+      resultButtons(this.deps.worlds, this.app),
+      texts.length,
+    );
+    return banners.map((rect, i) => ({ ...rect, text: texts[i] ?? '' }));
   }
 
   private render(): void {
@@ -312,8 +329,8 @@ export class RideScene extends Phaser.Scene {
     }
     drawStrips(gfx, hudStrips(state.screen, layout));
 
-    const hud = hudText(state);
-    const card = cardLayout(screen, safeArea, resultButtons(this.deps.worlds, this.app));
+    const hud = hudText(state, this.banners);
+    const card = cardLayout(screen, safeArea, resultButtons(this.deps.worlds, this.app), hud.result?.banners.length);
     const { context } = state.session;
     const isDimmed = (id: ButtonId): boolean => !isEnabled(id, state.draft, context);
     const pressed = this.pressed !== undefined && !isDimmed(this.pressed) ? this.pressed : undefined;
@@ -357,6 +374,7 @@ export class RideScene extends Phaser.Scene {
       rides: this.rides,
       scoreReady: isScoreReady(state),
       buttons: this.buttons,
+      ...(state.screen === 'score' && { banners: this.bannerViews }),
       ...(run && { outcome: run.ride.outcome, score: run.score, ragdollFrames: run.crash?.frames.length ?? 0 }),
       ...(run?.ride.dismount && {
         dismount: { result: run.ride.dismount.result, impactSpeed: run.ride.dismount.impactSpeed },

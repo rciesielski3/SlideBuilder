@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { playbackAt, type PieceKind } from '../../core';
 import { initialFlow, testSession } from '../testFixtures';
 import { reduceFlow, startFlow, type ButtonId, type FlowState } from './flow';
-import { hudText } from './hud';
+import { TEST_WORLD } from '../testFixtures';
+import { hudText, resultBanners } from './hud';
 import { toKmh } from './speed';
 
 const tap = (state: FlowState, button?: ButtonId): FlowState => reduceFlow(state, { type: 'tap', button });
@@ -98,5 +99,33 @@ describe('hudText', () => {
     const times = Array.from({ length: 200 }, (_, i) => (i / 199) * (ride.time + 2 * crash.crashEnd));
     expect(times.filter((elapsed) => hudText({ ...flown, elapsed }).result)).toEqual([]);
     expect(hudText(tap(flown)).speed).toBe('');
+  });
+});
+
+describe('resultBanners', () => {
+  const reward = { kind: 'skin', id: 'cap', when: 'complete' } as const;
+  const other = { ...TEST_WORLD, id: 'tw2', name: 'Park' };
+
+  it('is empty without a new reward or world', () => {
+    expect(resultBanners({ newRewards: [], unlockedWorlds: [] })).toEqual([]);
+  });
+
+  it('names the reward first, then the unlocked world', () => {
+    expect(resultBanners({ newRewards: [reward], unlockedWorlds: [other] })).toEqual([
+      'Nowa nagroda: czapka',
+      'Odblokowano świat: Park',
+    ]);
+  });
+
+  it('puts several unlocked worlds on one line and falls back to the id of an unknown reward', () => {
+    expect(
+      resultBanners({ newRewards: [{ ...reward, id: 'cape' }], unlockedWorlds: [other, TEST_WORLD, TEST_WORLD] }),
+    ).toEqual(['Nowa nagroda: cape', `Odblokowano świat: Park +2`]);
+  });
+
+  it('carries the banners on the result and none while building', () => {
+    expect(hudText(initialFlow, ['x']).result).toBeUndefined();
+    const done = tap(tap(riding('straight')));
+    expect(hudText(done, ['x']).result?.banners).toEqual(['x']);
   });
 });

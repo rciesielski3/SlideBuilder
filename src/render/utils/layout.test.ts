@@ -173,6 +173,39 @@ describe.each(cases)('HUD on a $width x $height screen with insets $safe', ({ wi
     expect(checklist.every((row) => row.mark.x < row.text.x)).toBe(true);
   });
 
+  describe.each([1, 2])('card with %i banner(s)', (count) => {
+    const banner = cardLayout(size, safe, undefined, count);
+    const rows = banner.checklist.map((row) => row.text.y);
+    const top = Math.min(...banner.buttons.map((b) => b.y));
+
+    it('keeps the card, its size and its position as without banners', () => {
+      expect(banner.card).toEqual(card);
+    });
+
+    it('stacks the banners inside the card, clear of the checklist and the buttons', () => {
+      expect(banner.banners).toHaveLength(count);
+      for (const chip of banner.banners) {
+        expect(contains(card, chip)).toBe(true);
+        expect(chip.y).toBeGreaterThan(Math.max(...rows) + 9);
+        expect(chip.y + chip.height).toBeLessThanOrEqual(top);
+        for (const b of banner.buttons) expect(overlap(chip, b)).toBe(false);
+      }
+      banner.banners.slice(1).forEach((chip, i) => {
+        expect(overlap(chip, banner.banners[i] ?? chip)).toBe(false);
+      });
+    });
+
+    it('keeps the outcome, stars, score and checklist apart inside the card', () => {
+      const { outcome, stars, score } = banner;
+      const points = [outcome, ...stars, score, ...banner.checklist.flatMap((row) => [row.mark, row.text])];
+      for (const point of points) expect(contains(card, { ...point, width: 0, height: 0 })).toBe(true);
+      expect(banner.outcome.y + 20).toBeLessThan((stars[0]?.y ?? 0) - 15);
+      expect((stars[0]?.y ?? 0) + 15).toBeLessThan(Math.min(...rows) - 9);
+      expect((stars[2]?.x ?? 0) + 15).toBeLessThan(score.x - 40);
+      for (const b of banner.buttons) expect(contains(card, b)).toBe(true);
+    });
+  });
+
   it('lays three goals out in the top bar left of the piece counter, apart from each other', () => {
     expect(hud.goals).toHaveLength(3);
     hud.goals.forEach(({ cell, icon, text }, i) => {
@@ -261,6 +294,19 @@ describe('buttonLayout', () => {
     expect(hitButton([first], { x: first.x, y: first.y - 1 })).toBeUndefined();
     expect(hitButton([first], { x: first.x + first.width, y: first.y })).toBeUndefined();
     expect(hitButton([first], { x: first.x, y: first.y + first.height })).toBeUndefined();
+  });
+});
+
+describe('result card banners', () => {
+  it('leaves the layout untouched with no banners', () => {
+    const size = { width: 640, height: 360 };
+    expect(cardLayout(size, none, undefined, 0)).toEqual({ ...cardLayout(size, none), banners: [] });
+  });
+
+  it('shows at most two banners and moves the buttons for the hit test too', () => {
+    const size = { width: 640, height: 360 };
+    expect(cardLayout(size, none, undefined, 5).banners).toHaveLength(2);
+    expect(buttonLayout('score', size, none, { banners: 1 })).toEqual(cardLayout(size, none, undefined, 1).buttons);
   });
 });
 

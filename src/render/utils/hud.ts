@@ -1,6 +1,7 @@
 import { playbackAt, type Goal, type Outcome } from '../../core';
 import { STRINGS } from '../strings';
 import type { FlowState } from './flow';
+import type { GameState } from './game';
 import { toKmh } from './speed';
 
 export interface GoalView {
@@ -15,6 +16,7 @@ export interface Result {
   readonly outcomeLabel: string;
   readonly score: string;
   readonly stars: 0 | 1 | 2 | 3;
+  readonly banners: readonly string[];
 }
 
 export interface Hud {
@@ -34,7 +36,16 @@ const goalViews = (state: FlowState): readonly GoalView[] =>
     met: state.screen === 'score' && state.evaluation.goals[i] === true,
   }));
 
-export const hudText = (state: FlowState): Hud => {
+// a level has at most one reward; worlds opened by one result are rare, so one line names the first
+export const resultBanners = ({
+  newRewards,
+  unlockedWorlds,
+}: Pick<GameState, 'newRewards' | 'unlockedWorlds'>): string[] => [
+  ...newRewards.slice(0, 1).map(STRINGS.rewardBanner),
+  ...(unlockedWorlds.length > 0 ? [STRINGS.unlockBanner(unlockedWorlds.map((w) => w.name))] : []),
+];
+
+export const hudText = (state: FlowState, banners: readonly string[] = []): Hud => {
   if (state.screen === 'build') {
     const { budget } = state.session.context;
     return {
@@ -51,6 +62,7 @@ export const hudText = (state: FlowState): Hud => {
       outcomeLabel: STRINGS.outcome[ride.outcome],
       score: String(score),
       stars: state.evaluation.stars,
+      banners,
     };
     return { speed: '', count: '', goals: goalViews(state), result };
   }

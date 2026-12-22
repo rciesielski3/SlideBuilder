@@ -22,6 +22,10 @@ export interface MenuDebugState {
   readonly items: readonly MenuDebugItem[];
 }
 
+export interface DebugBanner extends Rect {
+  readonly text: string;
+}
+
 export interface DebugState {
   readonly scene: string;
   readonly screen: FlowState['screen'];
@@ -36,6 +40,7 @@ export interface DebugState {
   readonly rides: number;
   readonly scoreReady: boolean;
   readonly buttons: readonly Button[];
+  readonly banners?: readonly DebugBanner[];
   readonly outcome?: Outcome;
   readonly score?: number;
   readonly dismount?: { readonly result: 'landed' | 'fell'; readonly impactSpeed: number };

@@ -8,6 +8,7 @@ import {
   levelStars,
   maxStars,
   missingStars,
+  newlyUnlockedWorlds,
   nextLevel,
   totalStars,
 } from './unlock';
@@ -191,5 +192,33 @@ describe('star counts for the menus', () => {
     const progress = progressOf({ 'a-0': 3, 'b-0': 1 });
     expect(totalStars(progress, [w1])).toBe(3);
     expect(totalStars(progress, worlds)).toBe(4);
+  });
+});
+
+describe('newlyUnlockedWorlds', () => {
+  const worlds = [w1, w2];
+  const stars = (n: number): Progress =>
+    progressOf(Object.fromEntries(Array.from({ length: n }, (_, i) => [`a-${String(i)}`, 1])));
+
+  it('names a world once its star threshold is crossed, not one star earlier', () => {
+    expect(
+      newlyUnlockedWorlds(
+        worlds,
+        progressOf({ 'a-0': 3 }),
+        progressOf({ 'a-0': 3, 'a-1': 3, 'a-2': 3, 'a-3': 3, 'a-4': 3, 'a-5': 1 }),
+      ),
+    ).toEqual([w2]);
+    expect(
+      newlyUnlockedWorlds(worlds, stars(0), progressOf({ 'a-0': 3, 'a-1': 3, 'a-2': 3, 'a-3': 3, 'a-4': 3 })),
+    ).toEqual([]);
+  });
+
+  it('does not repeat a world that was already open', () => {
+    const open = progressOf({ 'a-0': 3, 'a-1': 3, 'a-2': 3, 'a-3': 3, 'a-4': 3, 'a-5': 1 });
+    expect(newlyUnlockedWorlds(worlds, open, open)).toEqual([]);
+  });
+
+  it('never announces a world that needs no stars', () => {
+    expect(newlyUnlockedWorlds(worlds, stars(0), stars(1))).toEqual([]);
   });
 });

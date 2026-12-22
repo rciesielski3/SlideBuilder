@@ -19,6 +19,11 @@ const BUTTON_GAP = 8;
 const CARD_HEIGHT = 280;
 const CONFIRM_HEIGHT = 176;
 const CARD_PADDING = 16;
+const BANNER_CARD_BOTTOM = 8;
+const BANNER_HEIGHT = 20;
+const BANNER_PITCH = 22;
+const BANNER_FIRST_Y = 166;
+const MAX_BANNERS = 2;
 const BUTTON_ICON_X = 24;
 const BUTTON_LABEL_SHIFT_X = 20;
 const OUTCOME_ICON_WIDTH = 40;
@@ -79,6 +84,7 @@ export interface CardLayout {
   readonly stars: readonly Point[];
   readonly score: Point;
   readonly checklist: readonly { readonly mark: Point; readonly text: Point }[];
+  readonly banners: readonly Rect[];
   readonly buttons: readonly Button[];
 }
 
@@ -89,6 +95,7 @@ export interface ButtonSet {
   readonly confirming?: boolean;
   readonly pieces?: readonly PieceKind[];
   readonly result?: readonly ResultButtonId[];
+  readonly banners?: number;
 }
 
 const floored = ({ top, right, bottom, left }: Insets): Insets => ({
@@ -186,12 +193,12 @@ const modalRect = (screen: Size, safeArea: Insets, height: number): Rect => {
   };
 };
 
-const modalButton = (card: Rect, id: ButtonId, column: number, columns = 2): Button => {
+const modalButton = (card: Rect, id: ButtonId, column: number, columns = 2, bottom = CARD_PADDING): Button => {
   const width = (card.width - 2 * CARD_PADDING - (columns - 1) * BUTTON_GAP) / columns;
   return {
     id,
     x: card.x + CARD_PADDING + column * (width + BUTTON_GAP),
-    y: card.y + card.height - CARD_PADDING - BUTTON_SIZE,
+    y: card.y + card.height - bottom - BUTTON_SIZE,
     width,
     height: BUTTON_SIZE,
   };
@@ -204,24 +211,40 @@ const buttonLabel = ({ x, y, width, height }: Button): Point => ({
   y: y + height / 2,
 });
 
+// banners need the room of the card's own rows, so with any banner the score shares the stars' row,
+// the checklist moves up and the buttons sit closer to the card's bottom edge
 export const cardLayout = (
   screen: Size,
   safeArea: Insets,
   result: readonly ResultButtonId[] = RESULT_BUTTONS,
+  bannerCount = 0,
 ): CardLayout => {
   const card = modalRect(screen, safeArea, CARD_HEIGHT);
   const centre = card.x + card.width / 2;
   const at = (dy: number): Point => ({ x: centre, y: card.y + dy });
+  const banners = bannerCount > 0;
+  const rows = (first: number, pitch: number): CardLayout['checklist'] =>
+    [0, 1, 2].map((i) => {
+      const y = card.y + first + i * pitch;
+      return { mark: { x: card.x + CHECK_MARK_X, y }, text: { x: card.x + CHECK_TEXT_X, y } };
+    });
+  const starsRow = at(banners ? 68 : 70);
+  const shift = banners ? -card.width / 4 : 0;
   return {
     card,
-    outcome: at(28),
-    stars: [-1, 0, 1].map((i) => ({ x: centre + i * STAR_SPACING, y: card.y + 70 })),
-    score: at(108),
-    checklist: [0, 1, 2].map((i) => {
-      const y = card.y + 144 + i * CHECK_ROW_HEIGHT;
-      return { mark: { x: card.x + CHECK_MARK_X, y }, text: { x: card.x + CHECK_TEXT_X, y } };
-    }),
-    buttons: result.map((id, column) => modalButton(card, id, column, result.length)),
+    outcome: at(banners ? 24 : 28),
+    stars: [-1, 0, 1].map((i) => ({ x: centre + shift + i * STAR_SPACING, y: starsRow.y })),
+    score: banners ? { x: centre + card.width / 4, y: starsRow.y } : at(108),
+    checklist: banners ? rows(100, CHECK_ROW_HEIGHT) : rows(144, CHECK_ROW_HEIGHT),
+    banners: Array.from({ length: Math.min(bannerCount, MAX_BANNERS) }, (_, i) => ({
+      x: card.x + CARD_PADDING,
+      y: card.y + BANNER_FIRST_Y + i * BANNER_PITCH - BANNER_HEIGHT / 2,
+      width: card.width - 2 * CARD_PADDING,
+      height: BANNER_HEIGHT,
+    })),
+    buttons: result.map((id, column) =>
+      modalButton(card, id, column, result.length, banners ? BANNER_CARD_BOTTOM : CARD_PADDING),
+    ),
   };
 };
 
@@ -251,10 +274,10 @@ export const buttonLayout = (
   screen: FlowState['screen'],
   size: Size,
   safeArea: Insets,
-  { confirming = false, pieces = ALL_PIECES, result = RESULT_BUTTONS }: ButtonSet = {},
+  { confirming = false, pieces = ALL_PIECES, result = RESULT_BUTTONS, banners = 0 }: ButtonSet = {},
 ): readonly Button[] => {
   if (screen === 'playing') return [];
-  if (screen === 'score') return cardLayout(size, safeArea, result).buttons;
+  if (screen === 'score') return cardLayout(size, safeArea, result, banners).buttons;
   return confirming ? confirmLayout(size, safeArea).buttons : hudLayout(size, safeArea, pieces).barButtons;
 };
 
