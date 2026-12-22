@@ -78,6 +78,28 @@ describe('playback', () => {
     expect(state.run.crash).toBeUndefined();
     expect(tick(state, state.run.ride.time)).toMatchObject({ screen: 'score' });
   });
+
+  it('holds at the crash frame until the ragdoll is ready', () => {
+    const pending: Extract<FlowState, { screen: 'playing' }> = {
+      ...flying,
+      run: { ...flying.run, crash: undefined },
+    };
+    const held = tick(pending, pending.run.ride.time + 1);
+
+    expect(held).toMatchObject({ screen: 'playing', elapsed: pending.run.ride.time });
+
+    if (held.screen !== 'playing') throw new Error('expected held playback');
+    const lastRideSample = held.run.ride.samples.at(-1);
+    if (!lastRideSample) throw new Error('expected a final ride sample');
+    expect(playbackAt(held.run.ride, held.run.crash, held.elapsed)).toMatchObject({
+      phase: 'done',
+      rider: { x: lastRideSample.x, y: lastRideSample.y, heading: lastRideSample.heading },
+    });
+    expect(tick(held, 1)).toMatchObject({ screen: 'playing', elapsed: held.run.ride.time });
+
+    const ready = { ...held, run: flying.run };
+    expect(tick(ready, 0.01)).toMatchObject({ screen: 'playing', elapsed: pending.run.ride.time + 0.01 });
+  });
 });
 
 describe('playback timing', () => {

@@ -36,7 +36,7 @@ pnpm cap:sync     # build + copy web assets into android/
 pnpm cap:open     # run on a device or emulator from Android Studio
 ```
 
-Crash computation time (`crashMs`), not part of the gate:
+Ride and ragdoll computation time (`rideMs` and `ragdollMs`), not part of the gate:
 
 ```bash
 pnpm measure:crash            # desktop Playwright Chromium (install it first, see Start) at 1x, 4x and 6x CPU throttling

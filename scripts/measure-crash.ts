@@ -24,7 +24,12 @@ interface Track {
 
 interface Result {
   readonly label: string;
-  readonly perTrack: readonly { readonly track: Track; readonly samples: readonly number[] }[];
+  readonly perTrack: readonly { readonly track: Track; readonly samples: readonly Timings[] }[];
+}
+
+interface Timings {
+  readonly rideMs: number;
+  readonly ragdollMs: number;
 }
 
 interface DebugWindow {
@@ -94,16 +99,25 @@ const buildTrack = async (page: Page, { pieces }: Track): Promise<void> => {
   if (built.join() !== pieces.join()) throw new Error(`built ${built.join()} instead of ${pieces.join()}`);
 };
 
-const sample = async (page: Page): Promise<number> => {
+const sample = async (page: Page): Promise<Timings> => {
   const rides = (await debugState(page)).rides + 1;
   await press(page, 'ride');
-  const { crashMs } = await waitFor(page, { screen: 'playing', rides });
-  if (crashMs === undefined) throw new Error('the UI reported no crashMs for a crash track');
+  await waitFor(page, { screen: 'playing', rides });
+  await page.waitForFunction(
+    () => {
+      const state = (window as DebugWindow).slideBuilder;
+      return typeof state?.rideMs === 'number' && typeof state.ragdollMs === 'number';
+    },
+    undefined,
+    { timeout: TIMEOUT_MS },
+  );
+  const { rideMs, ragdollMs } = await debugState(page);
+  if (rideMs === undefined || ragdollMs === undefined) throw new Error('the UI reported incomplete ride timings');
   await click(page, 400, 120);
   await waitFor(page, { screen: 'score', scoreReady: true });
   await press(page, 'build');
   await waitFor(page, { screen: 'build' });
-  return crashMs;
+  return { rideMs, ragdollMs };
 };
 
 const measure = async (page: Page, label: string, tracks: readonly Track[]): Promise<Result> => {
@@ -112,7 +126,7 @@ const measure = async (page: Page, label: string, tracks: readonly Track[]): Pro
   const perTrack = [];
   for (const track of tracks) {
     await buildTrack(page, track);
-    const samples: number[] = [];
+    const samples: Timings[] = [];
     for (let i = 0; i < REPEATS; i++) samples.push(await sample(page));
     perTrack.push({ track, samples });
   }
@@ -123,22 +137,27 @@ const mean = (values: readonly number[]): number => values.reduce((sum, v) => su
 
 const report = (results: readonly Result[]): void => {
   const ms = (value: number): string => value.toFixed(1).padStart(8);
-  out();
-  out(`${'rate'.padEnd(24)} ${'n'.padStart(4)} ${'mean'.padStart(8)} ${'p95'.padStart(8)} ${'max'.padStart(8)}  (ms)`);
-  for (const { label, perTrack } of results) {
-    const sorted = perTrack.flatMap((t) => t.samples).sort((a, b) => a - b);
-    const p95 = sorted[Math.round(0.95 * (sorted.length - 1))] ?? Number.NaN;
-    const max = sorted.at(-1) ?? Number.NaN;
-    out(`${label.padEnd(24)} ${String(sorted.length).padStart(4)} ${ms(mean(sorted))} ${ms(p95)} ${ms(max)}`);
-  }
-  const slowest = results.at(-1);
-  if (!slowest) return;
-  out();
-  out(`Per-track mean, ${slowest.label} (ms)`);
-  for (const { track, samples } of slowest.perTrack) {
+  for (const metric of ['rideMs', 'ragdollMs'] as const) {
+    out();
+    out(metric);
     out(
-      `  ${track.name.padEnd(10)} ${ms(mean(samples))}  ${String(track.pieces.length).padStart(2)} pieces  ${track.pieces.join(',')}`,
+      `${'rate'.padEnd(24)} ${'n'.padStart(4)} ${'mean'.padStart(8)} ${'p95'.padStart(8)} ${'max'.padStart(8)}  (ms)`,
     );
+    for (const { label, perTrack } of results) {
+      const sorted = perTrack.flatMap((track) => track.samples.map((sample) => sample[metric])).sort((a, b) => a - b);
+      const p95 = sorted[Math.round(0.95 * (sorted.length - 1))] ?? Number.NaN;
+      const max = sorted.at(-1) ?? Number.NaN;
+      out(`${label.padEnd(24)} ${String(sorted.length).padStart(4)} ${ms(mean(sorted))} ${ms(p95)} ${ms(max)}`);
+    }
+    const slowest = results.at(-1);
+    if (!slowest) continue;
+    out();
+    out(`Per-track mean, ${slowest.label} (${metric}, ms)`);
+    for (const { track, samples } of slowest.perTrack) {
+      out(
+        `  ${track.name.padEnd(10)} ${ms(mean(samples.map((sample) => sample[metric])))}  ${String(track.pieces.length).padStart(2)} pieces  ${track.pieces.join(',')}`,
+      );
+    }
   }
 };
 
