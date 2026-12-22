@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { freshProgress, type Progress } from '../../core';
 import { TEST_WORLD } from '../testFixtures';
+import { menuView } from '../utils/menuView';
 import { createNavigator, type Navigator } from '../utils/navigator';
 import { MenuScene } from './MenuScene';
 
@@ -10,6 +11,8 @@ vi.mock('phaser', () => ({
 }));
 vi.mock('../debugState', () => ({ publishState: vi.fn() }));
 vi.mock('../../platform/safeArea', () => ({ readSafeArea: (): object => ({ top: 0, right: 0, bottom: 0, left: 0 }) }));
+
+const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
 
 const setup = (): { scene: MenuScene; nav: Navigator; show: ReturnType<typeof vi.fn> } => {
   const show = vi.fn();
@@ -53,5 +56,36 @@ describe('menu scene back handling', () => {
     nav.dispatch({ type: 'play' });
     scene.handleBack();
     expect(show).not.toHaveBeenCalled();
+  });
+});
+
+describe('menu scene taps', () => {
+  const openLevels = (): ReturnType<typeof setup> & { point: { x: number; y: number } } => {
+    const made = setup();
+    Object.assign(made.scene, { scale: { width: 640, height: 360, on: vi.fn() }, render: vi.fn() });
+    made.nav.dispatch({ type: 'play' });
+    made.nav.dispatch({ type: 'world', worldId: 'tw' });
+    const { base } = menuView(made.nav.state(), [TEST_WORLD], freshProgress(), { width: 640, height: 360 }, NO_INSETS);
+    const rect = base.items.find((i) => i.id === 'level:0')?.rect;
+    if (!rect) throw new Error('expected a level card');
+    const point = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    return { ...made, point };
+  };
+  const handlers = (scene: MenuScene): Record<'handlePress' | 'handleTap', (p: object) => void> =>
+    scene as unknown as Record<'handlePress' | 'handleTap', (p: object) => void>;
+  const released = (point: object): object => ({ ...point, wasCanceled: false, getDistance: () => 0 });
+
+  it('does nothing on a release whose press this scene never saw', () => {
+    const { scene, nav, point, show } = openLevels();
+    handlers(scene).handleTap(released(point));
+    expect(nav.state().screen).toBe('levelSelect');
+    expect(show).not.toHaveBeenCalled();
+  });
+
+  it('opens the level after a press and release on the same card', () => {
+    const { scene, point, show } = openLevels();
+    handlers(scene).handlePress(point);
+    handlers(scene).handleTap(released(point));
+    expect(show).toHaveBeenCalledWith('ride', 'menu');
   });
 });

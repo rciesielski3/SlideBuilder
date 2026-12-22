@@ -149,13 +149,15 @@ export class MenuScene extends Phaser.Scene {
   private readonly handleTap = (pointer: Phaser.Input.Pointer): void => {
     const pressed = this.pressed;
     this.pressed = undefined;
+    // a release whose press went to another scene (the Levels button of a result) must not act here
+    if (!pressed) return;
     if (!isTap(pointer)) {
-      if (pressed) this.render();
+      this.render();
       return;
     }
     const event = tapEvent(this.view, pointer);
     if (event) this.apply(event);
-    else if (pressed) this.render();
+    else this.render();
   };
 
   private readonly showHint = (text: string, durationMs: number): void => {
