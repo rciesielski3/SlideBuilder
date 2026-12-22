@@ -155,14 +155,38 @@ describe.each(cases)('HUD on a $width x $height screen with insets $safe', ({ wi
     for (const b of cardButtons) expect(contains(card, b)).toBe(true);
   });
 
-  it('places the card icons and labels inside their buttons, icon first', () => {
-    const { icons, labels } = cardLayout(size, safe);
-    for (const b of cardButtons) {
-      if (b.id !== 'build' && b.id !== 'replay') throw new Error(`unexpected ${b.id}`);
-      for (const point of [icons[b.id], labels[b.id]]) {
-        expect(contains(b, { ...point, width: 0, height: 0 })).toBe(true);
-      }
-      expect(labels[b.id].x).toBeGreaterThan(icons[b.id].x);
+  it('fits the outcome, the stars, the score and the checklist above the buttons inside the card', () => {
+    const { outcome, stars, score, checklist } = cardLayout(size, safe);
+    const points = [outcome, ...stars, score, ...checklist.flatMap((row) => [row.mark, row.text])];
+    for (const point of points) expect(contains(card, { ...point, width: 0, height: 0 })).toBe(true);
+    const buttonsTop = Math.min(...cardButtons.map((b) => b.y));
+    expect(Math.max(...checklist.map((row) => row.text.y))).toBeLessThan(buttonsTop - 8);
+    expect(stars.map((s) => s.y)).toEqual([stars[0]?.y, stars[0]?.y, stars[0]?.y]);
+    expect([outcome.y, stars[0]?.y ?? 0, score.y, ...checklist.map((r) => r.text.y)]).toEqual(
+      [...[outcome.y, stars[0]?.y ?? 0, score.y, ...checklist.map((r) => r.text.y)]].sort((a, b) => a - b),
+    );
+    expect(checklist.every((row) => row.mark.x < row.text.x)).toBe(true);
+  });
+
+  it('lays three goals out in the top bar left of the piece counter, apart from each other', () => {
+    expect(hud.goals).toHaveLength(3);
+    hud.goals.forEach(({ cell, icon, text }, i) => {
+      expect(contains(hud.topBar, cell)).toBe(true);
+      expect(contains(inSafeArea, cell)).toBe(true);
+      expect(overlap(cell, hud.count)).toBe(false);
+      expect(contains(cell, { ...icon, width: 0, height: 0 })).toBe(true);
+      expect(contains(cell, { ...text, width: 0, height: 0 })).toBe(true);
+      expect(icon.x).toBeLessThan(text.x);
+      for (const other of hud.goals.slice(i + 1)) expect(overlap(cell, other.cell)).toBe(false);
+    });
+  });
+
+  it('shows only the pieces of the level and still undo, clear and ride', () => {
+    const limited = hudLayout(size, safe, ['curve-down', 'straight']);
+    expect(limited.barButtons.map((b) => b.id)).toEqual(['straight', 'curve-down', 'undo', 'clear', 'ride']);
+    for (const b of limited.barButtons) expect(contains(limited.bottomBar, b)).toBe(true);
+    for (const b of limited.barButtons) {
+      for (const other of limited.barButtons.filter((o) => o.id !== b.id)) expect(overlap(b, other)).toBe(false);
     }
   });
 
@@ -205,20 +229,24 @@ describe('piece grid', () => {
 describe('buttonLayout', () => {
   const size = { width: 844, height: 390 };
 
-  it('shows Build and replay on the score screen and nothing during playback', () => {
-    expect(buttonLayout('score', size, none).map((b) => b.id)).toEqual(['build', 'replay']);
+  it('shows the chosen result buttons on the score screen and nothing during playback', () => {
+    expect(buttonLayout('score', size, none).map((b) => b.id)).toEqual(['levels', 'build', 'next']);
+    expect(buttonLayout('score', size, none, { result: ['levels', 'build'] }).map((b) => b.id)).toEqual([
+      'levels',
+      'build',
+    ]);
     expect(buttonLayout('playing', size, none)).toEqual([]);
     expect(buttonLayout('build', size, none)).toEqual(hudLayout(size, none).barButtons);
   });
 
-  // e2e/smoke.spec.ts taps this point on the Pixel 7 landscape viewport to skip and to replay
-  it('keeps Build away from the tap-anywhere point of the smoke test', () => {
+  // e2e/smoke.spec.ts taps this point on the Pixel 7 landscape viewport to skip a ride
+  it('keeps every result button away from the tap-anywhere point of the smoke test', () => {
     const score = buttonLayout('score', { width: 863, height: 360 }, none);
-    expect(hitButton(score, { x: 400, y: 120 })).not.toBe('build');
+    expect(hitButton(score, { x: 400, y: 120 })).toBeUndefined();
   });
 
   it('shows only the confirmation buttons while confirming a clear', () => {
-    expect(buttonLayout('build', size, none, true).map((b) => b.id)).toEqual(['cancel', 'confirm']);
+    expect(buttonLayout('build', size, none, { confirming: true }).map((b) => b.id)).toEqual(['cancel', 'confirm']);
   });
 
   it('hits nothing outside a target', () => {
@@ -228,6 +256,20 @@ describe('buttonLayout', () => {
     expect(hitButton([first], { x: first.x, y: first.y - 1 })).toBeUndefined();
     expect(hitButton([first], { x: first.x + first.width, y: first.y })).toBeUndefined();
     expect(hitButton([first], { x: first.x, y: first.y + first.height })).toBeUndefined();
+  });
+});
+
+describe('result buttons', () => {
+  it.each([2, 3])('splits the card evenly among %i buttons, none under 64 px', (count) => {
+    const ids = (['levels', 'build', 'next'] as const).slice(0, count);
+    const { buttons, card } = cardLayout({ width: 640, height: 360 }, none, ids);
+    expect(buttons.map((b) => b.id)).toEqual(ids);
+    expect(new Set(buttons.map((b) => b.width)).size).toBe(1);
+    for (const b of buttons) expect(Math.min(b.width, b.height)).toBeGreaterThanOrEqual(64);
+    const gaps = buttons.slice(1).map((b, i) => b.x - ((buttons[i]?.x ?? 0) + (buttons[i]?.width ?? 0)));
+    expect(new Set(gaps).size).toBe(1);
+    expect(buttons[0]?.x).toBe(card.x + 16);
+    expect(gaps[0] ?? 0).toBeGreaterThan(0);
   });
 });
 

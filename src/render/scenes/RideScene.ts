@@ -1,22 +1,29 @@
 import * as Phaser from 'phaser';
-import { buildTrack, dismountBonus, draftSpec, hopBonus, needsRagdoll, playbackAt, type DraftRun } from '../../core';
+import {
+  buildTrack,
+  dismountBonus,
+  draftSpec,
+  entryLevel,
+  freshProgress,
+  hopBonus,
+  needsRagdoll,
+  playbackAt,
+  type DraftRun,
+  type LevelRef,
+  type Progress,
+  type WorldDef,
+} from '../../core';
+import { WORLDS } from '../../content/worlds';
 import { readSafeArea, type Insets } from '../../platform/safeArea';
 import { logRagdollTime, logRagdollWorkerError, logRideTime, publishState } from '../debugState';
 import { drawRider, drawWorld } from '../draw';
-import { drawButtons, drawCard, drawConfirm, drawPanel, drawStrips } from '../drawHud';
+import { drawButtons, drawCard, drawConfirm, drawGoalIcon, drawPanel, drawStrips } from '../drawHud';
 import { createHudTexts, type HudTexts } from '../hudTexts';
 import { STRINGS } from '../strings';
 import { hudText } from '../utils/hud';
 import { createRagdollWorker, type RagdollWorkerClient } from '../utils/ragdollWorker';
-import {
-  initialFlow,
-  isEnabled,
-  isScoreReady,
-  reduceFlow,
-  type ButtonId,
-  type FlowEvent,
-  type FlowState,
-} from '../utils/flow';
+import { isEnabled, isExit, isScoreReady, type ButtonId, type FlowEvent, type FlowState } from '../utils/flow';
+import { reduceGame, resultButtons, startLevel, type GameState } from '../utils/game';
 import {
   buttonLayout,
   cardLayout,
@@ -24,6 +31,7 @@ import {
   hitButton,
   hudLayout,
   hudStrips,
+  type HudLayout,
   worldInsets,
   type Button,
 } from '../utils/layout';
@@ -38,8 +46,19 @@ const HOP_CUE_COOLDOWN = 0.5;
 
 export const HINT_EVENT = 'hint';
 
+export interface SceneDeps {
+  readonly worlds: readonly WorldDef[];
+  readonly progress: Progress;
+  readonly save: (progress: Progress) => Promise<void>;
+  readonly entry?: LevelRef;
+  // the level select screen connects here; without it Levels and Back keep the track on the build screen
+  readonly onExitLevel?: () => void;
+}
+
+const defaultDeps: SceneDeps = { worlds: WORLDS, progress: freshProgress(), save: () => Promise.resolve() };
+
 export class RideScene extends Phaser.Scene {
-  private state: FlowState = initialFlow;
+  private app: GameState;
   private rides = 0;
   private rideMs: number | undefined;
   private ragdollMs: number | undefined;
@@ -61,14 +80,32 @@ export class RideScene extends Phaser.Scene {
   private hintTimer: Phaser.Time.TimerEvent | undefined;
   private lastHopCueAt = Number.NEGATIVE_INFINITY;
 
-  constructor() {
+  constructor(private readonly deps: SceneDeps = defaultDeps) {
     super('ride');
+    this.app = this.open(deps.entry ?? entryLevel(deps.worlds, deps.progress), deps.progress);
+  }
+
+  private get state(): FlowState {
+    return this.app.flow;
+  }
+
+  private open(ref: LevelRef, progress: Progress): GameState {
+    const game = startLevel(this.deps.worlds, ref, progress);
+    if (!game) throw new Error(`unknown level ${ref.worldId}:${String(ref.levelIndex)}`);
+    return game;
+  }
+
+  openLevel(ref: LevelRef): void {
+    this.activeRagdollRequestId = undefined;
+    this.app = this.open(ref, this.app.progress);
+    this.render();
+    this.publish();
   }
 
   create(): void {
     this.ragdollWorker ??= createRagdollWorker();
     this.activeRagdollRequestId = undefined;
-    this.state = initialFlow;
+    this.app = this.open(this.deps.entry ?? entryLevel(this.deps.worlds, this.app.progress), this.app.progress);
     this.rides = 0;
     this.rideMs = undefined;
     this.ragdollMs = undefined;
@@ -142,13 +179,18 @@ export class RideScene extends Phaser.Scene {
     }
   }
 
-  private dispatch(event: FlowEvent): void {
+  private dispatch(event: FlowEvent): boolean {
     const previous = this.state;
+    if (isExit(previous, event) && this.deps.onExitLevel) {
+      this.deps.onExitLevel();
+      return true;
+    }
     const startsRide =
       previous.screen === 'build' && event.type === 'tap' && event.button === 'ride' ? performance.now() : undefined;
-    const preparedRun = startsRide === undefined ? undefined : prepareRide(previous.draft);
-    const next = reduceFlow(previous, event, preparedRun);
-    if (next === previous) return;
+    const preparedRun = startsRide === undefined ? undefined : prepareRide(previous.draft, previous.session.context);
+    const nextApp = reduceGame(this.app, event, this.deps.worlds, preparedRun);
+    const next = nextApp.flow;
+    if (next === previous) return false;
     if (next.screen === 'playing' && previous.screen !== 'playing') this.lastHopCueAt = Number.NEGATIVE_INFINITY;
     if (startsRide !== undefined || (previous.screen !== 'build' && next.screen === 'build')) {
       this.activeRagdollRequestId = undefined;
@@ -164,7 +206,8 @@ export class RideScene extends Phaser.Scene {
       this.holdPoseFallbackFrames = 0;
       logRideTime(this.rideMs);
     }
-    this.state = next;
+    if (nextApp.progress !== this.app.progress) void this.deps.save(nextApp.progress);
+    this.app = nextApp;
     if (next.screen === 'playing' && previous.screen !== 'playing') this.rides += 1;
     if (runToken !== undefined && preparedRun && needsRagdoll(preparedRun.ride) && next.screen === 'playing') {
       this.startRagdoll(preparedRun, runToken);
@@ -172,15 +215,15 @@ export class RideScene extends Phaser.Scene {
     this.render();
     const changed =
       next.screen !== previous.screen ||
+      next.session !== previous.session ||
       next.draft !== previous.draft ||
       (next.screen === 'build' && previous.screen === 'build' && next.confirmingClear !== previous.confirmingClear);
     if (changed || isScoreReady(next) !== isScoreReady(previous)) this.publish();
+    return true;
   }
 
   handleBack(): boolean {
-    const previous = this.state;
-    this.dispatch({ type: 'back' });
-    return this.state !== previous;
+    return this.dispatch({ type: 'back' });
   }
 
   private startRagdoll(run: DraftRun, runToken: number): void {
@@ -202,7 +245,7 @@ export class RideScene extends Phaser.Scene {
         this.ragdollReadyAtMs = readyAtMs;
         if (this.crashFrameAtMs !== undefined) this.readinessMarginMs = this.crashFrameAtMs - readyAtMs;
         logRagdollTime(this.ragdollMs);
-        this.state = { ...state, run: { ...run, crash } };
+        this.app = { ...this.app, flow: { ...state, run: { ...run, crash } } };
         this.render();
         this.publish();
       },
@@ -226,19 +269,27 @@ export class RideScene extends Phaser.Scene {
     return this.state.screen === 'build' && this.state.confirmingClear === true;
   }
 
+  private get hud(): HudLayout {
+    return hudLayout(this.screenSize, this.safeArea, this.state.session.context.pieces);
+  }
+
   private get buttons(): readonly Button[] {
-    return buttonLayout(this.state.screen, this.screenSize, this.safeArea, this.confirming);
+    return buttonLayout(this.state.screen, this.screenSize, this.safeArea, {
+      confirming: this.confirming,
+      pieces: this.state.session.context.pieces,
+      result: resultButtons(this.deps.worlds, this.app),
+    });
   }
 
   private render(): void {
     const { gfx, modal, state, safeArea } = this;
     if (!gfx || !modal) return;
     const screen = this.screenSize;
-    const layout = hudLayout(screen, safeArea);
+    const layout = this.hud;
     gfx.clear();
     modal.clear();
     if (state.screen === 'build') {
-      const nodes = buildTrack(draftSpec(state.draft));
+      const nodes = buildTrack(draftSpec(state.draft, state.session.context));
       drawWorld(gfx, buildView(nodes, screen, worldInsets(state.screen, layout, BUILD_MARGIN_PX)), nodes, screen.width);
     } else {
       const { nodes, ride, crash } = state.run;
@@ -257,13 +308,18 @@ export class RideScene extends Phaser.Scene {
     drawStrips(gfx, hudStrips(state.screen, layout));
 
     const hud = hudText(state);
-    const card = cardLayout(screen, safeArea);
-    const isDimmed = (id: ButtonId): boolean => !isEnabled(id, state.draft);
+    const card = cardLayout(screen, safeArea, resultButtons(this.deps.worlds, this.app));
+    const { context } = state.session;
+    const isDimmed = (id: ButtonId): boolean => !isEnabled(id, state.draft, context);
     const pressed = this.pressed !== undefined && !isDimmed(this.pressed) ? this.pressed : undefined;
     const look = { isDimmed, pressed };
     if (state.screen === 'build') {
       drawPanel(gfx, layout.barPanel);
       drawButtons(gfx, layout.barButtons, look);
+      hud.goals.forEach(({ goal }, i) => {
+        const slot = layout.goals[i];
+        if (slot) drawGoalIcon(gfx, goal, slot.icon);
+      });
     }
     const confirm = this.confirming ? confirmLayout(screen, safeArea) : undefined;
     if (hud.speed) drawPanel(gfx, layout.speed);
@@ -273,9 +329,10 @@ export class RideScene extends Phaser.Scene {
       drawConfirm(modal, screen, confirm);
       drawButtons(modal, confirm.buttons, look, confirm.icons);
     }
-    if (hud.result && outcomeIcon) {
-      drawCard(modal, screen, card, hud.result.outcome, outcomeIcon);
-      drawButtons(modal, card.buttons, look, card.icons);
+    if (hud.result && outcomeIcon && state.screen === 'score') {
+      const result = { outcome: hud.result.outcome, stars: hud.result.stars, goals: state.evaluation.goals };
+      drawCard(modal, screen, card, result, outcomeIcon);
+      drawButtons(modal, card.buttons, look);
     }
   }
 
@@ -285,6 +342,10 @@ export class RideScene extends Phaser.Scene {
     publishState({
       scene: 'ride',
       screen: state.screen,
+      levelId: state.session.level.id,
+      budget: state.session.context.budget,
+      progress: this.app.progress,
+      ...(state.screen === 'score' && { stars: state.evaluation.stars, goalsMet: state.evaluation.goals }),
       confirmingClear: this.confirming,
       pieceCount: state.draft.pieces.length,
       pieces: state.draft.pieces,
@@ -307,7 +368,8 @@ export class RideScene extends Phaser.Scene {
   private readonly handlePress = (pointer: Phaser.Input.Pointer): void => {
     if (this.rideTappedAt !== undefined) return;
     this.pressed = hitButton(this.buttons, pointer);
-    if (this.pressed !== undefined && isEnabled(this.pressed, this.state.draft)) this.render();
+    if (this.pressed !== undefined && isEnabled(this.pressed, this.state.draft, this.state.session.context))
+      this.render();
   };
 
   private readonly release = (): void => {
@@ -343,7 +405,7 @@ export class RideScene extends Phaser.Scene {
     const button = hitButton(this.buttons, pointer);
     // the slop is wider than the gap between buttons, so a tap can slide onto a neighbour
     if (startedOn !== undefined && button !== startedOn) return;
-    if (button === 'ride' && isEnabled(button, this.state.draft)) {
+    if (button === 'ride' && isEnabled(button, this.state.draft, this.state.session.context)) {
       this.rideTappedAt = this.game.loop.frame;
       this.pressed = button;
       this.render();
@@ -360,7 +422,7 @@ export class RideScene extends Phaser.Scene {
 
   private readonly handleResize = (): void => {
     this.safeArea = readSafeArea();
-    this.texts?.placeHint(hudLayout(this.screenSize, this.safeArea));
+    this.texts?.placeHint(this.hud);
     this.render();
     this.publish();
   };

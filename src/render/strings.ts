@@ -1,4 +1,5 @@
-import type { Outcome } from '../core';
+import type { Goal, Outcome } from '../core';
+import { toKmh } from './utils/speed';
 
 const OUTCOMES: Readonly<Record<Outcome, string>> = {
   finished: 'Meta!',
@@ -7,18 +8,62 @@ const OUTCOMES: Readonly<Record<Outcome, string>> = {
   timeout: 'Koniec czasu',
 };
 
+const plural = (n: number, one: string, few: string, many: string): string => {
+  const lastTwo = n % 100;
+  const last = n % 10;
+  if (n === 1) return one;
+  return last >= 2 && last <= 4 && (lastTwo < 12 || lastTwo > 14) ? few : many;
+};
+
+const decimal = (n: number): string => String(n).replace('.', ',');
+
+const goalSentence = (goal: Goal): string => {
+  switch (goal.type) {
+    case 'finish':
+      return 'Dojedź do mety';
+    case 'minHops':
+      return `Zrób ${String(goal.value)} ${plural(goal.value, 'hop', 'hopy', 'hopów')}`;
+    case 'minTopSpeed':
+      return `Rozpędź się do ${String(toKmh(goal.value))} km/h`;
+    case 'landOnFeet':
+      return 'Stań na nogach';
+    case 'maxTime':
+      return `Zmieść się w ${decimal(goal.value)} s`;
+    case 'minScore':
+      return `Zdobądź ${String(goal.value)} ${plural(goal.value, 'punkt', 'punkty', 'punktów')}`;
+  }
+};
+
+const goalShort = (goal: Goal): string => {
+  switch (goal.type) {
+    case 'finish':
+      return 'Meta';
+    case 'minHops':
+      return `${String(goal.value)} ${plural(goal.value, 'hop', 'hopy', 'hopów')}`;
+    case 'minTopSpeed':
+      return `${String(toKmh(goal.value))} km/h`;
+    case 'landOnFeet':
+      return 'Na nogi';
+    case 'maxTime':
+      return `${decimal(goal.value)} s`;
+    case 'minScore':
+      return `${String(goal.value)} pkt`;
+  }
+};
+
 export const STRINGS = {
   exitHint: 'Naciśnij wstecz jeszcze raz, aby wyjść',
-  replay: 'Jeszcze raz',
-  build: 'Buduj',
+  build: 'Popraw tor',
+  levels: 'Poziomy',
+  next: 'Dalej',
   clearPrompt: 'Wyczyścić cały tor?',
   confirm: 'Wyczyść',
   cancel: 'Anuluj',
-  score: 'Wynik',
-  topSpeed: 'Maks.',
   speedUnit: 'km/h',
   hopCue: (bonus: number): string => `Hop! +${String(bonus)}`,
   dismountCue: (bonus: number): string => `Na nogi! +${String(bonus)}`,
   pieceCount: (count: number, max: number): string => `${String(count)}/${String(max)}`,
+  goalSentence,
+  goalShort,
   outcome: OUTCOMES,
 } as const;

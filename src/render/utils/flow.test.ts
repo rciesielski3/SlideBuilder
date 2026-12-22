@@ -1,16 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_RIDE, MAX_PIECES, playbackAt, type PieceKind } from '../../core';
+import { DEFAULT_RIDE, evaluateStars, MAX_PIECES, playbackAt, type PieceKind } from '../../core';
 import {
   CONFIRM_CLEAR_PIECES,
   DISMOUNT_LINGER,
-  initialFlow,
   isEnabled,
+  isExit,
   isScoreReady,
+  leaveLevel,
   reduceFlow,
   SCORE_DWELL,
+  startFlow,
   type ButtonId,
   type FlowState,
 } from './flow';
+import { initialFlow, testSession } from '../testFixtures';
 
 const back = (state: FlowState): FlowState => reduceFlow(state, { type: 'back' });
 
@@ -38,7 +41,7 @@ const score = tick(skipped, SCORE_DWELL);
 
 describe('build screen', () => {
   it('starts empty', () => {
-    expect(initialFlow).toEqual({ screen: 'build', draft: { pieces: [] } });
+    expect(initialFlow).toEqual({ screen: 'build', session: testSession(), draft: { pieces: [] } });
   });
 
   it('adds and undoes pieces', () => {
@@ -63,8 +66,7 @@ describe('build screen', () => {
   it('ignores taps outside the buttons, the Build button and passing time', () => {
     const state = built('straight');
     expect(tap(state)).toBe(state);
-    expect(tap(state, 'build')).toBe(state);
-    expect(tap(state, 'replay')).toBe(state);
+    for (const button of ['build', 'levels', 'next'] as const) expect(tap(state, button)).toBe(state);
     expect(tick(state, 100)).toBe(state);
   });
 });
@@ -81,7 +83,7 @@ describe('clearing the draft', () => {
   });
 
   it('asks first from the threshold up and keeps the track meanwhile', () => {
-    expect(confirming).toEqual({ screen: 'build', draft: many.draft, confirmingClear: true });
+    expect(confirming).toEqual({ screen: 'build', session: many.session, draft: many.draft, confirmingClear: true });
   });
 
   it('clears on confirm', () => {
@@ -94,7 +96,7 @@ describe('clearing the draft', () => {
   });
 
   it('ignores everything but confirm and cancel while asking', () => {
-    for (const button of [undefined, 'straight', 'undo', 'ride', 'clear', 'build'] as const) {
+    for (const button of [undefined, 'straight', 'undo', 'ride', 'clear', 'build', 'levels', 'next'] as const) {
       expect(tap(confirming, button)).toBe(confirming);
     }
     expect(tick(confirming, 1)).toBe(confirming);
@@ -105,11 +107,6 @@ describe('clearing the draft', () => {
     expect(tap(many, 'confirm')).toBe(many);
     expect(tap(many, 'cancel')).toBe(many);
     expect(back(many)).toBe(many);
-  });
-
-  it('leaves playback and score to back-button handling elsewhere', () => {
-    expect(back(flying)).toBe(flying);
-    expect(back(score)).toBe(score);
   });
 
   it('can clear again after cancelling', () => {
@@ -126,7 +123,7 @@ describe('playback', () => {
     const state = tick(flying, elapsed);
     if (state.screen !== 'playing') throw new Error('expected playback');
     expect(playbackAt(ride, crash, state.elapsed).phase).toBe(phase);
-    for (const button of [undefined, 'straight', 'undo', 'ride', 'build', 'replay'] as const) {
+    for (const button of [undefined, 'straight', 'undo', 'ride', 'build', 'levels'] as const) {
       expect(tap(state, button)).toEqual(skipped);
     }
   });
@@ -220,32 +217,30 @@ describe('playback timing', () => {
   it('reaches the score after one very long frame without restarting', () => {
     const state = tick(flying, Number.MAX_SAFE_INTEGER);
     expect(state).toEqual(skipped);
-    expect(tap(tick(state, Number.MAX_SAFE_INTEGER))).toMatchObject({ screen: 'playing', elapsed: 0 });
+    expect(tap(tick(state, Number.MAX_SAFE_INTEGER), 'build')).toMatchObject({ screen: 'build' });
   });
 });
 
 describe('score screen', () => {
-  it.each([undefined, 'straight', 'undo', 'ride', 'replay'] as const)(
-    'rides the same run again on a tap on %s',
-    (button) => {
-      const again = tap(score, button);
-      expect(again).toMatchObject({ screen: 'playing', elapsed: 0, draft: flying.draft });
-      expect(again.screen === 'playing' && again.run).toBe(flying.run);
-    },
-  );
-
-  it('goes back to build with the track kept on Build', () => {
-    expect(tap(score, 'build')).toEqual({ screen: 'build', draft: flying.draft });
+  it('stays put on a tap that is not a button', () => {
+    for (const button of [undefined, 'straight', 'undo', 'ride', 'next'] as const)
+      expect(tap(score, button)).toBe(score);
   });
 
-  it('rides the edited track, not the old run, after Build', () => {
+  it('goes back to build with the track kept on Fix track and on Levels', () => {
+    const kept = { screen: 'build', session: flying.session, draft: flying.draft };
+    expect(tap(score, 'build')).toEqual(kept);
+    expect(tap(score, 'levels')).toEqual(kept);
+  });
+
+  it('rides the edited track, not the old run, after Fix track', () => {
     const edited = tap(tap(tap(score, 'build'), 'undo'), 'ride');
     if (edited.screen !== 'playing') throw new Error('expected playback');
     expect(edited.draft.pieces).toEqual(CRASH_PIECES.slice(0, -1));
     expect(edited.run.nodes.length).toBeLessThan(flying.run.nodes.length);
   });
 
-  it.each([undefined, 'build', 'replay'] as const)('ignores the second tap of a double tap on %s', (button) => {
+  it.each([undefined, 'build', 'levels'] as const)('ignores the second tap of a double tap on %s', (button) => {
     expect(tap(skipped, button)).toBe(skipped);
     const almost = tick(skipped, SCORE_DWELL - 0.01);
     expect(tap(almost, button)).toBe(almost);
@@ -262,11 +257,78 @@ describe('score screen', () => {
     for (let frame = 0; frame <= SCORE_DWELL * 60; frame++) state = tick(state, 1 / 60);
     expect(SCORE_DWELL).toBe(0.5);
     expect(isScoreReady(state)).toBe(true);
-    expect(tap(state)).toMatchObject({ screen: 'playing', elapsed: 0 });
+    expect(tap(state, 'build')).toMatchObject({ screen: 'build' });
   });
 
   it('stops counting once ready', () => {
     expect(tick(score, 100)).toBe(score);
+  });
+
+  it('rates the ride against the goals of the level', () => {
+    const finished = tap(riding('straight'));
+    if (finished.screen !== 'score') throw new Error('expected the score');
+    expect(finished.evaluation).toEqual(evaluateStars(finished.session.level, finished.run.ride, finished.run.score));
+    expect(finished.evaluation.stars).toBeGreaterThanOrEqual(1);
+  });
+
+  it('gives no stars to a ride that did not finish', () => {
+    if (score.screen !== 'score') throw new Error('expected the score');
+    expect(score.run.ride.outcome).toBe('flew-off');
+    expect(score.evaluation).toEqual({ goals: [false, false, false], stars: 0 });
+  });
+});
+
+describe('leaving the level', () => {
+  it('returns from playback to build with the track kept, and counts no result', () => {
+    expect(back(flying)).toEqual({ screen: 'build', session: flying.session, draft: flying.draft });
+  });
+
+  it('returns from the score to build with the track kept', () => {
+    expect(back(score)).toEqual({ screen: 'build', session: flying.session, draft: flying.draft });
+    expect(back(skipped)).toEqual(back(score));
+  });
+
+  it('keeps the build screen as it is, so the app can still exit', () => {
+    const state = built('straight');
+    expect(back(state)).toBe(state);
+    expect(leaveLevel(state)).toEqual(state);
+  });
+
+  it('names Android back and the Levels button as the exits, but not a cancelled confirmation', () => {
+    const confirming = tap(built('straight', 'bump', 'straight'), 'clear');
+    expect([flying, built('straight'), score].map((state) => isExit(state, { type: 'back' }))).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    expect(isExit(confirming, { type: 'back' })).toBe(false);
+    expect(isExit(score, { type: 'tap', button: 'levels' })).toBe(true);
+    expect(isExit(skipped, { type: 'tap', button: 'levels' })).toBe(false);
+    expect(isExit(score, { type: 'tap', button: 'build' })).toBe(false);
+    expect(isExit(score, { type: 'tick', dt: 1 })).toBe(false);
+  });
+});
+
+describe('level rules', () => {
+  const small = startFlow(testSession(1));
+
+  it('limits the pieces to the budget and the allowed kinds of the level', () => {
+    const full = Array.from({ length: 4 }, (): PieceKind => 'straight').reduce<FlowState>(tap, small);
+    expect(full.draft.pieces).toHaveLength(4);
+    expect(tap(full, 'curve-down')).toBe(full);
+    expect(tap(small, 'bump')).toBe(small);
+    expect(isEnabled('bump', small.draft, small.session.context)).toBe(false);
+    expect(isEnabled('curve-down', small.draft, small.session.context)).toBe(true);
+  });
+
+  it('rides with the physics of the level', () => {
+    const slippery = { ...small.session.context, params: { ...small.session.context.params, gravity: 5 } };
+    const ride = (session: typeof small.session): number => {
+      const state = tap(tap({ ...small, session }, 'curve-down'), 'ride');
+      if (state.screen !== 'playing') throw new Error('expected playback');
+      return state.run.ride.topSpeed;
+    };
+    expect(ride({ ...small.session, context: slippery })).toBeLessThan(ride(small.session));
   });
 });
 
@@ -288,7 +350,11 @@ describe('isEnabled', () => {
     expect([isEnabled('confirm', initialFlow.draft), isEnabled('cancel', initialFlow.draft)]).toEqual([true, true]);
   });
 
-  it('keeps Build and replay available', () => {
-    expect([isEnabled('build', initialFlow.draft), isEnabled('replay', initialFlow.draft)]).toEqual([true, true]);
+  it('keeps the result buttons available', () => {
+    expect(['build', 'levels', 'next'].map((id) => isEnabled(id as ButtonId, initialFlow.draft))).toEqual([
+      true,
+      true,
+      true,
+    ]);
   });
 });

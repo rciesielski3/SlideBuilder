@@ -3,13 +3,18 @@ import {
   canAddPiece,
   canRide,
   clear,
-  emptyDraft,
+  DEFAULT_CONTEXT,
+  evaluateStars,
   needsRagdoll,
   playbackAt,
   rideDraft,
   undo,
   type DraftRun,
+  type LevelContext,
+  type LevelDef,
+  type LevelRef,
   type PieceKind,
+  type StarEvaluation,
   type TrackDraft,
 } from '../../core';
 
@@ -22,18 +27,37 @@ export const DISMOUNT_LINGER = 0.8;
 // clearing fewer pieces than this is cheap to redo, so it skips the confirmation
 export const CONFIRM_CLEAR_PIECES = 3;
 
-export type ButtonId = PieceKind | 'undo' | 'clear' | 'confirm' | 'cancel' | 'ride' | 'build' | 'replay';
+export type ButtonId = PieceKind | 'undo' | 'clear' | 'confirm' | 'cancel' | 'ride' | 'build' | 'levels' | 'next';
+
+export interface LevelSession {
+  readonly ref: LevelRef;
+  readonly level: LevelDef;
+  readonly context: LevelContext;
+}
 
 export type FlowState =
-  | { readonly screen: 'build'; readonly draft: TrackDraft; readonly confirmingClear?: true }
+  | {
+      readonly screen: 'build';
+      readonly session: LevelSession;
+      readonly draft: TrackDraft;
+      readonly confirmingClear?: true;
+    }
   | {
       readonly screen: 'playing';
+      readonly session: LevelSession;
       readonly draft: TrackDraft;
       readonly run: DraftRun;
       readonly elapsed: number;
       readonly crashFailed?: true;
     }
-  | { readonly screen: 'score'; readonly draft: TrackDraft; readonly run: DraftRun; readonly shown: number };
+  | {
+      readonly screen: 'score';
+      readonly session: LevelSession;
+      readonly draft: TrackDraft;
+      readonly run: DraftRun;
+      readonly shown: number;
+      readonly evaluation: StarEvaluation;
+    };
 
 export type FlowEvent =
   | { readonly type: 'tap'; readonly button?: ButtonId | undefined }
@@ -41,24 +65,52 @@ export type FlowEvent =
   | { readonly type: 'crashFailed' }
   | { readonly type: 'back' };
 
-export const initialFlow: FlowState = { screen: 'build', draft: emptyDraft };
+export const startFlow = (session: LevelSession): FlowState => ({ screen: 'build', session, draft: { pieces: [] } });
 
-export const isEnabled = (id: ButtonId, draft: TrackDraft): boolean => {
-  if (id === 'build' || id === 'replay' || id === 'confirm' || id === 'cancel') return true;
+export const isEnabled = (id: ButtonId, draft: TrackDraft, context: LevelContext = DEFAULT_CONTEXT): boolean => {
+  if (id === 'build' || id === 'levels' || id === 'next' || id === 'confirm' || id === 'cancel') return true;
   if (id === 'ride') return canRide(draft);
   if (id === 'clear') return clear(draft) !== draft;
-  return id === 'undo' ? undo(draft) !== draft : canAddPiece(draft, id);
+  return id === 'undo' ? undo(draft) !== draft : canAddPiece(draft, id, context);
 };
 
-const play = (draft: TrackDraft, run: DraftRun): FlowState => ({ screen: 'playing', draft, run, elapsed: 0 });
+const play = ({ session, draft }: { session: LevelSession; draft: TrackDraft }, run: DraftRun): FlowState => ({
+  screen: 'playing',
+  session,
+  draft,
+  run,
+  elapsed: 0,
+});
 
-const showScore = (draft: TrackDraft, run: DraftRun): FlowState => ({ screen: 'score', draft, run, shown: 0 });
+const showScore = (
+  { session, draft }: { session: LevelSession; draft: TrackDraft },
+  run: DraftRun,
+): Extract<FlowState, { screen: 'score' }> => ({
+  screen: 'score',
+  session,
+  draft,
+  run,
+  shown: 0,
+  evaluation: evaluateStars(session.level, run.ride, run.score),
+});
+
+// where Android back and the Levels button return to; the level select screen takes this over
+export const leaveLevel = ({ session, draft }: { session: LevelSession; draft: TrackDraft }): FlowState => ({
+  screen: 'build',
+  session,
+  draft,
+});
 
 export const isScoreReady = (state: FlowState): boolean => state.screen === 'score' && state.shown >= SCORE_DWELL;
 
+export const isExit = (state: FlowState, event: FlowEvent): boolean =>
+  event.type === 'back'
+    ? state.screen !== 'build' || state.confirmingClear !== true
+    : state.screen === 'score' && isScoreReady(state) && event.type === 'tap' && event.button === 'levels';
+
 const confirmClear = (state: Extract<FlowState, { screen: 'build' }>, button: ButtonId | undefined): FlowState => {
-  if (button === 'confirm') return { screen: 'build', draft: clear(state.draft) };
-  return button === 'cancel' ? { screen: 'build', draft: state.draft } : state;
+  if (button === 'confirm') return { screen: 'build', session: state.session, draft: clear(state.draft) };
+  return button === 'cancel' ? leaveLevel(state) : state;
 };
 
 const edit = (
@@ -66,12 +118,13 @@ const edit = (
   button: ButtonId | undefined,
   preparedRun?: DraftRun,
 ): FlowState => {
-  const { draft } = state;
+  const { draft, session } = state;
   if (state.confirmingClear) return confirmClear(state, button);
   if (
     button === undefined ||
     button === 'build' ||
-    button === 'replay' ||
+    button === 'levels' ||
+    button === 'next' ||
     button === 'confirm' ||
     button === 'cancel'
   ) {
@@ -80,29 +133,29 @@ const edit = (
   if (button === 'clear') {
     if (!isEnabled(button, draft)) return state;
     return draft.pieces.length >= CONFIRM_CLEAR_PIECES
-      ? { screen: 'build', draft, confirmingClear: true }
-      : { screen: 'build', draft: clear(draft) };
+      ? { screen: 'build', session, draft, confirmingClear: true }
+      : { screen: 'build', session, draft: clear(draft) };
   }
   if (button === 'ride') {
-    const run = preparedRun ?? rideDraft(draft);
-    return run ? play(draft, run) : state;
+    const run = preparedRun ?? rideDraft(draft, session.context);
+    return run ? play(state, run) : state;
   }
-  const next = button === 'undo' ? undo(draft) : addPiece(draft, button);
-  return next === draft ? state : { screen: 'build', draft: next };
+  const next = button === 'undo' ? undo(draft) : addPiece(draft, button, session.context);
+  return next === draft ? state : { screen: 'build', session, draft: next };
 };
 
 export const reduceFlow = (state: FlowState, event: FlowEvent, preparedRun?: DraftRun): FlowState => {
   switch (state.screen) {
     case 'build':
-      if (event.type === 'back') return state.confirmingClear ? { screen: 'build', draft: state.draft } : state;
+      if (event.type === 'back') return state.confirmingClear ? leaveLevel(state) : state;
       return event.type === 'tap' ? edit(state, event.button, preparedRun) : state;
     case 'playing': {
-      const { draft, run } = state;
-      if (event.type === 'back') return state;
+      const { run } = state;
+      if (event.type === 'back') return leaveLevel(state);
       if (event.type === 'crashFailed') return { ...state, crashFailed: true };
-      if (event.type === 'tap') return showScore(draft, run);
+      if (event.type === 'tap') return showScore(state, run);
       const elapsed = state.elapsed + event.dt;
-      if (state.crashFailed && elapsed >= run.ride.time) return showScore(draft, run);
+      if (state.crashFailed && elapsed >= run.ride.time) return showScore(state, run);
       if (needsRagdoll(run.ride) && run.crash === undefined && !state.crashFailed) {
         return { ...state, elapsed: Math.min(elapsed, run.ride.time) };
       }
@@ -110,12 +163,12 @@ export const reduceFlow = (state: FlowState, event: FlowEvent, preparedRun?: Dra
       const done =
         playbackAt(run.ride, run.crash, elapsed, run.params.gravity).phase === 'done' &&
         elapsed >= run.ride.time + lingers;
-      return done ? showScore(draft, run) : { ...state, elapsed };
+      return done ? showScore(state, run) : { ...state, elapsed };
     }
     case 'score':
-      if (event.type === 'crashFailed' || event.type === 'back') return state;
+      if (event.type === 'crashFailed') return state;
+      if (event.type === 'back') return leaveLevel(state);
       if (event.type === 'tick') return isScoreReady(state) ? state : { ...state, shown: state.shown + event.dt };
-      if (!isScoreReady(state)) return state;
-      return event.button === 'build' ? { screen: 'build', draft: state.draft } : play(state.draft, state.run);
+      return isScoreReady(state) && (event.button === 'build' || event.button === 'levels') ? leaveLevel(state) : state;
   }
 };

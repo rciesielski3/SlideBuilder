@@ -27,3 +27,23 @@ export const isLevelUnlocked = (
   const previous = world.levels[levelIndex - 1];
   return previous !== undefined && (progress.levels[previous.id]?.stars ?? 0) >= 1;
 };
+
+export interface LevelRef {
+  readonly worldId: string;
+  readonly levelIndex: number;
+}
+
+export const nextLevel = (worlds: readonly WorldDef[], ref: LevelRef, progress: Progress): LevelRef | undefined => {
+  const next = { worldId: ref.worldId, levelIndex: ref.levelIndex + 1 };
+  return isLevelUnlocked(worlds, next.worldId, next.levelIndex, progress) ? next : undefined;
+};
+
+export const entryLevel = (worlds: readonly WorldDef[], progress: Progress): LevelRef => {
+  for (const world of worlds) {
+    const levelIndex = world.levels.findIndex(
+      (level, i) => (progress.levels[level.id]?.stars ?? 0) < 3 && isLevelUnlocked(worlds, world.id, i, progress),
+    );
+    if (levelIndex !== -1) return { worldId: world.id, levelIndex };
+  }
+  return { worldId: worlds[0]?.id ?? '', levelIndex: 0 };
+};
