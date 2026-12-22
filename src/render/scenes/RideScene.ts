@@ -191,9 +191,10 @@ export class RideScene extends Phaser.Scene {
       (error: unknown) => {
         if (this.activeRagdollRequestId !== requestId) return;
         this.activeRagdollRequestId = undefined;
-        const state = this.state;
-        if (this.runToken !== runToken || state.screen !== 'playing' || state.run !== run) return;
+        if (this.runToken !== runToken) return;
         logRagdollWorkerError(error);
+        const state = this.state;
+        if (state.screen !== 'playing' || state.run !== run) return;
         this.dispatch({ type: 'crashFailed' });
       },
     );
