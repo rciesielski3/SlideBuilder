@@ -5,13 +5,15 @@ updates:
     schedule:
       interval: weekly
     commit-message:
-      prefix: build(deps)
+      prefix: build
+      prefix-development: build
+      include: scope
     ignore:
       - dependency-name: '*'
         update-types:
           - version-update:semver-major
     groups:
-      minor-and-patch:
+      dep:
         update-types:
           - minor
           - patch
@@ -20,13 +22,14 @@ updates:
     schedule:
       interval: weekly
     commit-message:
-      prefix: build(deps)
+      prefix: build
+      include: scope
     ignore:
       - dependency-name: '*'
         update-types:
           - version-update:semver-major
     groups:
-      minor-and-patch:
+      dep:
         update-types:
           - minor
           - patch
@@ -35,7 +38,8 @@ updates:
     schedule:
       interval: weekly
     commit-message:
-      prefix: ci(deps)
+      prefix: ci
+      include: scope
     groups:
       actions:
         patterns:
