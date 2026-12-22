@@ -12,6 +12,7 @@ export const PALETTE = {
   arm: 0xc44d24,
   star: 0xf4b400,
   fail: 0xd62828,
+  muted: 0x8f6f7e,
 } as const;
 
 export const css = (colour: number): string => `#${colour.toString(16).padStart(6, '0')}`;

@@ -5,6 +5,7 @@ import type { Button } from './utils/layout';
 export interface DebugState {
   readonly scene: string;
   readonly screen: FlowState['screen'];
+  readonly confirmingClear: boolean;
   readonly pieceCount: number;
   readonly pieces: readonly PieceKind[];
   readonly rides: number;

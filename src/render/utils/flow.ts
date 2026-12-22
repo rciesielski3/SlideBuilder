@@ -1,6 +1,7 @@
 import {
   addPiece,
   canRide,
+  clear,
   emptyDraft,
   needsRagdoll,
   playbackAt,
@@ -17,10 +18,13 @@ export const SCORE_DWELL = 0.5;
 // keeps the standing rider and the dismount cue on screen before the score card covers them
 export const DISMOUNT_LINGER = 0.8;
 
-export type ButtonId = PieceKind | 'undo' | 'ride' | 'build' | 'replay';
+// clearing fewer pieces than this is cheap to redo, so it skips the confirmation
+export const CONFIRM_CLEAR_PIECES = 3;
+
+export type ButtonId = PieceKind | 'undo' | 'clear' | 'confirm' | 'cancel' | 'ride' | 'build' | 'replay';
 
 export type FlowState =
-  | { readonly screen: 'build'; readonly draft: TrackDraft }
+  | { readonly screen: 'build'; readonly draft: TrackDraft; readonly confirmingClear?: true }
   | {
       readonly screen: 'playing';
       readonly draft: TrackDraft;
@@ -33,13 +37,15 @@ export type FlowState =
 export type FlowEvent =
   | { readonly type: 'tap'; readonly button?: ButtonId | undefined }
   | { readonly type: 'tick'; readonly dt: number }
-  | { readonly type: 'crashFailed' };
+  | { readonly type: 'crashFailed' }
+  | { readonly type: 'back' };
 
 export const initialFlow: FlowState = { screen: 'build', draft: emptyDraft };
 
 export const isEnabled = (id: ButtonId, draft: TrackDraft): boolean => {
-  if (id === 'build' || id === 'replay') return true;
+  if (id === 'build' || id === 'replay' || id === 'confirm' || id === 'cancel') return true;
   if (id === 'ride') return canRide(draft);
+  if (id === 'clear') return clear(draft) !== draft;
   return (id === 'undo' ? undo(draft) : addPiece(draft, id)) !== draft;
 };
 
@@ -49,9 +55,33 @@ const showScore = (draft: TrackDraft, run: DraftRun): FlowState => ({ screen: 's
 
 export const isScoreReady = (state: FlowState): boolean => state.screen === 'score' && state.shown >= SCORE_DWELL;
 
-const edit = (state: FlowState, button: ButtonId | undefined, preparedRun?: DraftRun): FlowState => {
+const confirmClear = (state: Extract<FlowState, { screen: 'build' }>, button: ButtonId | undefined): FlowState => {
+  if (button === 'confirm') return { screen: 'build', draft: clear(state.draft) };
+  return button === 'cancel' ? { screen: 'build', draft: state.draft } : state;
+};
+
+const edit = (
+  state: Extract<FlowState, { screen: 'build' }>,
+  button: ButtonId | undefined,
+  preparedRun?: DraftRun,
+): FlowState => {
   const { draft } = state;
-  if (button === undefined || button === 'build' || button === 'replay') return state;
+  if (state.confirmingClear) return confirmClear(state, button);
+  if (
+    button === undefined ||
+    button === 'build' ||
+    button === 'replay' ||
+    button === 'confirm' ||
+    button === 'cancel'
+  ) {
+    return state;
+  }
+  if (button === 'clear') {
+    if (!isEnabled(button, draft)) return state;
+    return draft.pieces.length >= CONFIRM_CLEAR_PIECES
+      ? { screen: 'build', draft, confirmingClear: true }
+      : { screen: 'build', draft: clear(draft) };
+  }
   if (button === 'ride') {
     const run = preparedRun ?? rideDraft(draft);
     return run ? play(draft, run) : state;
@@ -63,9 +93,11 @@ const edit = (state: FlowState, button: ButtonId | undefined, preparedRun?: Draf
 export const reduceFlow = (state: FlowState, event: FlowEvent, preparedRun?: DraftRun): FlowState => {
   switch (state.screen) {
     case 'build':
+      if (event.type === 'back') return state.confirmingClear ? { screen: 'build', draft: state.draft } : state;
       return event.type === 'tap' ? edit(state, event.button, preparedRun) : state;
     case 'playing': {
       const { draft, run } = state;
+      if (event.type === 'back') return state;
       if (event.type === 'crashFailed') return { ...state, crashFailed: true };
       if (event.type === 'tap') return showScore(draft, run);
       const elapsed = state.elapsed + event.dt;
@@ -78,7 +110,7 @@ export const reduceFlow = (state: FlowState, event: FlowEvent, preparedRun?: Dra
       return done ? showScore(draft, run) : { ...state, elapsed };
     }
     case 'score':
-      if (event.type === 'crashFailed') return state;
+      if (event.type === 'crashFailed' || event.type === 'back') return state;
       if (event.type === 'tick') return isScoreReady(state) ? state : { ...state, shown: state.shown + event.dt };
       if (!isScoreReady(state)) return state;
       return event.button === 'build' ? { screen: 'build', draft: state.draft } : play(state.draft, state.run);

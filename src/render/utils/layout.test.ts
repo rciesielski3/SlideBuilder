@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   buttonLayout,
   cardLayout,
+  CLEAR_GAP,
+  confirmLayout,
   hitButton,
   hudLayout,
   hudStrips,
@@ -50,8 +52,16 @@ describe.each(cases)('HUD on a $width x $height screen with insets $safe', ({ wi
     height: height - Math.max(MIN_INSET, safe.top) - Math.max(MIN_INSET, safe.bottom),
   };
 
-  it('offers the four pieces, undo and ride inside the bottom bar', () => {
-    expect(hud.barButtons.map((b) => b.id)).toEqual(['straight', 'curve-down', 'curve-up', 'bump', 'undo', 'ride']);
+  it('offers the four pieces, undo, clear and ride inside the bottom bar', () => {
+    expect(hud.barButtons.map((b) => b.id)).toEqual([
+      'straight',
+      'curve-down',
+      'curve-up',
+      'bump',
+      'undo',
+      'clear',
+      'ride',
+    ]);
     for (const b of hud.barButtons) expect(contains(hud.bottomBar, b)).toBe(true);
     expect(contains(hud.bottomBar, hud.barPanel)).toBe(true);
   });
@@ -75,6 +85,32 @@ describe.each(cases)('HUD on a $width x $height screen with insets $safe', ({ wi
     expect(ride.x + ride.width).toBe(inSafeArea.x + inSafeArea.width);
     for (const b of tools) expect(ride.x - (b.x + b.width)).toBeGreaterThanOrEqual(RIDE_GAP);
     expect(overlap(ride, hud.barPanel)).toBe(false);
+  });
+
+  it('sets Clear apart at the left, away from the tools and Ride', () => {
+    const clear = hud.barButtons.find((b) => b.id === 'clear');
+    const ride = hud.barButtons.find((b) => b.id === 'ride');
+    if (!clear || !ride) throw new Error('no clear or ride button');
+    expect(clear.x).toBe(inSafeArea.x);
+    expect(clear.x + clear.width).toBeLessThan(ride.x);
+    for (const b of hud.barButtons.filter((t) => t.id !== 'clear' && t.id !== 'ride')) {
+      expect(b.x - (clear.x + clear.width)).toBeGreaterThanOrEqual(CLEAR_GAP);
+    }
+    expect(overlap(clear, hud.barPanel)).toBe(false);
+  });
+
+  it('centres the confirmation with its two buttons inside the safe area', () => {
+    const { card: modal, buttons, icons, labels } = confirmLayout(size, safe);
+    expect(contains(inSafeArea, modal)).toBe(true);
+    expect(buttons.map((b) => b.id)).toEqual(['cancel', 'confirm']);
+    expect(overlap(buttons[0] as Rect, buttons[1] as Rect)).toBe(false);
+    for (const b of buttons) {
+      expect(contains(modal, b)).toBe(true);
+      expect(Math.min(b.width, b.height)).toBeGreaterThanOrEqual(64);
+      if (b.id !== 'cancel' && b.id !== 'confirm') throw new Error(`unexpected ${b.id}`);
+      expect(contains(b, { ...icons[b.id], width: 0, height: 0 })).toBe(true);
+      expect(contains(b, { ...labels[b.id], width: 0, height: 0 })).toBe(true);
+    }
   });
 
   it('keeps the top texts in the top bar and apart', () => {
@@ -152,17 +188,17 @@ describe('piece grid', () => {
   const rows = (width: number): number =>
     new Set(
       hudLayout({ width, height: 800 }, none)
-        .barButtons.filter((b) => b.id !== 'ride')
+        .barButtons.filter((b) => b.id !== 'ride' && b.id !== 'clear')
         .map((b) => b.y),
     ).size;
 
-  it('wraps into two rows instead of shrinking on a narrow screen', () => {
-    expect([rows(844), rows(480), rows(479), rows(390)]).toEqual([1, 1, 2, 2]);
+  it('wraps into rows instead of shrinking on a narrow screen', () => {
+    expect([rows(844), rows(560), rows(559), rows(390)]).toEqual([1, 1, 2, 3]);
   });
 
   it('takes the bar height from the grid', () => {
     expect(hudLayout({ width: 844, height: 390 }, none).bottomBar.height).toBe(96);
-    expect(hudLayout({ width: 390, height: 844 }, none).bottomBar.height).toBe(152);
+    expect(hudLayout({ width: 390, height: 844 }, none).bottomBar.height).toBe(224);
   });
 });
 
@@ -181,6 +217,10 @@ describe('buttonLayout', () => {
     expect(hitButton(score, { x: 400, y: 120 })).not.toBe('build');
   });
 
+  it('shows only the confirmation buttons while confirming a clear', () => {
+    expect(buttonLayout('build', size, none, true).map((b) => b.id)).toEqual(['cancel', 'confirm']);
+  });
+
   it('hits nothing outside a target', () => {
     const [first] = buttonLayout('build', size, none);
     if (!first) throw new Error('expected buttons');
@@ -188,5 +228,21 @@ describe('buttonLayout', () => {
     expect(hitButton([first], { x: first.x, y: first.y - 1 })).toBeUndefined();
     expect(hitButton([first], { x: first.x + first.width, y: first.y })).toBeUndefined();
     expect(hitButton([first], { x: first.x, y: first.y + first.height })).toBeUndefined();
+  });
+});
+
+describe('640 x 360 screen', () => {
+  const size = { width: 640, height: 360 };
+  const hud = hudLayout(size, none);
+
+  it('keeps every build button on one row, Clear left of the tools and Ride at the right', () => {
+    expect(new Set(hud.barButtons.filter((b) => b.id !== 'ride').map((b) => b.y)).size).toBe(1);
+    const x = (id: string): number => hud.barButtons.find((b) => b.id === id)?.x ?? Number.NaN;
+    expect(x('clear')).toBeLessThan(x('straight'));
+    expect(x('undo')).toBeLessThan(x('ride'));
+  });
+
+  it('leaves room for the world above the bottom bar', () => {
+    expect(hud.bottomBar.y - hud.topBar.height).toBeGreaterThanOrEqual(200);
   });
 });

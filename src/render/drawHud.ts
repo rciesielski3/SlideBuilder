@@ -3,7 +3,7 @@ import { vectors, type Gfx } from './draw';
 import { PALETTE } from './theme';
 import type { ButtonId } from './utils/flow';
 import { BUTTON_ICONS, type IconId } from './utils/icons';
-import type { Button, CardLayout, Rect } from './utils/layout';
+import type { Button, CardLayout, ConfirmLayout, Rect } from './utils/layout';
 import { pieceIcon } from './utils/pieceIcon';
 import type { Size } from './utils/view';
 
@@ -12,6 +12,8 @@ const PANEL_ALPHA = 0.75;
 const BACKDROP_ALPHA = 0.55;
 const DISABLED_ALPHA = 0.3;
 const ICON_SIZE = 48;
+
+const FILLS: Partial<Record<ButtonId, number>> = { ride: PALETTE.go, clear: PALETTE.muted };
 
 export interface ButtonLook {
   readonly isDimmed: (id: ButtonId) => boolean;
@@ -57,6 +59,25 @@ const drawIcon = (gfx: Gfx, icon: IconId, centre: Point, alpha: number): void =>
         [-2, 16],
       ]);
       return;
+    case 'trash':
+      gfx.lineStyle(5, PALETTE.surface, alpha).lineBetween(x - 15, y - 12, x + 15, y - 12);
+      gfx.lineBetween(x - 5, y - 12, x - 5, y - 19).lineBetween(x + 5, y - 12, x + 5, y - 19);
+      gfx.lineBetween(x - 5, y - 19, x + 5, y - 19);
+      polygon(gfx, centre, PALETTE.surface, alpha, [
+        [-11, -7],
+        [11, -7],
+        [8, 19],
+        [-8, 19],
+      ]);
+      return;
+    case 'check':
+      gfx.lineStyle(8, PALETTE.go, alpha).lineBetween(x - 14, y + 2, x - 4, y + 12);
+      gfx.lineBetween(x - 4, y + 12, x + 16, y - 12);
+      return;
+    case 'cross':
+      gfx.lineStyle(8, PALETTE.ink, alpha);
+      gfx.lineBetween(x - 12, y - 12, x + 12, y + 12).lineBetween(x - 12, y + 12, x + 12, y - 12);
+      return;
     case 'hammer':
       gfx.lineStyle(7, PALETTE.ink, alpha).lineBetween(x - 14, y + 16, x + 4, y - 2);
       polygon(gfx, centre, PALETTE.track, alpha, [
@@ -88,7 +109,7 @@ export const drawButtons = (
 ): void => {
   for (const { id, x, y, width, height } of buttons) {
     const alpha = isDimmed(id) ? DISABLED_ALPHA : 1;
-    const fill = id === 'ride' ? PALETTE.go : PALETTE.surface;
+    const fill = FILLS[id] ?? PALETTE.surface;
     gfx.fillStyle(id === pressed ? PALETTE.head : fill, alpha).fillRoundedRect(x, y, width, height, RADIUS);
     gfx.lineStyle(2, PALETTE.ink, alpha).strokeRoundedRect(x, y, width, height, RADIUS);
     drawIcon(gfx, BUTTON_ICONS[id], icons[id] ?? { x: x + width / 2, y: y + height / 2 }, alpha);
@@ -126,8 +147,16 @@ const drawOutcome = (gfx: Gfx, outcome: Outcome, centre: Point): void => {
   }
 };
 
-export const drawCard = (gfx: Gfx, screen: Size, { card }: CardLayout, result: Outcome, icon: Point): void => {
+const drawModal = (gfx: Gfx, screen: Size, { x, y, width, height }: Rect): void => {
   gfx.fillStyle(PALETTE.ink, BACKDROP_ALPHA).fillRect(0, 0, screen.width, screen.height);
-  gfx.fillStyle(PALETTE.surface, 1).fillRoundedRect(card.x, card.y, card.width, card.height, RADIUS);
+  gfx.fillStyle(PALETTE.surface, 1).fillRoundedRect(x, y, width, height, RADIUS);
+};
+
+export const drawCard = (gfx: Gfx, screen: Size, { card }: CardLayout, result: Outcome, icon: Point): void => {
+  drawModal(gfx, screen, card);
   drawOutcome(gfx, result, icon);
+};
+
+export const drawConfirm = (gfx: Gfx, screen: Size, { card }: ConfirmLayout): void => {
+  drawModal(gfx, screen, card);
 };

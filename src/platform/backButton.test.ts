@@ -13,10 +13,12 @@ vi.mock('@capacitor/app', () => ({ App: { addListener: mocks.addListener, exitAp
 
 const WINDOW_MS = 2000;
 
-const setup = (): { onHint: () => void; press: () => void; advance: (ms: number) => void; cleanup: () => void } => {
+const setup = (
+  handled = false,
+): { onHint: () => void; press: () => void; advance: (ms: number) => void; cleanup: () => void } => {
   let time = 0;
   const onHint = vi.fn<() => void>();
-  const cleanup = registerBackToExit({ onHint, now: () => time, windowMs: WINDOW_MS });
+  const cleanup = registerBackToExit({ onHint, onBack: () => handled, now: () => time, windowMs: WINDOW_MS });
   return {
     onHint,
     cleanup,
@@ -63,6 +65,14 @@ describe('registerBackToExit', () => {
     advance(1);
     press();
     expect(mocks.exitApp).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the exit window alone when the screen handles back itself', () => {
+    const { press, onHint } = setup(true);
+    press();
+    press();
+    expect(onHint).not.toHaveBeenCalled();
+    expect(mocks.exitApp).not.toHaveBeenCalled();
   });
 
   it('removes the listener on cleanup', async () => {
