@@ -268,7 +268,8 @@ describe('result buttons', () => {
     for (const b of buttons) expect(Math.min(b.width, b.height)).toBeGreaterThanOrEqual(64);
     const gaps = buttons.slice(1).map((b, i) => b.x - ((buttons[i]?.x ?? 0) + (buttons[i]?.width ?? 0)));
     expect(new Set(gaps).size).toBe(1);
-    expect(buttons[0]?.x).toBe(card.x + (gaps[0] ?? 0));
+    expect(buttons[0]?.x).toBe(card.x + 16);
+    expect(gaps[0] ?? 0).toBeGreaterThan(0);
   });
 });
 

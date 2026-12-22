@@ -12,9 +12,10 @@ export const MIN_INSET = 8;
 const MAX_GAP = 16;
 const PADDING = 8;
 const TOP_ROW_HEIGHT = 48;
-const SPEED_WIDTH = 216;
-const COUNT_WIDTH = 88;
-const CARD_WIDTH = 400;
+const SPEED_WIDTH = 232;
+const COUNT_WIDTH = 84;
+const CARD_WIDTH = 456;
+const BUTTON_GAP = 8;
 const CARD_HEIGHT = 280;
 const CONFIRM_HEIGHT = 176;
 const CARD_PADDING = 16;
@@ -23,8 +24,8 @@ const BUTTON_LABEL_SHIFT_X = 20;
 const OUTCOME_ICON_WIDTH = 40;
 const OUTCOME_GAP = 12;
 const GOAL_COUNT = 3;
-const GOAL_ICON_X = 16;
-const GOAL_TEXT_X = 34;
+const GOAL_ICON_X = 12;
+const GOAL_TEXT_X = 26;
 const STAR_SPACING = 48;
 const CHECK_MARK_X = 40;
 const CHECK_TEXT_X = 56;
@@ -128,7 +129,7 @@ export const hudLayout = (screen: Size, safeArea: Insets, pieces: readonly Piece
     height: TOP_ROW_HEIGHT,
   };
   const count = { ...speed, x: speed.x + SPEED_WIDTH - COUNT_WIDTH, width: COUNT_WIDTH };
-  const goalWidth = Math.floor((count.x - PADDING - safe.left) / GOAL_COUNT);
+  const goalWidth = Math.floor((count.x - safe.left) / GOAL_COUNT);
   return {
     safe,
     topBar: { x: 0, y: 0, width: screen.width, height: safe.top + TOP_ROW_HEIGHT },
@@ -178,10 +179,10 @@ const modalRect = (screen: Size, safeArea: Insets, height: number): Rect => {
 };
 
 const modalButton = (card: Rect, id: ButtonId, column: number, columns = 2): Button => {
-  const width = (card.width - (columns + 1) * CARD_PADDING) / columns;
+  const width = (card.width - 2 * CARD_PADDING - (columns - 1) * BUTTON_GAP) / columns;
   return {
     id,
-    x: card.x + CARD_PADDING + column * (width + CARD_PADDING),
+    x: card.x + CARD_PADDING + column * (width + BUTTON_GAP),
     y: card.y + card.height - CARD_PADDING - BUTTON_SIZE,
     width,
     height: BUTTON_SIZE,

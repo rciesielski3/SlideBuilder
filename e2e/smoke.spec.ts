@@ -138,7 +138,8 @@ test('goes on to level 2 with Next and counts the attempt of a fixed track once'
   for (const id of reference) await tapButton(page, id);
   await tapButton(page, 'ride');
   await tapAnywhere(page);
-  await expectState(page, { screen: 'score', scoreReady: true }, SKIP_TIMEOUT_MS);
+  await expectState(page, { screen: 'score' }, SKIP_TIMEOUT_MS);
+  await expectState(page, { scoreReady: true });
   await tapButton(page, 'next');
   await expectState(page, { screen: 'build', levelId: 'w1-l02', pieceCount: 0 });
   await expectState(page, { progress: { levels: { 'w1-l01': { attempts: 1 } } } });
