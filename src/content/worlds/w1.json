@@ -1,0 +1,325 @@
+{
+  "schemaVersion": 1,
+  "id": "w1",
+  "order": 1,
+  "name": "Plac zabaw",
+  "theme": "playground",
+  "pieces": [
+    "straight",
+    "curve-down",
+    "curve-up",
+    "bump"
+  ],
+  "unlock": {
+    "minStars": 0
+  },
+  "levels": [
+    {
+      "id": "w1-l01",
+      "name": "Pierwszy zjazd",
+      "budget": 3,
+      "pieces": [
+        "straight",
+        "curve-down"
+      ],
+      "stars": [
+        {
+          "type": "finish"
+        },
+        {
+          "type": "minTopSpeed",
+          "value": 7.8
+        },
+        {
+          "type": "minScore",
+          "value": 265
+        }
+      ],
+      "reference": [
+        "curve-down",
+        "straight",
+        "curve-down"
+      ]
+    },
+    {
+      "id": "w1-l02",
+      "name": "Na nogi!",
+      "budget": 4,
+      "pieces": [
+        "straight",
+        "curve-down",
+        "curve-up"
+      ],
+      "stars": [
+        {
+          "type": "finish"
+        },
+        {
+          "type": "landOnFeet"
+        },
+        {
+          "type": "minScore",
+          "value": 330
+        }
+      ],
+      "reference": [
+        "curve-down",
+        "curve-up",
+        "curve-down",
+        "straight"
+      ]
+    },
+    {
+      "id": "w1-l03",
+      "name": "Szybciej!",
+      "budget": 6,
+      "pieces": [
+        "straight",
+        "curve-down",
+        "curve-up"
+      ],
+      "stars": [
+        {
+          "type": "finish"
+        },
+        {
+          "type": "minTopSpeed",
+          "value": 8
+        },
+        {
+          "type": "minScore",
+          "value": 435
+        }
+      ],
+      "reference": [
+        "curve-down",
+        "straight",
+        "curve-down",
+        "curve-down",
+        "straight",
+        "straight"
+      ],
+      "reward": {
+        "kind": "skin",
+        "id": "cap",
+        "when": "complete"
+      }
+    },
+    {
+      "id": "w1-l04",
+      "name": "Pierwszy hop",
+      "budget": 6,
+      "stars": [
+        {
+          "type": "finish"
+        },
+        {
+          "type": "minHops",
+          "value": 1
+        },
+        {
+          "type": "minScore",
+          "value": 550
+        }
+      ],
+      "reference": [
+        "bump",
+        "bump",
+        "curve-down",
+        "bump",
+        "bump",
+        "curve-up"
+      ]
+    },
+    {
+      "id": "w1-l05",
+      "name": "Miękkie lądowanie",
+      "budget": 7,
+      "stars": [
+        {
+          "type": "finish"
+        },
+        {
+          "type": "landOnFeet"
+        },
+        {
+          "type": "minScore",
+          "value": 550
+        }
+      ],
+      "reference": [
+        "bump",
+        "bump",
+        "curve-up",
+        "bump",
+        "curve-up",
+        "bump",
+        "curve-down"
+      ]
+    },
+    {
+      "id": "w1-l06",
+      "name": "Błyskawica",
+      "budget": 8,
+      "stars": [
+        {
+          "type": "finish"
+        },
+        {
+          "type": "maxTime",
+          "value": 5.3
+        },
+        {
+          "type": "minScore",
+          "value": 700
+        }
+      ],
+      "reference": [
+        "bump",
+        "bump",
+        "curve-down",
+        "bump",
+        "bump",
+        "bump",
+        "bump",
+        "straight"
+      ],
+      "reward": {
+        "kind": "skin",
+        "id": "hoodie",
+        "when": "complete"
+      }
+    },
+    {
+      "id": "w1-l07",
+      "name": "Podwójny hop",
+      "budget": 9,
+      "stars": [
+        {
+          "type": "finish"
+        },
+        {
+          "type": "minHops",
+          "value": 2
+        },
+        {
+          "type": "minScore",
+          "value": 810
+        }
+      ],
+      "reference": [
+        "bump",
+        "bump",
+        "curve-down",
+        "bump",
+        "curve-down",
+        "bump",
+        "bump",
+        "bump",
+        "straight"
+      ]
+    },
+    {
+      "id": "w1-l08",
+      "name": "Rekord prędkości",
+      "budget": 10,
+      "stars": [
+        {
+          "type": "finish"
+        },
+        {
+          "type": "minTopSpeed",
+          "value": 11.5
+        },
+        {
+          "type": "minScore",
+          "value": 870
+        }
+      ],
+      "reference": [
+        "curve-down",
+        "bump",
+        "bump",
+        "curve-down",
+        "curve-down",
+        "bump",
+        "bump",
+        "bump",
+        "bump",
+        "curve-up"
+      ],
+      "reward": {
+        "kind": "skin",
+        "id": "ponytail",
+        "when": "complete"
+      }
+    },
+    {
+      "id": "w1-l09",
+      "name": "Potrójny hop",
+      "budget": 11,
+      "stars": [
+        {
+          "type": "finish"
+        },
+        {
+          "type": "minHops",
+          "value": 3
+        },
+        {
+          "type": "minScore",
+          "value": 1000
+        }
+      ],
+      "reference": [
+        "curve-down",
+        "bump",
+        "bump",
+        "curve-down",
+        "bump",
+        "curve-up",
+        "bump",
+        "bump",
+        "bump",
+        "curve-up",
+        "bump"
+      ]
+    },
+    {
+      "id": "w1-l10",
+      "name": "Wielki finał",
+      "budget": 12,
+      "stars": [
+        {
+          "type": "finish"
+        },
+        {
+          "type": "landOnFeet"
+        },
+        {
+          "type": "minScore",
+          "value": 1050
+        }
+      ],
+      "reference": [
+        "bump",
+        "bump",
+        "curve-up",
+        "bump",
+        "straight",
+        "straight",
+        "bump",
+        "bump",
+        "curve-up",
+        "bump",
+        "bump",
+        "curve-up"
+      ],
+      "reward": {
+        "kind": "skin",
+        "id": "crown",
+        "when": "threeStars"
+      }
+    }
+  ]
+}
