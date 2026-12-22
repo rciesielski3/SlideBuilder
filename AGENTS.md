@@ -14,7 +14,7 @@ Imported by `CLAUDE.md`. Agent definitions live in `.claude/agents/`.
 ## Commands
 
 - `pnpm dev`: Vite dev server (desktop browser, hot reload).
-- `pnpm verify`: format check, lint, typecheck (app, core, node), unit tests with coverage, build, agent validation.
+- `pnpm verify`: version consistency check, format check, lint, typecheck (app, core, node), unit tests with coverage, build, agent validation.
 - `pnpm test:e2e`: Playwright smoke test against a production build.
 - `pnpm sim:report [seed] [count]`: outcome, score and dismount stats over seeded random tracks; not part of `verify`.
 - `pnpm levels:report [level id...] [--suggest]`: enumerates every legal track of each level in `src/content/worlds` (parallel, minutes for the largest levels); star shares vs difficulty targets, suggested `minScore`, reference and margin, bump-dominance check; `--suggest` prints only the suggested thresholds; not part of `verify`.
