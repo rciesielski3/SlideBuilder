@@ -9,3 +9,4 @@ export * from './utils/offsetRight';
 export * from './demo';
 export * from './draft';
 export * from './levels';
+export * from './progress';
