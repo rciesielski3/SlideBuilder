@@ -17,6 +17,7 @@ Imported by `CLAUDE.md`. Agent definitions live in `.claude/agents/`.
 - `pnpm verify`: format check, lint, typecheck (app, core, node), unit tests with coverage, build, agent validation.
 - `pnpm test:e2e`: Playwright smoke test against a production build.
 - `pnpm sim:report [seed] [count]`: outcome, score and dismount stats over seeded random tracks; not part of `verify`.
+- `pnpm levels:report [level id...] [--suggest]`: enumerates every legal track of each level in `src/content/worlds` (parallel, minutes for the largest levels); star shares vs difficulty targets, suggested `minScore`, reference and margin, bump-dominance check; `--suggest` prints only the suggested thresholds; not part of `verify`.
 - `pnpm measure:crash [--device]`: crash computation time in desktop Chromium (CPU-throttled) or on an attached phone; not part of `verify`.
 - `pnpm cap:sync`: build web assets and sync them into `android/`.
 - `pnpm cap:open`: open `android/` in Android Studio.
@@ -33,8 +34,9 @@ Imported by `CLAUDE.md`. Agent definitions live in `.claude/agents/`.
 - `src/core/`: game rules, track geometry, ride simulation, scoring. Pure and deterministic; co-located `*.test.ts`.
 - `src/render/`: Phaser scenes and drawing. No game rules here.
 - `src/platform/` (when needed): adapters for Capacitor plugins (storage, haptics, app lifecycle).
+- `src/content/`: world and level data (`worlds/*.json`) and its loader; verified by `src/content/*.test.ts`.
 - `e2e/`: Playwright specs. The app exposes `window.slideBuilder` in dev and `--mode e2e` builds only.
-- `scripts/`: repo tooling (`check-agents.mjs`, `version.mjs`, `sim-report.ts`, `measure-crash.ts`, `non-debuggable.gradle`).
+- `scripts/`: repo tooling (`check-agents.mjs`, `version.mjs`, `sim-report.ts`, `levels-report.ts`, `levels-shard.ts`, `measure-crash.ts`, `non-debuggable.gradle`).
 - `.claude/`: agents, `settings.json`, hooks.
 
 ## Conventions
