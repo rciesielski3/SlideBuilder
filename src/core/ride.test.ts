@@ -13,6 +13,14 @@ const ride = (startHeadingDeg: number, pieces: PieceKind[], params: Partial<Ride
 const lossless = { friction: 0, drag: 0 };
 const CREST: PieceKind[] = ['straight', 'curve-down', 'straight'];
 const CREST_NODE = 2;
+const crestCriticalSpeed = (): number => {
+  const nodes = track(0, CREST);
+  const start = nodes[CREST_NODE];
+  const next = nodes[CREST_NODE + 1];
+  if (!start || !next) throw new Error('expected a crest segment');
+  const curvature = Math.abs((next.heading - start.heading) / (next.distance - start.distance));
+  return Math.sqrt(DEFAULT_RIDE.gravity / curvature);
+};
 const LONG_DESCENT: PieceKind[] = ['straight', 'straight', 'straight'];
 
 const landingTrack = (angleOffsetDeg: number): TrackNode[] => {
@@ -82,14 +90,14 @@ describe('simulateRide', () => {
   });
 
   it('lands a clean hop from a crest just above the critical speed sqrt(g/κ)', () => {
-    const result = ride(0, CREST, { ...lossless, startSpeed: 6.2 });
+    const result = ride(0, CREST, { ...lossless, startSpeed: crestCriticalSpeed() + 0.3 });
     expect(result.outcome).toBe('finished');
     expect(result.distance).toBeGreaterThan(CREST_NODE);
     expect(result.hops.length).toBeGreaterThan(0);
   });
 
   it('stays on that crest just below the critical speed', () => {
-    const result = ride(0, CREST, { ...lossless, startSpeed: 6.05 });
+    const result = ride(0, CREST, { ...lossless, startSpeed: crestCriticalSpeed() - 0.3 });
     expect(result.distance).toBeGreaterThan(CREST_NODE + 0.1);
   });
 
@@ -173,20 +181,21 @@ describe('simulateRide', () => {
     expect(result.samples.at(-1)).toMatchObject({ x: 1, y: 10 });
   });
 
-  const FULL_LOOP = Array.from({ length: 12 }, (): PieceKind => 'curve-up');
+  const FULL_LOOP = Array.from({ length: 30 }, (): PieceKind => 'curve-up');
+  const quarterLoop = (): number => (track(0, FULL_LOOP).at(-1)?.distance ?? 0) / 4;
 
   it('stays on a concave arc past vertical while fast enough', () => {
-    expect(ride(0, FULL_LOOP, { ...lossless, startSpeed: 15 }).outcome).toBe('finished');
+    expect(ride(0, FULL_LOOP, { ...lossless, startSpeed: 25 }).outcome).toBe('finished');
   });
 
   it('drops off the overhang of a concave arc when too slow', () => {
-    const result = ride(0, FULL_LOOP, { ...lossless, startSpeed: 12 });
+    const result = ride(0, FULL_LOOP, { ...lossless, startSpeed: 17 });
     expect(result.outcome).toBe('flew-off');
-    expect(result.distance).toBeGreaterThan(7.5);
+    expect(result.distance).toBeGreaterThan(quarterLoop());
   });
 
   it('falls rather than stalls when it stops past vertical', () => {
-    const result = ride(0, FULL_LOOP, { ...lossless, startSpeed: 9 });
+    const result = ride(0, FULL_LOOP, { ...lossless, startSpeed: 14 });
     const last = result.samples.at(-1);
     expect(result.outcome).toBe('flew-off');
     expect(Math.hypot(result.exitVelocity.x, result.exitVelocity.y)).toBeLessThan(0.1);
@@ -194,8 +203,9 @@ describe('simulateRide', () => {
   });
 
   it('reports exit velocity along the heading at a level fly-off point', () => {
-    const result = ride(0, CREST, { ...lossless, startSpeed: 6.5 });
-    expect(result.exitVelocity.x).toBeCloseTo(6.5, 1);
+    const startSpeed = crestCriticalSpeed() + 2.5;
+    const result = ride(0, CREST, { ...lossless, startSpeed });
+    expect(result.exitVelocity.x).toBeCloseTo(startSpeed, 1);
     expect(result.exitVelocity.y).toBeCloseTo(0, 5);
   });
 
@@ -273,10 +283,10 @@ describe('simulateRide', () => {
   });
 
   it('leaves an inverted straight however fast', () => {
-    const halfTurn = Array.from({ length: 6 }, (): PieceKind => 'curve-up');
+    const halfTurn = Array.from({ length: 15 }, (): PieceKind => 'curve-up');
     const result = ride(0, [...halfTurn, 'straight'], { ...lossless, startSpeed: 100 });
     expect(result.outcome).toBe('flew-off');
-    expect(result.distance).toBeCloseTo(12);
+    expect(result.distance).toBeCloseTo(track(0, halfTurn).at(-1)?.distance ?? 0);
   });
 
   it('is deterministic for the same track', () => {

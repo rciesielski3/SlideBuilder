@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildTrack, PIECES } from './track';
+import { buildTrack, CURVE_ANGLE_DEG, PIECES } from './track';
 
 const origin = { x: 0, y: 0 };
 
@@ -14,7 +14,7 @@ describe('buildTrack', () => {
 
   it('turns the heading by the piece angle on a curve', () => {
     const nodes = buildTrack({ start: origin, startHeadingDeg: 0, pieces: ['curve-up'] });
-    expect(nodes.at(-1)?.heading).toBeCloseTo(Math.PI / 6);
+    expect(nodes.at(-1)?.heading).toBeCloseTo((CURVE_ANGLE_DEG * Math.PI) / 180);
     expect(nodes.at(-1)?.y).toBeGreaterThan(0);
   });
 

@@ -44,7 +44,7 @@ export const RIDER_SHAPES: Readonly<Record<RiderPart, PartShape>> = {
 export const RAGDOLL_MAX_TIME = 10;
 
 // angles are counter-clockwise from the upright body, so a positive torso angle leans back and a positive limb swings forward
-const TORSO_LEAN = 0.6;
+const TORSO_LEAN = 0.75;
 const ARM_SWING = 0.8;
 // a little above level, so the feet clear the track where it curves up
 const LEG_SWING = Math.PI / 2 + 0.08;

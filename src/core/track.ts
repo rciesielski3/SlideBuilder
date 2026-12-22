@@ -23,10 +23,12 @@ export interface TrackSpec {
 
 export const TRACK_START: Pick<TrackSpec, 'start' | 'startHeadingDeg'> = {
   start: { x: 0, y: 10 },
-  startHeadingDeg: -40,
+  startHeadingDeg: -25,
 };
 
 const ARC_STEPS = 6;
+export const CURVE_ANGLE_DEG = 12;
+const BUMP_ANGLE_DEG = 20;
 const deg = (d: number): number => (d * Math.PI) / 180;
 
 const arc = (length: number, turnDeg: number): Segment[] =>
@@ -37,9 +39,9 @@ const arc = (length: number, turnDeg: number): Segment[] =>
 
 export const PIECES: Readonly<Record<PieceKind, readonly Segment[]>> = {
   straight: [{ length: 2, turnRad: 0 }],
-  'curve-down': arc(2, -30),
-  'curve-up': arc(2, 30),
-  bump: [...arc(1, 20), ...arc(2, -40), ...arc(1, 20)],
+  'curve-down': arc(2, -CURVE_ANGLE_DEG),
+  'curve-up': arc(2, CURVE_ANGLE_DEG),
+  bump: [...arc(1, BUMP_ANGLE_DEG), ...arc(2, -2 * BUMP_ANGLE_DEG), ...arc(1, BUMP_ANGLE_DEG)],
 };
 
 export const buildTrack = (spec: TrackSpec): TrackNode[] => {

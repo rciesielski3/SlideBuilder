@@ -1,4 +1,4 @@
-import { buildTrack, DEMO_TRACK, draftSpec, simulateRide } from '../../core';
+import { buildTrack, draftSpec, simulateRide } from '../../core';
 import { runRagdollTask, type RagdollWorkerRequest, type RagdollWorkerResponse } from './ragdollTask';
 
 const post = (message: RagdollWorkerResponse): void => {
@@ -6,7 +6,7 @@ const post = (message: RagdollWorkerResponse): void => {
 };
 
 const warmRagdollSimulation = (): void => {
-  const nodes = buildTrack(draftSpec({ pieces: DEMO_TRACK.pieces }));
+  const nodes = buildTrack(draftSpec({ pieces: ['curve-down', 'curve-down', 'curve-down', 'curve-down'] }));
   runRagdollTask({ nodes, ride: simulateRide(nodes) });
 };
 

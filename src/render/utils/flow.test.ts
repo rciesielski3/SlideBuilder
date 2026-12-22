@@ -1,19 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_RIDE, DEMO_TRACK, MAX_PIECES, playbackAt, type PieceKind } from '../../core';
+import { DEFAULT_RIDE, MAX_PIECES, playbackAt, type PieceKind } from '../../core';
 import { initialFlow, isEnabled, isScoreReady, reduceFlow, SCORE_DWELL, type ButtonId, type FlowState } from './flow';
 
 const tap = (state: FlowState, button?: ButtonId): FlowState => reduceFlow(state, { type: 'tap', button });
 const tick = (state: FlowState, dt: number): FlowState => reduceFlow(state, { type: 'tick', dt });
 const built = (...pieces: PieceKind[]): FlowState => pieces.reduce<FlowState>(tap, initialFlow);
+const CRASH_PIECES = ['curve-down', 'curve-down', 'curve-down', 'curve-down'] as const;
 const riding = (...pieces: PieceKind[]): Extract<FlowState, { screen: 'playing' }> => {
   const state = tap(built(...pieces), 'ride');
   if (state.screen !== 'playing') throw new Error('expected playback');
   return state;
 };
 
-const flying = riding(...DEMO_TRACK.pieces);
+const flying = riding(...CRASH_PIECES);
 const { ride, crash } = flying.run;
-if (!crash) throw new Error('demo track must fly off');
+if (!crash) throw new Error('crash fixture must fly off');
 const phases = [
   ['ride', ride.time / 2],
   ['crash', ride.time + crash.crashEnd / 2],
@@ -33,7 +34,7 @@ describe('build screen', () => {
   });
 
   it('starts playback from zero on Ride', () => {
-    expect(flying).toMatchObject({ screen: 'playing', elapsed: 0, draft: { pieces: DEMO_TRACK.pieces } });
+    expect(flying).toMatchObject({ screen: 'playing', elapsed: 0, draft: { pieces: CRASH_PIECES } });
   });
 
   it('ignores Ride while the draft is empty', () => {
@@ -140,7 +141,7 @@ describe('score screen', () => {
   it('rides the edited track, not the old run, after Build', () => {
     const edited = tap(tap(tap(score, 'build'), 'undo'), 'ride');
     if (edited.screen !== 'playing') throw new Error('expected playback');
-    expect(edited.draft.pieces).toEqual(DEMO_TRACK.pieces.slice(0, -1));
+    expect(edited.draft.pieces).toEqual(CRASH_PIECES.slice(0, -1));
     expect(edited.run.nodes.length).toBeLessThan(flying.run.nodes.length);
   });
 

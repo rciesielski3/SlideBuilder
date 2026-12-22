@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { DEMO_TRACK } from './demo';
 import {
   RAGDOLL_MAX_TIME,
   REST_TIME,
@@ -35,7 +34,8 @@ const run = (
 const flat = (pieces: PieceKind[]): TrackNode[] => buildTrack({ start: { x: 0, y: 10 }, startHeadingDeg: 0, pieces });
 
 const crest = (): TrackNode[] => flat(['straight', 'curve-down', 'straight']);
-const demo = (): TrackNode[] => buildTrack(DEMO_TRACK);
+const CRASH_PIECES: readonly PieceKind[] = ['curve-down', 'curve-down', 'curve-down', 'curve-down'];
+const crashTrack = (pieces: readonly PieceKind[] = CRASH_PIECES): TrackNode[] => buildTrack({ ...TRACK_START, pieces });
 
 const crashOf = (nodes: TrackNode[], params: Partial<RideParams> = {}, maxTime?: number): Ragdoll => {
   const { ride, crash } = run(nodes, params, maxTime);
@@ -50,7 +50,7 @@ const values = (crash: Ragdoll): number[] =>
 describe('simulateRagdoll', () => {
   it('continues from the exit velocity', () => {
     const nodes = crest();
-    const { ride, crash } = run(nodes, { ...lossless, startSpeed: 6.5 });
+    const { ride, crash } = run(nodes, { ...lossless, startSpeed: 12 });
     const [first, second] = crash?.frames ?? [];
     if (!first || !second) throw new Error('expected frames');
     const exit = Math.atan2(ride.exitVelocity.y, ride.exitVelocity.x);
@@ -62,15 +62,26 @@ describe('simulateRagdoll', () => {
     }
   });
 
+  describe('seatedPose', () => {
+    it('keeps the rider leaning back relative to the track tangent', () => {
+      const flat = seatedPose({ x: 0, y: 0 }, 0).torso.angle;
+      const steepHeading = -Math.PI / 3;
+      const steep = seatedPose({ x: 0, y: 0 }, steepHeading).torso.angle;
+
+      expect(flat).toBeGreaterThan(0);
+      expect(steep - steepHeading).toBeCloseTo(flat);
+    });
+  });
+
   it('rests well before the time cap after a bump and a drop', () => {
-    const nodes = buildTrack({ ...DEMO_TRACK, pieces: ['bump', 'curve-down', 'straight', 'straight'] });
+    const nodes = crashTrack();
     const { end, frames } = crashOf(nodes);
     expect(end).toBe('rest');
     expect(frames.at(-1)?.t).toBeLessThan(RAGDOLL_MAX_TIME / 2);
   });
 
   it('rests 0.5 s after the last visible movement', () => {
-    const nodes = buildTrack({ ...DEMO_TRACK, pieces: ['straight', 'curve-up', 'bump'] });
+    const nodes = crashTrack(['straight', 'straight', 'curve-down', 'curve-down', 'curve-down']);
     const { end, crashEnd, frames } = crashOf(nodes);
     expect(REST_TIME).toBe(0.5);
     expect(end).toBe('rest');
@@ -78,14 +89,14 @@ describe('simulateRagdoll', () => {
   });
 
   it('rests no later than that when the physics puts the rider to sleep first', () => {
-    const nodes = buildTrack({ ...DEMO_TRACK, pieces: ['bump', 'straight', 'curve-down'] });
+    const nodes = crashTrack(['bump', 'straight', 'curve-down', 'bump']);
     const { end, crashEnd, frames } = crashOf(nodes);
     expect(end).toBe('rest');
     expect(frames.at(-1)?.t).toBeLessThan(crashEnd + REST_TIME - DEFAULT_RIDE.dt / 2);
   });
 
   it('comes to rest above the ground', () => {
-    const nodes = demo();
+    const nodes = crashTrack();
     const crash = crashOf(nodes);
     const last = crash.frames.at(-1);
     expect(crash.end).toBe('rest');
@@ -122,7 +133,7 @@ describe('simulateRagdoll', () => {
       const reach =
         Math.hypot(anchor.x - seat.torso.x, anchor.y - seat.torso.y) +
         Math.hypot(seat[part].x - anchor.x, seat[part].y - anchor.y);
-      const { frames } = crashOf(demo());
+      const { frames } = crashOf(crashTrack());
       const bends = frames.map(({ pose }) => pose[part].angle - pose.torso.angle);
       const gaps = frames.map(({ pose }) => Math.hypot(pose[part].x - pose.torso.x, pose[part].y - pose.torso.y));
       expect(Math.min(...bends)).toBeGreaterThan(lower - JOINT_SLACK);
@@ -132,7 +143,7 @@ describe('simulateRagdoll', () => {
   );
 
   it('ends the crash once the rider stops visibly moving', () => {
-    const { frames, crashEnd } = crashOf(demo());
+    const { frames, crashEnd } = crashOf(crashTrack());
     const end = frames.findIndex((f) => f.t === crashEnd);
     const atEnd = frames[end]?.pose;
     const earlier = frames[end - Math.round(REST_TIME / DEFAULT_RIDE.dt)]?.pose;
@@ -149,26 +160,26 @@ describe('simulateRagdoll', () => {
   });
 
   it('gives identical frames when another track runs in between', () => {
-    const first = crashOf(demo());
-    crashOf(crest(), { ...lossless, startSpeed: 6.5 });
-    expect(crashOf(demo())).toEqual(first);
+    const first = crashOf(crashTrack());
+    crashOf(crest(), { ...lossless, startSpeed: 12 });
+    expect(crashOf(crashTrack())).toEqual(first);
   });
 
   it('stays finite after a fly-off with almost no speed', () => {
-    const loop = flat(Array.from({ length: 12 }, (): PieceKind => 'curve-up'));
-    const { ride, crash } = run(loop, { ...lossless, startSpeed: 9 });
+    const loop = flat(Array.from({ length: 30 }, (): PieceKind => 'curve-up'));
+    const { ride, crash } = run(loop, { ...lossless, startSpeed: 14 });
     expect(ride.outcome).toBe('flew-off');
     expect(Math.hypot(ride.exitVelocity.x, ride.exitVelocity.y)).toBeLessThan(0.1);
     if (!crash) throw new Error('expected a ragdoll');
     expect(values(crash).every(Number.isFinite)).toBe(true);
   });
 
-  it('stays finite on the demo track', () => {
-    expect(values(crashOf(demo())).every(Number.isFinite)).toBe(true);
+  it('stays finite on the crash fixture', () => {
+    expect(values(crashOf(crashTrack())).every(Number.isFinite)).toBe(true);
   });
 
   it.each([30, -30])('lands a rider launched at %s m/s on the ground', (x) => {
-    const nodes = demo();
+    const nodes = crashTrack();
     const ride = simulateRide(nodes);
     const crash = simulateRagdoll(nodes, { ...ride, exitVelocity: { x, y: 5 } });
     const last = crash?.frames.at(-1);
@@ -180,34 +191,34 @@ describe('simulateRagdoll', () => {
   });
 
   it('leaves the ride and the track untouched', () => {
-    const nodes = demo();
+    const nodes = crashTrack();
     const ride = simulateRide(nodes);
     simulateRagdoll(nodes, ride);
-    expect(nodes).toEqual(demo());
-    expect(ride).toEqual(simulateRide(demo()));
+    expect(nodes).toEqual(crashTrack());
+    expect(ride).toEqual(simulateRide(crashTrack()));
   });
 
   it('stops at the time cap', () => {
-    const crash = crashOf(demo(), {}, 0.1);
+    const crash = crashOf(crashTrack(), {}, 0.1);
     expect(crash.end).toBe('cap');
     expect(crash.frames).toHaveLength(Math.round(0.1 / DEFAULT_RIDE.dt) + 1);
     expect(crash.frames.at(-1)?.t).toBeCloseTo(0.1);
   });
 
   it('has no crash to play when not a single step fits under the cap', () => {
-    const crash = crashOf(demo(), {}, 0);
+    const crash = crashOf(crashTrack(), {}, 0);
     expect(crash.frames).toHaveLength(1);
     expect(crash).toMatchObject({ end: 'cap', crashEnd: 0 });
   });
 
   it('rejects a fly-off without samples', () => {
-    const ride = simulateRide(demo());
-    expect(() => simulateRagdoll(demo(), { ...ride, samples: [] })).toThrow('no samples');
+    const ride = simulateRide(crashTrack());
+    expect(() => simulateRagdoll(crashTrack(), { ...ride, samples: [] })).toThrow('no samples');
   });
 
   it('rejects a fly-off beyond the end of the track', () => {
-    const ride = simulateRide(demo());
-    expect(() => simulateRagdoll(demo(), { ...ride, distance: 1000 })).toThrow('beyond the track');
+    const ride = simulateRide(crashTrack());
+    expect(() => simulateRagdoll(crashTrack(), { ...ride, distance: 1000 })).toThrow('beyond the track');
   });
 
   it.each([
@@ -298,7 +309,7 @@ const flyOffPoint = (nodes: TrackNode[], params: Partial<RideParams> = {}): Ragd
 
 describe('seatedPose', () => {
   it('is exactly where the ragdoll takes over, so the rider does not jump', () => {
-    const nodes = demo();
+    const nodes = crashTrack();
     const { ride, crash } = run(nodes);
     const last = ride.samples.at(-1);
     if (!last || !crash) throw new Error('expected a fly-off');
@@ -354,9 +365,9 @@ describe('seatedPose', () => {
   });
 
   it.each([
-    ['crest', crest(), { ...lossless, startSpeed: 6.5 }, 1e-6],
-    ['demo', demo(), {}, 1e-6],
-    ['loop', flat(Array.from({ length: 12 }, (): PieceKind => 'curve-up')), { ...lossless, startSpeed: 9 }, 0.01],
+    ['crest', crest(), { ...lossless, startSpeed: 12 }, 1e-6],
+    ['crash fixture', crashTrack(), {}, 1e-6],
+    ['loop', flat(Array.from({ length: 30 }, (): PieceKind => 'curve-up')), { ...lossless, startSpeed: 14 }, 0.01],
   ])('does not go through the track at a %s fly-off point', (_name, nodes, params, limit) => {
     expect(penetration(nodes, flyOffPoint(nodes, params))).toBeLessThanOrEqual(limit);
   });

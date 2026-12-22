@@ -3,7 +3,7 @@ import { buildTrack, DEMO_TRACK, simulateRagdoll, simulateRide } from '../../cor
 import { boundsPoints } from './ragdollView';
 import { fitBounds } from './view';
 
-const nodes = buildTrack(DEMO_TRACK);
+const nodes = buildTrack({ ...DEMO_TRACK, pieces: ['curve-down', 'curve-down', 'curve-down', 'curve-down'] });
 
 describe('boundsPoints', () => {
   it('is just the track without a crash', () => {

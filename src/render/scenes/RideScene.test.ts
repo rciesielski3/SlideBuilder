@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { hopBonus, rideDraft, scoreRide } from '../../core';
+import { DEMO_TRACK, hopBonus, rideDraft, scoreRide } from '../../core';
 import { STRINGS } from '../strings';
 import { hudLayout, type Button } from '../utils/layout';
 import { runRagdollTask, type RagdollWorkerRequest, type RagdollWorkerResponse } from '../workers/ragdollTask';
@@ -36,6 +36,7 @@ const draw = vi.hoisted(() => ({
   drawStrips: vi.fn(),
 }));
 const written = vi.hoisted(() => new Set<{ text: string }>());
+const CRASH_PIECES = ['curve-down', 'curve-down', 'curve-down', 'curve-down'] as const;
 
 vi.mock('../debugState', () => ({
   publishState,
@@ -221,7 +222,7 @@ describe('RideScene', () => {
   it('terminates an in-flight ragdoll worker on shutdown', () => {
     TestWorker.autoReply = false;
     const scene = start();
-    tap(scene, 'straight', 'curve-up', 'bump', 'ride');
+    tap(scene, ...CRASH_PIECES, 'ride');
     const worker = TestWorker.instance;
     expect(worker).toBeDefined();
 
@@ -233,7 +234,7 @@ describe('RideScene', () => {
   it('reuses the worker across rides and ignores responses from superseded request IDs', async () => {
     TestWorker.autoReply = false;
     const scene = start();
-    tap(scene, 'straight', 'curve-up', 'bump', 'ride');
+    tap(scene, ...CRASH_PIECES, 'ride');
     const worker = TestWorker.instance;
     if (!worker) throw new Error('expected a worker');
     await Promise.resolve();
@@ -274,7 +275,7 @@ describe('RideScene', () => {
   it('keeps an in-flight worker alive when returning to build and terminates it on shutdown', async () => {
     TestWorker.autoReply = false;
     const scene = start();
-    tap(scene, 'straight', 'curve-up', 'bump', 'ride');
+    tap(scene, ...CRASH_PIECES, 'ride');
     const worker = TestWorker.instance;
     if (!worker) throw new Error('expected a worker');
     await Promise.resolve();
@@ -301,7 +302,7 @@ describe('RideScene', () => {
   });
 
   it.each([
-    ['publishes', 'flew off', ['straight', 'curve-up', 'bump'], true],
+    ['publishes', 'flew off', CRASH_PIECES, true],
     ['publishes no', 'finished', ['straight'], false],
   ] as const)('%s crash time for a ride that %s', (_verb, _outcome, pieces, crashed) => {
     const scene = start();
@@ -313,7 +314,7 @@ describe('RideScene', () => {
   });
 
   it('shows the hop bonus in the landing cue when a recorded landing is reached', () => {
-    const pieces = ['bump', 'straight'] as const;
+    const pieces = DEMO_TRACK.pieces;
     const draft = rideDraft({ pieces });
     if (!draft) throw new Error('expected a ride draft');
     const hop = draft.ride.hops[0];
@@ -426,7 +427,7 @@ describe('RideScene', () => {
     const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
     TestWorker.autoReply = false;
     const scene = start();
-    tap(scene, 'straight', 'curve-up', 'bump');
+    tap(scene, ...CRASH_PIECES);
     scene.input.emit('pointerup', pointer('ride'));
     frame(scene);
     frame(scene);
@@ -436,7 +437,7 @@ describe('RideScene', () => {
     const worker = TestWorker.instance;
     const request = worker?.requests[0];
     if (!worker || !request) throw new Error('expected a posted ragdoll request');
-    const draft = rideDraft({ pieces: ['straight', 'curve-up', 'bump'] });
+    const draft = rideDraft({ pieces: CRASH_PIECES });
     if (!draft) throw new Error('expected a crashing ride');
     now = 20;
     scene.update(0, draft.ride.time * 1000);

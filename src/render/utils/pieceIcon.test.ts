@@ -25,8 +25,8 @@ describe('pieceIcon', () => {
   it('draws curve-down falling and curve-up rising, far enough to tell apart', () => {
     const down = shape('curve-down');
     const up = shape('curve-up');
-    expect(down.end - down.start).toBeGreaterThan(SIZE / 2);
-    expect(up.start - up.end).toBeGreaterThan(SIZE / 2);
+    expect(down.end - down.start).toBeGreaterThan(SIZE * 0.25);
+    expect(up.start - up.end).toBeGreaterThan(SIZE * 0.25);
   });
 
   it('draws bump nearly level at both ends with a visible hump', () => {
