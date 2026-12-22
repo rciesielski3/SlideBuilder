@@ -104,3 +104,67 @@ describe('menu scene taps', () => {
     expect(show).not.toHaveBeenCalled();
   });
 });
+
+describe('menu scene density', () => {
+  interface Style {
+    resolution?: number;
+  }
+  const create = (zoom: number): { cameraCalls: unknown[][]; styles: Style[] } => {
+    const { scene } = setup();
+    const cameraCalls: unknown[][] = [];
+    const styles: Style[] = [];
+    const chain: object = new Proxy(() => chain, {
+      get: (_t, prop) =>
+        prop === 'setStyle'
+          ? (style: Style): object => {
+              styles.push(style);
+              return chain;
+            }
+          : (): object => chain,
+    });
+    const camera = {
+      setOrigin: (...args: unknown[]): object => {
+        cameraCalls.push(['origin', ...args]);
+        return camera;
+      },
+      setZoom: (...args: unknown[]): object => {
+        cameraCalls.push(['zoom', ...args]);
+        return camera;
+      },
+    };
+    const events = { on: vi.fn(), once: vi.fn(), off: vi.fn() };
+    Object.assign(scene, {
+      scale: { width: 640 / zoom, height: 360 / zoom, zoom, on: vi.fn(), off: vi.fn() },
+      cameras: { main: camera },
+      add: {
+        graphics: (): object => chain,
+        text: (_x: number, _y: number, _text: string, style?: Style): object => {
+          if (style) styles.push(style);
+          return chain;
+        },
+      },
+      input: events,
+      game: { events },
+      events,
+    });
+    scene.create();
+    return { cameraCalls, styles };
+  };
+
+  it('zooms the camera to canvas pixels per dp from the top-left corner', () => {
+    expect(create(0.5).cameraCalls).toEqual([
+      ['origin', 0, 0],
+      ['zoom', 2],
+    ]);
+  });
+
+  it('keeps the camera at zoom 1 on a plain screen', () => {
+    expect(create(1).cameraCalls).toContainEqual(['zoom', 1]);
+  });
+
+  it('rasterises text at the canvas density', () => {
+    const { styles } = create(0.5);
+    expect(styles.length).toBeGreaterThan(1);
+    expect(styles.every((s) => s.resolution === 2)).toBe(true);
+  });
+});

@@ -660,6 +660,11 @@ describe('RideScene', () => {
       ]);
     });
 
+    it('leaves a plain screen at zoom 1 and text resolution 1', () => {
+      expect(start().cameraCalls).toContainEqual(['zoom', 1]);
+      expect([...written].every((t) => t.resolution === 1)).toBe(true);
+    });
+
     it('rasterises text at the canvas density', () => {
       start({}, dense);
       expect(written.size).toBeGreaterThan(0);
