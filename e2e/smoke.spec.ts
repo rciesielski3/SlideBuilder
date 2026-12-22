@@ -22,7 +22,9 @@ const READY_TIMEOUT_MS = 10_000;
 
 const waitForScoreReady = async (page: Page): Promise<void> => {
   const started = Date.now();
-  await expectState(page, { scoreReady: true }, READY_TIMEOUT_MS);
+  await expect
+    .poll(() => debugState(page), { timeout: READY_TIMEOUT_MS, intervals: [50] })
+    .toMatchObject({ scoreReady: true });
   // eslint-disable-next-line no-console -- CI logs show how long the score screen takes to get ready
   console.log(`score-ready after screen ${String(Date.now() - started)} ms`);
 };
