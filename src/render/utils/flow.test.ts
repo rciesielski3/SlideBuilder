@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_RIDE, MAX_PIECES, playbackAt, type PieceKind } from '../../core';
-import { initialFlow, isEnabled, isScoreReady, reduceFlow, SCORE_DWELL, type ButtonId, type FlowState } from './flow';
+import {
+  DISMOUNT_LINGER,
+  initialFlow,
+  isEnabled,
+  isScoreReady,
+  reduceFlow,
+  SCORE_DWELL,
+  type ButtonId,
+  type FlowState,
+} from './flow';
 
 const tap = (state: FlowState, button?: ButtonId): FlowState => reduceFlow(state, { type: 'tap', button });
 const tick = (state: FlowState, dt: number): FlowState => reduceFlow(state, { type: 'tick', dt });
@@ -12,6 +21,7 @@ const riding = (...pieces: PieceKind[]): Extract<FlowState, { screen: 'playing' 
   return state;
 };
 
+const FELL_PIECES = ['straight', 'straight', 'straight', 'straight', 'curve-down', 'straight'] as const;
 const flying = riding(...CRASH_PIECES);
 const { ride, crash } = flying.run;
 if (!crash) throw new Error('crash fixture must fly off');
@@ -77,7 +87,46 @@ describe('playback', () => {
   it('reaches the score by itself after a ride without a crash', () => {
     const state = riding('straight');
     expect(state.run.crash).toBeUndefined();
-    expect(tick(state, state.run.ride.time)).toMatchObject({ screen: 'score' });
+    expect(tick(state, state.run.ride.time + DISMOUNT_LINGER)).toMatchObject({ screen: 'score' });
+  });
+
+  it('keeps the standing rider on screen for a moment after a landing', () => {
+    const state = riding('straight');
+    expect(state.run.ride.dismount?.result).toBe('landed');
+    expect(tick(state, state.run.ride.time + DISMOUNT_LINGER - 0.01).screen).toBe('playing');
+  });
+
+  it('waits for the ragdoll of a rider who falls after finishing', () => {
+    const base = riding('straight');
+    const fell = { ...base.run.ride, dismount: { ...(base.run.ride.dismount as object), result: 'fell' as const } };
+    const pending = { ...base, run: { ...base.run, ride: fell, crash: undefined } } as FlowState;
+    expect(tick(pending, fell.time + 5)).toMatchObject({ screen: 'playing', elapsed: fell.time });
+  });
+
+  it('goes to the score instead of waiting when the ragdoll can never arrive', () => {
+    const base = riding('straight');
+    const fell = { ...base.run.ride, dismount: { ...(base.run.ride.dismount as object), result: 'fell' as const } };
+    const pending = { ...base, run: { ...base.run, ride: fell, crash: undefined } } as FlowState;
+    const failed = reduceFlow(pending, { type: 'crashFailed' });
+    expect(failed).toMatchObject({ screen: 'playing', crashFailed: true });
+    expect(tick(failed, fell.time - 0.01).screen).toBe('playing');
+    expect(tick(failed, fell.time + 0.01).screen).toBe('score');
+  });
+
+  it('ignores a ragdoll failure outside playback', () => {
+    const state = built('straight');
+    expect(reduceFlow(state, { type: 'crashFailed' })).toBe(state);
+  });
+
+  it('holds a fallen finisher at the take-off until the ragdoll arrives and then plays it to the score', () => {
+    const state = riding(...FELL_PIECES);
+    const { ride: fell, crash } = state.run;
+    expect(fell).toMatchObject({ outcome: 'finished', dismount: { result: 'fell' } });
+    if (!crash) throw new Error('expected a ragdoll');
+    const pending = { ...state, run: { ...state.run, crash: undefined } };
+    expect(tick(pending, fell.time + 100)).toMatchObject({ screen: 'playing', elapsed: fell.time });
+    expect(tick(state, fell.time + 1).screen).toBe('playing');
+    expect(tick(state, fell.time + crash.crashEnd + 1000).screen).toBe('score');
   });
 
   it('holds at the crash frame until the ragdoll is ready', () => {

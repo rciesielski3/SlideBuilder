@@ -1,4 +1,4 @@
-import type { Point, TrackNode } from './track';
+import { groundYOf, type Point, type TrackNode } from './track';
 
 export type Outcome = 'finished' | 'flew-off' | 'stalled' | 'timeout';
 
@@ -23,6 +23,13 @@ export interface Hop {
   readonly airtime: number;
 }
 
+export interface Dismount {
+  readonly result: 'landed' | 'fell';
+  readonly impactSpeed: number;
+  readonly impactAngle: number;
+  readonly airtime: number;
+}
+
 export interface RideResult {
   readonly outcome: Outcome;
   readonly distance: number;
@@ -31,7 +38,11 @@ export interface RideResult {
   readonly samples: readonly RideSample[];
   readonly hops: readonly Hop[];
   readonly exitVelocity: Point;
+  readonly dismount: Dismount | undefined;
 }
+
+export const needsRagdoll = ({ outcome, dismount }: Pick<RideResult, 'outcome' | 'dismount'>): boolean =>
+  outcome === 'flew-off' || dismount?.result === 'fell';
 
 export const DEFAULT_RIDE: RideParams = {
   gravity: 9.81,
@@ -45,6 +56,9 @@ export const DEFAULT_RIDE: RideParams = {
 const STALL_SPEED = 0.05;
 export const LANDING_MAX_ANGLE = (30 * Math.PI) / 180;
 const INTERSECTION_EPSILON = 1e-9;
+export const DISMOUNT_MAX_SPEED = 10;
+// a flat impact near the speed limit skids instead of landing; steep drops are fine because the track end is always high
+export const DISMOUNT_MIN_ANGLE = (30 * Math.PI) / 180;
 
 interface Span {
   readonly from: TrackNode;
@@ -210,6 +224,46 @@ const fly = (takeoff: RideSample, velocity: Point, spans: readonly Span[], param
   return { kind: 'crash' };
 };
 
+interface DismountFlight {
+  readonly dismount: Dismount;
+  readonly samples: readonly RideSample[];
+}
+
+const dismountFlight = (
+  takeoff: RideSample,
+  velocity: Point,
+  nodes: readonly TrackNode[],
+  { gravity, dt }: RideParams,
+): DismountFlight => {
+  const groundY = groundYOf(nodes);
+  const airtime = (velocity.y + Math.sqrt(velocity.y ** 2 + 2 * gravity * (takeoff.y - groundY))) / gravity;
+  const velocityAt = (tau: number): Point => ({ x: velocity.x, y: velocity.y - gravity * tau });
+  const impact = velocityAt(airtime);
+  const impactSpeed = Math.hypot(impact.x, impact.y);
+  const impactAngle = Math.atan2(-impact.y, Math.abs(impact.x));
+  // within MAX_PIECES the last heading stays below the vertical, so the flight leaves the track end forward
+  const landed = impactSpeed <= DISMOUNT_MAX_SPEED && impactAngle >= DISMOUNT_MIN_ANGLE;
+  const sampleAt = (tau: number, y: number): RideSample => {
+    const at = velocityAt(tau);
+    return {
+      x: takeoff.x + velocity.x * tau,
+      y,
+      t: takeoff.t + tau,
+      speed: Math.hypot(at.x, at.y),
+      heading: Math.atan2(at.y, at.x),
+    };
+  };
+  const samples: RideSample[] = [];
+  if (landed) {
+    for (let k = 1; k * dt < airtime; k++) {
+      const tau = k * dt;
+      samples.push(sampleAt(tau, takeoff.y + velocity.y * tau - 0.5 * gravity * tau * tau));
+    }
+    samples.push(sampleAt(airtime, groundY));
+  }
+  return { dismount: { result: landed ? 'landed' : 'fell', impactSpeed, impactAngle, airtime }, samples };
+};
+
 export const simulateRide = (nodes: readonly TrackNode[], params: RideParams = DEFAULT_RIDE): RideResult => {
   const spans = toSpans(nodes);
   const first = spans[0];
@@ -233,7 +287,7 @@ export const simulateRide = (nodes: readonly TrackNode[], params: RideParams = D
     samples.push({ ...point, t, speed: v, heading: span.to.heading });
   };
 
-  const finish = (outcome: Outcome): RideResult => {
+  const finish = (outcome: Outcome, dismount?: Dismount): RideResult => {
     sample();
     return {
       outcome,
@@ -243,6 +297,7 @@ export const simulateRide = (nodes: readonly TrackNode[], params: RideParams = D
       samples,
       hops,
       exitVelocity: { x: Math.cos(span.to.heading) * v, y: Math.sin(span.to.heading) * v },
+      dismount,
     };
   };
 
@@ -294,7 +349,12 @@ export const simulateRide = (nodes: readonly TrackNode[], params: RideParams = D
       const next = spans[index + 1];
       if (!next) {
         s = span.to.distance;
-        return finish('finished');
+        const exitVelocity = { x: Math.cos(span.to.heading) * v, y: Math.sin(span.to.heading) * v };
+        const takeoff: RideSample = { ...pointOn(span, s), t, speed: v, heading: span.to.heading };
+        const { dismount, samples: flight } = dismountFlight(takeoff, exitVelocity, nodes, params);
+        const ride = finish('finished', dismount);
+        samples.push(...flight);
+        return dismount.result === 'landed' ? { ...ride, time: t + dismount.airtime } : ride;
       }
       span = next;
       index++;

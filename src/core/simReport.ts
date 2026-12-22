@@ -1,6 +1,6 @@
 import { DEMO_TRACK } from './demo';
 import { MAX_PIECES } from './draft';
-import { DEFAULT_RIDE, simulateRide, type Outcome, type RideParams } from './ride';
+import { DEFAULT_RIDE, simulateRide, type Dismount, type Outcome, type RideParams } from './ride';
 import { scoreRide } from './score';
 import { buildTrack, PIECES, type PieceKind } from './track';
 import { createRng, type Rng } from './utils/rng';
@@ -21,6 +21,8 @@ interface Run {
   readonly topSpeed: number;
   readonly hops: number;
   readonly score: number;
+  readonly exitSpeed: number;
+  readonly dismount: Dismount | undefined;
 }
 
 const randomInt = (rng: Rng, size: number): number => Math.floor(rng() * size);
@@ -28,7 +30,16 @@ const randomInt = (rng: Rng, size: number): number => Math.floor(rng() * size);
 const runTrack = (pieces: readonly PieceKind[], params: RideParams): Run => {
   const ride = simulateRide(buildTrack({ ...DEMO_TRACK, pieces }), params);
   const { outcome, distance, topSpeed } = ride;
-  return { pieces, outcome, distance, topSpeed, hops: ride.hops.length, score: scoreRide(ride, pieces) };
+  return {
+    pieces,
+    outcome,
+    distance,
+    topSpeed,
+    hops: ride.hops.length,
+    score: scoreRide(ride, pieces),
+    exitSpeed: Math.hypot(ride.exitVelocity.x, ride.exitVelocity.y),
+    dismount: ride.dismount,
+  };
 };
 
 export const randomPieces = (rng: Rng): PieceKind[] => {
@@ -40,11 +51,33 @@ export const randomPieces = (rng: Rng): PieceKind[] => {
 const share = (part: number, whole: number): string =>
   `${String(part).padStart(5)} / ${String(whole).padEnd(5)} ${((100 * part) / whole).toFixed(1).padStart(5)}%`;
 
+const spread = (values: readonly number[], format: (value: number) => string): string => {
+  const sorted = [...values].sort((a, b) => a - b);
+  const at = (q: number): string => format(sorted[Math.round(q * (sorted.length - 1))] ?? Number.NaN);
+  return `min ${at(0)}  p25 ${at(0.25)}  median ${at(0.5)}  p75 ${at(0.75)}  max ${at(1)}`;
+};
+
 const scoreLine = (label: string, runs: readonly Run[]): string => {
-  const scores = runs.map((r) => r.score).sort((a, b) => a - b);
-  const at = (q: number): string => String(scores[Math.round(q * (scores.length - 1))]);
+  const scores = runs.map((r) => r.score);
   const mean = scores.reduce((sum, s) => sum + s, 0) / scores.length;
-  return `  ${label.padEnd(9)} min ${at(0)}  p25 ${at(0.25)}  median ${at(0.5)}  p75 ${at(0.75)}  max ${at(1)}  mean ${mean.toFixed(1)}`;
+  return `  ${label.padEnd(9)} ${spread(scores, String)}  mean ${mean.toFixed(1)}`;
+};
+
+const dismountLines = (runs: readonly Run[]): string[] => {
+  const finished = runs.filter((r) => r.outcome === 'finished');
+  if (finished.length === 0) return ['  n/a (no finished rides)'];
+  const landed = finished.filter((r) => r.dismount?.result === 'landed').length;
+  const metres = (value: number): string => value.toFixed(2);
+  const impacts = finished.flatMap((r) => (r.dismount ? [r.dismount.impactSpeed] : []));
+  return [
+    `  landed       ${share(landed, finished.length)}`,
+    `  fell         ${share(finished.length - landed, finished.length)}`,
+    `  end speed    ${spread(
+      finished.map((r) => r.exitSpeed),
+      metres,
+    )}`,
+    `  impact speed ${spread(impacts, metres)}`,
+  ];
 };
 
 const topTracks = (runs: readonly Run[]): string[] => {
@@ -72,6 +105,9 @@ export const simReport = ({ seed, count }: SimReportOptions, params: RideParams 
     '',
     'Outcomes',
     ...outcomes.map((o) => `  ${o.padEnd(9)} ${share(withOutcome(o).length, count)}`),
+    '',
+    'Dismount (finished rides, speeds in m/s)',
+    ...dismountLines(runs),
     '',
     'Hop and fly-off rate by track length (pieces)',
     ...lengths.map((length) => {

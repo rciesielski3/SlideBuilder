@@ -16,7 +16,7 @@ corepack enable
 pnpm install
 pnpm dev          # http://localhost:5173
 pnpm verify       # the quality gate
-pnpm sim:report   # random-track outcome and score stats, args: [seed] [count]
+pnpm sim:report   # random-track outcome, score and dismount stats, args: [seed] [count]
 pnpm exec playwright install chromium && pnpm test:e2e
 pnpm measure:crash # crash computation time, needs the Chromium above; --device for a phone, see Android
 ```

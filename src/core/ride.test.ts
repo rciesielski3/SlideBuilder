@@ -226,7 +226,7 @@ describe('simulateRide', () => {
   it('accelerates downhill and tracks the top speed', () => {
     const result = ride(-30, LONG_DESCENT);
     expect(result.topSpeed).toBeGreaterThan(DEFAULT_RIDE.startSpeed);
-    expect(result.topSpeed).toBeCloseTo(result.samples.at(-1)?.speed ?? 0, 1);
+    expect(result.topSpeed).toBeCloseTo(Math.hypot(result.exitVelocity.x, result.exitVelocity.y), 1);
   });
 
   it('loses speed to air drag', () => {
@@ -242,16 +242,20 @@ describe('simulateRide', () => {
 
   it('samples the final position at the end of the run', () => {
     const nodes = track(-20, ['straight', 'straight']);
-    const last = simulateRide(nodes).samples.at(-1);
-    expect(last?.x).toBeCloseTo(nodes.at(-1)?.x ?? 0);
-    expect(last?.y).toBeCloseTo(nodes.at(-1)?.y ?? 0);
+    const end = nodes.at(-1);
+    const takeoff = simulateRide(nodes).samples.find((s) => s.x === end?.x);
+    expect(takeoff?.x).toBeCloseTo(end?.x ?? 0);
+    expect(takeoff?.y).toBeCloseTo(end?.y ?? 0);
   });
 
   it('conserves energy on a lossless curved run-out', () => {
     const nodes = track(-50, ['straight', 'curve-up', 'curve-up']);
     const drop = (nodes[0]?.y ?? 0) - (nodes.at(-1)?.y ?? 0);
     const result = simulateRide(nodes, { ...DEFAULT_RIDE, ...lossless, startSpeed: 1 });
-    expect(result.samples.at(-1)?.speed).toBeCloseTo(Math.sqrt(1 + 2 * DEFAULT_RIDE.gravity * drop), 1);
+    expect(Math.hypot(result.exitVelocity.x, result.exitVelocity.y)).toBeCloseTo(
+      Math.sqrt(1 + 2 * DEFAULT_RIDE.gravity * drop),
+      1,
+    );
   });
 
   it('stops on the flat after the friction stopping distance v²/(2μg)', () => {

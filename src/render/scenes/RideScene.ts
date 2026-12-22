@@ -1,5 +1,5 @@
 import * as Phaser from 'phaser';
-import { buildTrack, draftSpec, hopBonus, playbackAt, type DraftRun } from '../../core';
+import { buildTrack, dismountBonus, draftSpec, hopBonus, needsRagdoll, playbackAt, type DraftRun } from '../../core';
 import { readSafeArea, type Insets } from '../../platform/safeArea';
 import { logRagdollTime, logRagdollWorkerError, logRideTime, publishState } from '../debugState';
 import { drawRider, drawWorld } from '../draw';
@@ -104,7 +104,7 @@ export class RideScene extends Phaser.Scene {
         let timingChanged = false;
         if (
           previous.screen === 'playing' &&
-          previous.run.ride.outcome === 'flew-off' &&
+          needsRagdoll(previous.run.ride) &&
           nextElapsed !== undefined &&
           nextElapsed >= previous.run.ride.time
         ) {
@@ -157,7 +157,7 @@ export class RideScene extends Phaser.Scene {
     }
     this.state = next;
     if (next.screen === 'playing' && previous.screen !== 'playing') this.rides += 1;
-    if (runToken !== undefined && preparedRun?.ride.outcome === 'flew-off' && next.screen === 'playing') {
+    if (runToken !== undefined && preparedRun && needsRagdoll(preparedRun.ride) && next.screen === 'playing') {
       this.startRagdoll(preparedRun, runToken);
     }
     this.render();
@@ -169,6 +169,7 @@ export class RideScene extends Phaser.Scene {
     const worker = this.ragdollWorker;
     if (!worker) {
       logRagdollWorkerError(new Error('Ragdoll worker is unavailable'));
+      this.dispatch({ type: 'crashFailed' });
       return;
     }
     const { requestId, result } = worker.request(run.nodes, run.ride);
@@ -190,7 +191,11 @@ export class RideScene extends Phaser.Scene {
       (error: unknown) => {
         if (this.activeRagdollRequestId !== requestId) return;
         this.activeRagdollRequestId = undefined;
-        if (this.runToken === runToken) logRagdollWorkerError(error);
+        if (this.runToken !== runToken) return;
+        logRagdollWorkerError(error);
+        const state = this.state;
+        if (state.screen !== 'playing' || state.run !== run) return;
+        this.dispatch({ type: 'crashFailed' });
       },
     );
   }
@@ -215,7 +220,8 @@ export class RideScene extends Phaser.Scene {
       drawWorld(gfx, buildView(nodes, screen, worldInsets(state.screen, layout, BUILD_MARGIN_PX)), nodes, screen.width);
     } else {
       const { nodes, ride, crash } = state.run;
-      const playback = playbackAt(ride, crash, state.screen === 'playing' ? state.elapsed : Number.POSITIVE_INFINITY);
+      const settled = needsRagdoll(ride) && !crash ? ride.time : Number.POSITIVE_INFINITY;
+      const playback = playbackAt(ride, crash, state.screen === 'playing' ? state.elapsed : settled);
       const insets = worldInsets(state.screen, layout, PLAY_MARGIN_PX);
       const view = this.camera(state.run, screen, insets, focusOf(playback));
       drawWorld(gfx, view, nodes, screen.width);
@@ -253,6 +259,9 @@ export class RideScene extends Phaser.Scene {
       scoreReady: isScoreReady(state),
       buttons: this.buttons,
       ...(run && { outcome: run.ride.outcome, score: run.score, ragdollFrames: run.crash?.frames.length ?? 0 }),
+      ...(run?.ride.dismount && {
+        dismount: { result: run.ride.dismount.result, impactSpeed: run.ride.dismount.impactSpeed },
+      }),
       ...(run && this.rideMs !== undefined && { rideMs: this.rideMs }),
       ...(run?.crash && this.ragdollMs !== undefined && { ragdollMs: this.ragdollMs }),
       ...(run && { holdPoseFallback: this.holdPoseFallback, holdPoseFallbackFrames: this.holdPoseFallbackFrames }),
@@ -279,7 +288,13 @@ export class RideScene extends Phaser.Scene {
       ({ landingT }) =>
         landingT > previous.elapsed && landingT <= nextElapsed && landingT - this.lastHopCueAt >= HOP_CUE_COOLDOWN,
     );
-    if (!landed) return;
+    if (!landed) {
+      const { ride } = previous.run;
+      if (ride.dismount?.result === 'landed' && ride.time > previous.elapsed && ride.time <= nextElapsed) {
+        this.showHint(STRINGS.dismountCue(dismountBonus(ride)), HOP_CUE_DURATION_MS);
+      }
+      return;
+    }
     this.lastHopCueAt = landed.landingT;
     this.showHint(STRINGS.hopCue(hopBonus(landed.airtime)), HOP_CUE_DURATION_MS);
   }

@@ -12,6 +12,7 @@ export interface DebugState {
   readonly buttons: readonly Button[];
   readonly outcome?: Outcome;
   readonly score?: number;
+  readonly dismount?: { readonly result: 'landed' | 'fell'; readonly impactSpeed: number };
   readonly ragdollFrames?: number;
   readonly rideMs?: number;
   readonly ragdollMs?: number;

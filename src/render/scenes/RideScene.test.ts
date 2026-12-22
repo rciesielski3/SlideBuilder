@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEMO_TRACK, hopBonus, rideDraft, scoreRide } from '../../core';
+import { DEMO_TRACK, DISMOUNT_BONUS, hopBonus, needsRagdoll, rideDraft, scoreRide } from '../../core';
 import { STRINGS } from '../strings';
 import { hudLayout, type Button } from '../utils/layout';
 import { runRagdollTask, type RagdollWorkerRequest, type RagdollWorkerResponse } from '../workers/ragdollTask';
@@ -12,7 +12,9 @@ const publishState = vi.hoisted(() =>
       screen: string;
       scoreReady: boolean;
       outcome?: string;
+      dismount?: { result: string; impactSpeed: number };
       rideMs?: number;
+      ragdollFrames?: number;
       ragdollMs?: number;
       ragdollReadyAtMs?: number;
       crashFrameAtMs?: number;
@@ -37,6 +39,7 @@ const draw = vi.hoisted(() => ({
 }));
 const written = vi.hoisted(() => new Set<{ text: string }>());
 const CRASH_PIECES = ['curve-down', 'curve-down', 'curve-down', 'curve-down'] as const;
+const FELL_PIECES = ['straight', 'straight', 'straight', 'straight', 'curve-down', 'straight'] as const;
 
 vi.mock('../debugState', () => ({
   publishState,
@@ -329,6 +332,75 @@ describe('RideScene', () => {
     expect(bonus).toBe(scoreIncrease);
     expect(cue).toBe(`Hop! +${String(scoreIncrease)}`);
     expect(onScreen()).toContain(cue);
+  });
+
+  it('shows the dismount bonus in the cue when a landed rider leaves the track end', () => {
+    const draft = rideDraft({ pieces: ['straight'] });
+    if (!draft?.ride.dismount) throw new Error('expected a dismount');
+    expect(draft.ride.dismount.result).toBe('landed');
+    const scene = start();
+    tap(scene, 'straight', 'ride');
+    expect(onScreen()).not.toContain(STRINGS.dismountCue(DISMOUNT_BONUS));
+    scene.update(0, (draft.ride.time + 0.01) * 1000);
+    expect(onScreen()).toContain(`Na nogi! +${String(DISMOUNT_BONUS)}`);
+    expect(publishState.mock.lastCall?.[0]).toMatchObject({ dismount: { result: 'landed' } });
+  });
+
+  it('starts no ragdoll for a landed finish', async () => {
+    const scene = start();
+    tap(scene, 'straight', 'ride');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(TestWorker.instance?.requests).toEqual([]);
+  });
+
+  it('runs the ragdoll from the track end for a finish that falls and then shows the score', async () => {
+    const draft = rideDraft({ pieces: [...FELL_PIECES] });
+    if (!draft) throw new Error('expected a ride draft');
+    expect(draft.ride).toMatchObject({ outcome: 'finished', dismount: { result: 'fell' } });
+    expect(needsRagdoll(draft.ride)).toBe(true);
+
+    const scene = start();
+    tap(scene, ...FELL_PIECES, 'ride');
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(TestWorker.instance?.requests).toHaveLength(1);
+    expect(publishState.mock.lastCall?.[0]).toMatchObject({
+      screen: 'playing',
+      outcome: 'finished',
+      dismount: { result: 'fell' },
+      ragdollMs: 8,
+    });
+    expect(onScreen()).not.toContain(STRINGS.dismountCue(DISMOUNT_BONUS));
+
+    scene.update(0, 30000);
+    expect(publishState.mock.lastCall?.[0]).toMatchObject({ screen: 'score' });
+    expect(publishState.mock.lastCall?.[0].ragdollFrames).toBeGreaterThan(1);
+  });
+
+  it('shows the score of a fell finish when the ragdoll worker rejects', async () => {
+    TestWorker.autoReply = false;
+    const scene = start();
+    tap(scene, ...FELL_PIECES, 'ride');
+    await Promise.resolve();
+    await Promise.resolve();
+    const worker = TestWorker.instance;
+    const request = worker?.requests[0];
+    if (!worker || !request) throw new Error('expected a request');
+    worker.respond({ type: 'error', requestId: request.requestId, message: 'boom' });
+    await Promise.resolve();
+    await Promise.resolve();
+    scene.update(0, 30000);
+    expect(publishState.mock.lastCall?.[0]).toMatchObject({ screen: 'score', ragdollFrames: 0 });
+  });
+
+  it('shows the score of a fell finish when there is no ragdoll worker', () => {
+    const scene = start();
+    Reflect.set(scene, 'ragdollWorker', undefined);
+    tap(scene, ...FELL_PIECES, 'ride');
+    scene.update(0, 30000);
+    expect(publishState.mock.lastCall?.[0]).toMatchObject({ screen: 'score', ragdollFrames: 0 });
   });
 
   it('presses a button on a tap but not on a cancelled pointer', () => {

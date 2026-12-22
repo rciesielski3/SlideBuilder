@@ -61,3 +61,7 @@ export const buildTrack = (spec: TrackSpec): TrackNode[] => {
   }
   return nodes;
 };
+
+export const GROUND_MARGIN = 1;
+
+export const groundYOf = (nodes: readonly TrackNode[]): number => Math.min(...nodes.map((n) => n.y)) - GROUND_MARGIN;

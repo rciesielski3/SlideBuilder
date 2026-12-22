@@ -15,6 +15,7 @@ const base: RideResult = {
     { x: 2, y: 0, t: 1, speed: 2, heading: 0 },
   ],
   exitVelocity: { x: 2, y: 1 },
+  dismount: undefined,
 };
 
 describe('riderAt', () => {

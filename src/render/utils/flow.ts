@@ -2,6 +2,7 @@ import {
   addPiece,
   canRide,
   emptyDraft,
+  needsRagdoll,
   playbackAt,
   rideDraft,
   undo,
@@ -13,15 +14,26 @@ import {
 // without it the second tap of a double tap that skipped the ride would start the next one
 export const SCORE_DWELL = 0.5;
 
+// keeps the standing rider and the dismount cue on screen before the score card covers them
+export const DISMOUNT_LINGER = 0.8;
+
 export type ButtonId = PieceKind | 'undo' | 'ride' | 'build' | 'replay';
 
 export type FlowState =
   | { readonly screen: 'build'; readonly draft: TrackDraft }
-  | { readonly screen: 'playing'; readonly draft: TrackDraft; readonly run: DraftRun; readonly elapsed: number }
+  | {
+      readonly screen: 'playing';
+      readonly draft: TrackDraft;
+      readonly run: DraftRun;
+      readonly elapsed: number;
+      readonly crashFailed?: true;
+    }
   | { readonly screen: 'score'; readonly draft: TrackDraft; readonly run: DraftRun; readonly shown: number };
 
 export type FlowEvent =
-  { readonly type: 'tap'; readonly button?: ButtonId | undefined } | { readonly type: 'tick'; readonly dt: number };
+  | { readonly type: 'tap'; readonly button?: ButtonId | undefined }
+  | { readonly type: 'tick'; readonly dt: number }
+  | { readonly type: 'crashFailed' };
 
 export const initialFlow: FlowState = { screen: 'build', draft: emptyDraft };
 
@@ -54,14 +66,19 @@ export const reduceFlow = (state: FlowState, event: FlowEvent, preparedRun?: Dra
       return event.type === 'tap' ? edit(state, event.button, preparedRun) : state;
     case 'playing': {
       const { draft, run } = state;
+      if (event.type === 'crashFailed') return { ...state, crashFailed: true };
       if (event.type === 'tap') return showScore(draft, run);
       const elapsed = state.elapsed + event.dt;
-      if (run.ride.outcome === 'flew-off' && run.crash === undefined) {
+      if (state.crashFailed && elapsed >= run.ride.time) return showScore(draft, run);
+      if (needsRagdoll(run.ride) && run.crash === undefined && !state.crashFailed) {
         return { ...state, elapsed: Math.min(elapsed, run.ride.time) };
       }
-      return playbackAt(run.ride, run.crash, elapsed).phase === 'done' ? showScore(draft, run) : { ...state, elapsed };
+      const lingers = run.ride.dismount?.result === 'landed' ? DISMOUNT_LINGER : 0;
+      const done = playbackAt(run.ride, run.crash, elapsed).phase === 'done' && elapsed >= run.ride.time + lingers;
+      return done ? showScore(draft, run) : { ...state, elapsed };
     }
     case 'score':
+      if (event.type === 'crashFailed') return state;
       if (event.type === 'tick') return isScoreReady(state) ? state : { ...state, shown: state.shown + event.dt };
       if (!isScoreReady(state)) return state;
       return event.button === 'build' ? { screen: 'build', draft: state.draft } : play(state.draft, state.run);

@@ -1,6 +1,6 @@
 import { Box, Chain, Circle, Edge, RevoluteJoint, World, type Body } from 'planck';
-import { DEFAULT_RIDE, type RideResult } from './ride';
-import type { Point, TrackNode } from './track';
+import { DEFAULT_RIDE, needsRagdoll, type RideResult } from './ride';
+import { GROUND_MARGIN, groundYOf, type Point, type TrackNode } from './track';
 import { boxCorners } from './utils/boxCorners';
 import { offsetRight } from './utils/offsetRight';
 import { rotate } from './utils/rotate';
@@ -90,7 +90,6 @@ export const RIDER_JOINTS: readonly { part: RiderPart; anchor: Point; lower: num
 ];
 
 const RIDER_GROUP = -1;
-const GROUND_MARGIN = 1;
 const VELOCITY_ITERATIONS = 8;
 const POSITION_ITERATIONS = 3;
 // at the ride's step hard impacts push joints far past their limits, and more solver iterations do not help
@@ -129,8 +128,6 @@ const headingAt = (nodes: readonly TrackNode[], distance: number): number => {
   return node.heading;
 };
 
-export const groundYOf = (nodes: readonly TrackNode[]): number => Math.min(...nodes.map((n) => n.y)) - GROUND_MARGIN;
-
 const riderToWorld = (origin: Point, heading: number, point: Point): Point => {
   const offset = rotate(point, heading);
   return { x: origin.x + offset.x, y: origin.y + offset.y };
@@ -142,12 +139,31 @@ export const seatedPose = (origin: Point, heading: number): RagdollPose =>
     angle: heading + RIDER_SEAT[part].angle,
   }));
 
+const sizeOf = (part: RiderPart): { width: number; height: number } => {
+  const shape = RIDER_SHAPES[part];
+  return shape.kind === 'box' ? shape : { width: 2 * shape.radius, height: 2 * shape.radius };
+};
+
+const HIP_HEIGHT = sizeOf('leg').height;
+const RIDER_STAND: Readonly<Record<RiderPart, Point>> = {
+  leg: { x: 0, y: HIP_HEIGHT / 2 },
+  torso: { x: 0, y: HIP_HEIGHT + sizeOf('torso').height / 2 },
+  head: { x: 0, y: HIP_HEIGHT + NECK_HEIGHT + HEAD_RADIUS },
+  arm: {
+    x: (sizeOf('torso').width + sizeOf('arm').width) / 2,
+    y: HIP_HEIGHT + SHOULDER_HEIGHT - sizeOf('arm').height / 2,
+  },
+};
+
+export const standingPose = (origin: Point): RagdollPose =>
+  perPart((part) => ({ ...riderToWorld(origin, 0, RIDER_STAND[part]), angle: 0 }));
+
 export const simulateRagdoll = (
   nodes: readonly TrackNode[],
   ride: RideResult,
   maxTime: number = RAGDOLL_MAX_TIME,
 ): Ragdoll | undefined => {
-  if (ride.outcome !== 'flew-off') return undefined;
+  if (!needsRagdoll(ride)) return undefined;
   const origin = ride.samples.at(-1);
   if (!origin) throw new Error('ride has no samples');
 

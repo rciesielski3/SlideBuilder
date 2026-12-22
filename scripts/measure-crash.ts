@@ -2,7 +2,14 @@ import { execFileSync } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { chromium, devices, type Browser, type Page } from '@playwright/test';
 import { preview } from 'vite';
-import { buildTrack as buildTrackNodes, DEMO_TRACK, draftSpec, simulateRide, type PieceKind } from '../src/core';
+import {
+  buildTrack as buildTrackNodes,
+  DEMO_TRACK,
+  draftSpec,
+  needsRagdoll,
+  simulateRide,
+  type PieceKind,
+} from '../src/core';
 import { randomPieces } from '../src/core/simReport';
 import { createRng } from '../src/core/utils/rng';
 import type { DebugState } from '../src/render/debugTypes';
@@ -49,7 +56,7 @@ const out = (line = ''): void => {
 const crashTime = (pieces: readonly PieceKind[]): number | undefined => {
   const nodes = buildTrackNodes(draftSpec({ pieces }));
   const ride = simulateRide(nodes);
-  return ride.outcome === 'flew-off' ? ride.time : undefined;
+  return needsRagdoll(ride) ? ride.time : undefined;
 };
 
 const pickTracks = (): Track[] => {

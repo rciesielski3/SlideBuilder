@@ -45,6 +45,16 @@ describe('hudText', () => {
     });
   });
 
+  it('never shows a speed above the top speed of the ride, also during the dismount flight', () => {
+    const landed = riding('straight');
+    const { samples, topSpeed, time } = landed.run.ride;
+    expect(Math.max(...samples.map((s) => s.speed))).toBeGreaterThan(topSpeed);
+    const shown = samples.map((s) =>
+      Number.parseInt(hudText({ ...landed, elapsed: Math.min(s.t, time) + 1e-9 }).speed),
+    );
+    expect(Math.max(...shown.filter((n) => !Number.isNaN(n)))).toBeLessThanOrEqual(toKmh(topSpeed));
+  });
+
   it('hides the speed during the crash and its slow motion', () => {
     if (!crash) throw new Error('expected a crash');
     expect(at(ride.time)).toEqual(['crash', '']);

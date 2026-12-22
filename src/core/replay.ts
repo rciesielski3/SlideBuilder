@@ -1,5 +1,5 @@
-import type { Ragdoll, RagdollPose } from './ragdoll';
-import { DEFAULT_RIDE, type RideResult, type RideSample } from './ride';
+import { standingPose, type Ragdoll, type RagdollPose } from './ragdoll';
+import { DEFAULT_RIDE, needsRagdoll, type RideResult, type RideSample } from './ride';
 
 export type RiderPosition = Pick<RideSample, 'x' | 'y' | 'heading'>;
 
@@ -22,7 +22,7 @@ export const riderAt = (ride: RideResult, t: number, gravity: number = DEFAULT_R
   const last = ride.samples.at(-1);
   if (!last) throw new Error('ride has no samples');
   if (t < ride.time) return frameAt(ride.samples, t);
-  if (ride.outcome !== 'flew-off') return last;
+  if (!needsRagdoll(ride)) return last;
   const air = t - ride.time;
   return {
     x: last.x + ride.exitVelocity.x * air,
@@ -33,7 +33,12 @@ export const riderAt = (ride: RideResult, t: number, gravity: number = DEFAULT_R
 
 export const playbackAt = (ride: RideResult, crash: Ragdoll | undefined, elapsed: number): Playback => {
   if (elapsed < ride.time) return { phase: 'ride', rider: frameAt(ride.samples, elapsed) };
-  if (!crash) return { phase: 'done', rider: riderAt(ride, elapsed) };
+  if (!crash) {
+    const rider = riderAt(ride, elapsed);
+    return ride.dismount?.result === 'landed'
+      ? { phase: 'done', rider, pose: standingPose(rider) }
+      : { phase: 'done', rider };
+  }
 
   const since = elapsed - ride.time;
   if (since < crash.crashEnd) return { phase: 'crash', pose: frameAt(crash.frames, since).pose };

@@ -64,3 +64,12 @@ test('builds a track, rides it twice and returns to build with the track kept', 
   await tapButton(page, 'build');
   await expectState(page, { screen: 'build', pieces, rides: 2 });
 });
+
+test('lands the rider on their feet after the track end and then shows the score', async ({ page }) => {
+  await page.goto('/');
+  await tapButton(page, 'straight');
+  await tapButton(page, 'ride');
+  await expectState(page, { screen: 'playing', outcome: 'finished' });
+  await expect.poll(async () => (await debugState(page))?.dismount?.result).toBe('landed');
+  await expectState(page, { screen: 'score', ragdollFrames: 0 }, 6000);
+});
