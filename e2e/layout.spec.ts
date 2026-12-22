@@ -1,9 +1,10 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import w1Json from '../src/content/worlds/w1.json' with { type: 'json' };
 import { MAX_PIECES } from '../src/core/draft';
 import { parseWorld } from '../src/core/levels';
 import { STRINGS } from '../src/render/strings';
 import { FONT_FAMILY, TEXT_SIZE } from '../src/render/theme';
+import { FONT_SAMPLE, UI_FONT } from '../src/render/utils/fonts';
 import { cardLayout, confirmLayout, hudLayout, outcomeRow, type Rect } from '../src/render/utils/layout';
 
 const screen = { width: 640, height: 360 };
@@ -25,8 +26,20 @@ const variants = [
 const goals = parseWorld(w1Json).levels.flatMap((level) => level.stars);
 const IDS = ['levels', 'build', 'next'] as const;
 
-test('every label fits its panel on a small landscape screen', async ({ page }) => {
-  const widthOf = (text: string, size: number): Promise<number> =>
+// room left over after the padding, so a slightly wider font or a longer word still fits
+const MIN_SLACK = 8;
+
+const measureWith = async (page: Page): Promise<(text: string, size: number) => Promise<number>> => {
+  await page.goto('/');
+  await page.evaluate(
+    async ([font, sample]) => {
+      await document.fonts.load(font, sample);
+      await document.fonts.ready;
+      if (!document.fonts.check('bold 18px Nunito', sample)) throw new Error('bundled font not loaded');
+    },
+    [UI_FONT, FONT_SAMPLE] as const,
+  );
+  return (text, size) =>
     page.evaluate(
       ([label, font]) => {
         const context = document.createElement('canvas').getContext('2d');
@@ -36,35 +49,34 @@ test('every label fits its panel on a small landscape screen', async ({ page }) 
       },
       [text, `bold ${String(size)}px ${FONT_FAMILY}`] as const,
     );
+};
+
+test('every label fits its panel with room to spare on a small landscape screen', async ({ page }) => {
+  const widthOf = await measureWith(page);
   const fits = async (text: string, size: number, centreX: number, panel: Rect): Promise<void> => {
     const half = (await widthOf(text, size)) / 2;
-    expect(centreX - half, text).toBeGreaterThanOrEqual(panel.x);
-    expect(centreX + half, text).toBeLessThanOrEqual(panel.x + panel.width);
+    expect(centreX - half - panel.x, `${text} left`).toBeGreaterThanOrEqual(MIN_SLACK);
+    expect(panel.x + panel.width - (centreX + half), `${text} right`).toBeGreaterThanOrEqual(MIN_SLACK);
   };
 
   const hud = hudLayout(screen, noInsets);
   const count = STRINGS.pieceCount(MAX_PIECES, MAX_PIECES);
   await fits(count, TEXT_SIZE.body, hud.count.x + hud.count.width / 2, hud.count);
   const speed = await widthOf(`199 ${STRINGS.speedUnit}`, TEXT_SIZE.speed);
-  expect(speed).toBeLessThanOrEqual(hud.speed.width - SPEED_PADDING);
+  expect(hud.speed.width - SPEED_PADDING - speed, 'speed').toBeGreaterThanOrEqual(MIN_SLACK);
 
   const { card, buttons, outcome, score } = cardLayout(screen, noInsets);
   await fits('9999', TEXT_SIZE.speed, score.x, card);
   for (const label of Object.values(STRINGS.outcome)) {
     const width = await widthOf(label, TEXT_SIZE.body);
     const row = outcomeRow(outcome, width);
-    expect(row.icon.x - 20, label).toBeGreaterThanOrEqual(card.x);
-    expect(row.label.x + width / 2, label).toBeLessThanOrEqual(card.x + card.width);
+    expect(row.icon.x - 20 - card.x, label).toBeGreaterThanOrEqual(MIN_SLACK);
+    expect(card.x + card.width - (row.label.x + width / 2), label).toBeGreaterThanOrEqual(MIN_SLACK);
   }
   for (const button of buttons) {
     const id = IDS.find((candidate) => candidate === button.id);
     if (!id) throw new Error(`unexpected ${button.id}`);
-    const margin = BUTTON_LABEL_MARGIN;
-    await fits(STRINGS[id], TEXT_SIZE.label, button.x + button.width / 2, {
-      ...button,
-      x: button.x + margin,
-      width: button.width - 2 * margin,
-    });
+    await fits(STRINGS[id], TEXT_SIZE.label, button.x + button.width / 2, button);
   }
 
   const confirm = confirmLayout(screen, noInsets);
@@ -79,42 +91,33 @@ test('every label fits its panel on a small landscape screen', async ({ page }) 
 
 test.describe('goal wording', () => {
   for (const { name, size, insets } of variants) {
-    test(`fits the top bar goals and the result checklist on ${name}`, async ({ page }) => {
-      const widthOf = (text: string, fontSize: number): Promise<number> =>
-        page.evaluate(
-          ([label, font]) => {
-            const context = document.createElement('canvas').getContext('2d');
-            if (!context) throw new Error('no canvas');
-            context.font = font;
-            return context.measureText(label).width;
-          },
-          [text, `bold ${String(fontSize)}px ${FONT_FAMILY}`] as const,
-        );
-
+    test(`fits the top bar goals and the result checklist with room to spare on ${name}`, async ({ page }) => {
+      const widthOf = await measureWith(page);
       const hud = hudLayout(size, insets);
       for (const goal of goals) {
         const text = STRINGS.goalShort(goal);
         const width = await widthOf(text, TEXT_SIZE.label);
         for (const { cell, text: at } of hud.goals) {
-          expect(at.x + width + GOAL_RIGHT_PADDING, text).toBeLessThanOrEqual(cell.x + cell.width);
+          expect(cell.x + cell.width - (at.x + width + GOAL_RIGHT_PADDING), text).toBeGreaterThanOrEqual(MIN_SLACK);
         }
       }
 
-      const { card, checklist } = cardLayout(size, insets);
+      const { card, checklist, buttons } = cardLayout(size, insets);
       for (const goal of goals) {
         const text = STRINGS.goalSentence(goal);
         const width = await widthOf(text, TEXT_SIZE.label);
         for (const row of checklist) {
-          expect(row.text.x + width + CHECK_RIGHT_PADDING, text).toBeLessThanOrEqual(card.x + card.width);
+          expect(card.x + card.width - (row.text.x + width + CHECK_RIGHT_PADDING), text).toBeGreaterThanOrEqual(
+            MIN_SLACK,
+          );
         }
       }
 
-      const { buttons } = cardLayout(size, insets);
       for (const button of buttons) {
         const id = IDS.find((candidate) => candidate === button.id);
         if (!id) throw new Error(`unexpected ${button.id}`);
         const width = await widthOf(STRINGS[id], TEXT_SIZE.label);
-        expect(width + 2 * BUTTON_LABEL_MARGIN, id).toBeLessThanOrEqual(button.width);
+        expect(button.width - width - 2 * BUTTON_LABEL_MARGIN, id).toBeGreaterThanOrEqual(MIN_SLACK);
       }
     });
   }

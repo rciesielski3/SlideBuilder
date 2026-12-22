@@ -13,7 +13,9 @@ const mocks = vi.hoisted(() => ({
   registerBackToExit: vi.fn<(options: BackToExitOptions) => () => void>(),
   loadStoredProgress: vi.fn<() => Promise<{ progress: Progress; status: string }>>(),
   save: vi.fn<(progress: Progress) => Promise<void>>(),
+  loadUiFonts: vi.fn<(fonts: unknown) => Promise<void>>(),
 }));
+const fakeFonts = { load: vi.fn(), ready: Promise.resolve() };
 
 vi.mock('phaser', () => ({
   AUTO: 0,
@@ -28,6 +30,8 @@ vi.mock('phaser', () => ({
     }
   },
 }));
+vi.mock('./fonts.css', () => ({}));
+vi.mock('./render/utils/fonts', () => ({ loadUiFonts: mocks.loadUiFonts }));
 vi.mock('./platform/orientation', () => ({ lockLandscape: mocks.lockLandscape }));
 vi.mock('./platform/backButton', () => ({ registerBackToExit: mocks.registerBackToExit }));
 vi.mock('./platform/progressStore', () => ({
@@ -49,6 +53,8 @@ const backOptions = (): BackToExitOptions => {
 beforeEach(async () => {
   vi.resetAllMocks();
   vi.resetModules();
+  vi.stubGlobal('document', { fonts: fakeFonts });
+  mocks.loadUiFonts.mockResolvedValue();
   mocks.lockLandscape.mockResolvedValue();
   mocks.loadStoredProgress.mockResolvedValue({ progress: stored, status: 'ok' });
   mocks.save.mockResolvedValue();
@@ -59,10 +65,15 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
 describe('app bootstrap', () => {
+  it('loads the bundled fonts from the document before creating the game', () => {
+    expect(mocks.loadUiFonts).toHaveBeenCalledWith(fakeFonts);
+  });
+
   it('resizes the game with the screen so any aspect ratio is filled', () => {
     expect(mocks.createGame).toHaveBeenCalledWith(
       expect.objectContaining({ scale: { mode: 'resize', autoCenter: 'center-both' } }),
@@ -105,5 +116,30 @@ describe('app bootstrap', () => {
     expect(deps.progress).toBe(stored);
     await deps.save(stored);
     expect(mocks.save).toHaveBeenCalledWith(stored);
+  });
+});
+
+describe('app bootstrap while fonts load', () => {
+  it('creates no game until the fonts are ready', async () => {
+    let release: () => void = () => undefined;
+    vi.resetAllMocks();
+    vi.resetModules();
+    mocks.lockLandscape.mockResolvedValue();
+    mocks.loadStoredProgress.mockResolvedValue({ progress: stored, status: 'ok' });
+    mocks.loadUiFonts.mockReturnValue(
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+    );
+    await import('./main');
+    await vi.waitFor(() => {
+      expect(mocks.loadUiFonts).toHaveBeenCalled();
+    });
+    await Promise.resolve();
+    expect(mocks.createGame).not.toHaveBeenCalled();
+    release();
+    await vi.waitFor(() => {
+      expect(mocks.createGame).toHaveBeenCalledTimes(1);
+    });
   });
 });

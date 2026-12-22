@@ -18,7 +18,7 @@ export const PALETTE = {
 export const css = (colour: number): string => `#${colour.toString(16).padStart(6, '0')}`;
 
 export const FONT_FAMILY =
-  'ui-rounded, "SF Pro Rounded", Nunito, "Varela Round", "Arial Rounded MT Bold", system-ui, sans-serif';
+  'Nunito, ui-rounded, "SF Pro Rounded", "Varela Round", "Arial Rounded MT Bold", system-ui, sans-serif';
 
 export const TEXT_SIZE = { label: 18, body: 22, speed: 36, score: 56 } as const;
 

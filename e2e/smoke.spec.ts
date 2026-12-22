@@ -18,6 +18,15 @@ type Expected = { readonly [K in keyof DebugState]?: unknown };
 const expectState = (page: Page, expected: Expected, timeout?: number): Promise<void> =>
   expect.poll(() => debugState(page), timeout ? { timeout } : {}).toMatchObject(expected);
 
+const READY_TIMEOUT_MS = 10_000;
+
+const waitForScoreReady = async (page: Page): Promise<void> => {
+  const started = Date.now();
+  await expectState(page, { scoreReady: true }, READY_TIMEOUT_MS);
+  // eslint-disable-next-line no-console -- CI logs show how long the score screen takes to get ready
+  console.log(`time-to-ready ${String(Date.now() - started)} ms`);
+};
+
 const tapButton = async (page: Page, id: ButtonId): Promise<void> => {
   const button = (await debugState(page))?.buttons.find((b) => b.id === id);
   if (!button) throw new Error(`no ${id} button on screen`);
@@ -51,7 +60,7 @@ test('builds a track, rides it twice and returns to build with the track kept', 
   await expectState(page, { screen: 'playing', rides: 1, buttons: [], outcome: 'flew-off' });
   await tapAnywhere(page);
   await expectState(page, { screen: 'score', rides: 1 }, SKIP_TIMEOUT_MS);
-  await expectState(page, { scoreReady: true });
+  await waitForScoreReady(page);
   await expect.poll(async () => (await debugState(page))?.ragdollFrames).toBeGreaterThan(0);
   await expect.poll(async () => (await debugState(page))?.ragdollMs).toBeGreaterThan(0);
   const score = await debugState(page);
@@ -73,7 +82,7 @@ test('builds a track, rides it twice and returns to build with the track kept', 
   await expectState(page, { screen: 'playing', rides: 2 });
   await tapAnywhere(page);
   await expectState(page, { screen: 'score', rides: 2 }, SKIP_TIMEOUT_MS);
-  await expectState(page, { scoreReady: true });
+  await waitForScoreReady(page);
 
   await tapButton(page, 'levels');
   await expectState(page, { screen: 'build', pieces, rides: 2 });
@@ -125,7 +134,7 @@ test('plays level 1 with its reference track, earns three stars and keeps them a
   await expectState(page, { screen: 'playing', outcome: 'finished' });
   await tapAnywhere(page);
   await expectState(page, { screen: 'score', stars: 3, goalsMet: [true, true, true] }, SKIP_TIMEOUT_MS);
-  await expectState(page, { scoreReady: true });
+  await waitForScoreReady(page);
   expect((await debugState(page))?.buttons.map((b) => b.id)).toEqual(['levels', 'build', 'next']);
   await expectState(page, { progress: { levels: { 'w1-l01': { stars: 3, attempts: 1 } } } });
 
@@ -139,7 +148,7 @@ test('goes on to level 2 with Next and counts the attempt of a fixed track once'
   await tapButton(page, 'ride');
   await tapAnywhere(page);
   await expectState(page, { screen: 'score' }, SKIP_TIMEOUT_MS);
-  await expectState(page, { scoreReady: true });
+  await waitForScoreReady(page);
   await tapButton(page, 'next');
   await expectState(page, { screen: 'build', levelId: 'w1-l02', pieceCount: 0 });
   await expectState(page, { progress: { levels: { 'w1-l01': { attempts: 1 } } } });

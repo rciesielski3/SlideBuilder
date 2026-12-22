@@ -1,9 +1,11 @@
 import * as Phaser from 'phaser';
+import './fonts.css';
 import { lockLandscape } from './platform/orientation';
 import { registerBackToExit } from './platform/backButton';
 import { createProgressStore } from './platform/progressStore';
 import { WORLDS } from './content/worlds';
 import { HINT_EVENT, RideScene } from './render/scenes/RideScene';
+import { loadUiFonts } from './render/utils/fonts';
 import { STRINGS } from './render/strings';
 import { PALETTE } from './render/theme';
 
@@ -11,7 +13,7 @@ const EXIT_WINDOW_MS = 2000;
 
 const boot = async (): Promise<void> => {
   const store = createProgressStore();
-  const { progress } = await store.loadStoredProgress();
+  const [{ progress }] = await Promise.all([store.loadStoredProgress(), loadUiFonts(document.fonts)]);
   const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent: 'game',
