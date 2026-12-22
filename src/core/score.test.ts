@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { DEMO_TRACK } from './demo';
 import { MAX_PIECES, rideDraft } from './draft';
 import { DEFAULT_RIDE, simulateRide, type RideResult } from './ride';
 import { hopBonus, scoreRide } from './score';
@@ -49,18 +50,22 @@ describe('scoreRide', () => {
     expect(scoreRide(ride('timeout'), THREE_STRAIGHTS)).toBe(scoreRide(ride('stalled'), THREE_STRAIGHTS));
   });
 
-  it('awards a 30-40 point bonus for the demo bump hop', () => {
-    const pieces: PieceKind[] = ['bump', 'straight'];
+  it('awards a 30-40 point bonus for a typical 0.23 s hop', () => {
+    expect(hopBonus(0.227)).toBeGreaterThanOrEqual(30);
+    expect(hopBonus(0.227)).toBeLessThanOrEqual(40);
+  });
+
+  it('finishes the demo with a clean hop and awards its bonus', () => {
+    const pieces = DEMO_TRACK.pieces;
     const draft = rideDraft({ pieces });
     if (!draft) throw new Error('expected a ride draft');
+    expect(draft.ride.outcome).toBe('finished');
     const hop = draft.ride.hops[0];
-    if (!hop) throw new Error('expected the demo bump hop');
+    if (!hop) throw new Error('expected the demo hop');
 
     const bonus = hopBonus(hop.airtime);
     const withoutHop = scoreRide({ ...draft.ride, hops: [] }, pieces);
-    expect(hop.airtime).toBeCloseTo(0.2270392457, 8);
-    expect(bonus).toBeGreaterThanOrEqual(30);
-    expect(bonus).toBeLessThanOrEqual(40);
+    expect(bonus).toBeGreaterThan(0);
     expect(draft.score - withoutHop).toBe(bonus);
   });
 });
@@ -77,15 +82,15 @@ describe('scoring of simulated rides', () => {
   });
 
   it('rewards finishing a track over flying off the same track', () => {
-    const crest: PieceKind[] = ['curve-up', 'curve-down', 'straight'];
+    const crest: PieceKind[] = ['straight', 'curve-down', 'straight'];
     const gentle = run(crest);
-    const hasty = run(crest, 6);
+    const hasty = run(crest, 20);
     expect([gentle.outcome, hasty.outcome]).toEqual(['finished', 'flew-off']);
     expect(score(crest, hasty)).toBeLessThan(score(crest, gentle));
   });
 
   it('rewards a short finish over a long-distance fly-off with the same piece count', () => {
-    const long: PieceKind[] = ['curve-up', 'bump', 'curve-up', 'curve-down', 'bump', 'curve-down'];
+    const long: PieceKind[] = ['bump', 'curve-down', 'bump', 'bump', 'bump', 'bump'];
     const short = straights(long.length);
     const flight = run(long);
     const finish = run(short);

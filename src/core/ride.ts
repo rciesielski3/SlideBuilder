@@ -43,7 +43,7 @@ export const DEFAULT_RIDE: RideParams = {
 };
 
 const STALL_SPEED = 0.05;
-export const LANDING_MAX_ANGLE = (25 * Math.PI) / 180;
+export const LANDING_MAX_ANGLE = (30 * Math.PI) / 180;
 const INTERSECTION_EPSILON = 1e-9;
 
 interface Span {

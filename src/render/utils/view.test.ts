@@ -80,6 +80,7 @@ describe('fitBounds', () => {
 });
 
 const phone = { width: 844, height: 390 };
+const CRASH_PIECES = ['curve-down', 'curve-down', 'curve-down', 'curve-down'] as const;
 const nodesOf = (...pieces: PieceKind[]): ReturnType<typeof buildTrack> => buildTrack({ ...TRACK_START, pieces });
 const runOf = (pieces: readonly PieceKind[]): DraftRun => {
   const run = rideDraft({ pieces });
@@ -143,7 +144,7 @@ describe('playbackCamera', () => {
   });
 
   it('includes the flight arc and rider headroom in the static camera bounds', () => {
-    const ride = runOf(['straight', 'bump', 'straight']);
+    const ride = runOf(DEMO_TRACK.pieces);
     const camera = playbackCamera();
     const flight = ride.ride.samples.filter((sample) =>
       ride.ride.hops.some((hop) => sample.t >= hop.takeoffT && sample.t <= hop.landingT),
@@ -218,7 +219,7 @@ describe('following a run', () => {
 });
 
 describe('focusOf', () => {
-  const run = runOf(DEMO_TRACK.pieces);
+  const run = runOf(CRASH_PIECES);
   const torsoOf = (rider: Point & { heading: number }): Point => seatedPose(rider, rider.heading).torso;
 
   it('follows the seated torso during the ride', () => {

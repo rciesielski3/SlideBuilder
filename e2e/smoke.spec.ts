@@ -27,14 +27,12 @@ test('builds a track, rides it twice and returns to build with the track kept', 
   await page.goto('/');
   await expectState(page, { scene: 'ride', screen: 'build', pieceCount: 0, rides: 0 });
 
+  for (let i = 0; i < 4; i++) await tapButton(page, 'curve-down');
   await tapButton(page, 'straight');
-  await tapButton(page, 'curve-up');
-  await tapButton(page, 'straight');
-  await expectState(page, { pieces: ['straight', 'curve-up', 'straight'] });
+  await expectState(page, { pieces: ['curve-down', 'curve-down', 'curve-down', 'curve-down', 'straight'] });
   await tapButton(page, 'undo');
-  await expectState(page, { pieces: ['straight', 'curve-up'] });
-  await tapButton(page, 'bump');
-  const pieces = ['straight', 'curve-up', 'bump'] as const;
+  const pieces = ['curve-down', 'curve-down', 'curve-down', 'curve-down'] as const;
+  await expectState(page, { pieces });
   await expectState(page, { screen: 'build', pieces });
 
   await tapButton(page, 'ride');

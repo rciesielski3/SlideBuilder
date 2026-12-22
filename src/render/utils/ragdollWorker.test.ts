@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { buildTrack, DEMO_TRACK, draftSpec, simulateRagdoll, simulateRide } from '../../core';
+import { buildTrack, draftSpec, simulateRagdoll, simulateRide } from '../../core';
 import { createRagdollWorker } from './ragdollWorker';
 import {
   runRagdollTask,
@@ -33,7 +33,7 @@ class MockWorker {
 }
 
 const request = (): RagdollRequest => {
-  const nodes = buildTrack(draftSpec({ pieces: DEMO_TRACK.pieces }));
+  const nodes = buildTrack(draftSpec({ pieces: ['curve-down', 'curve-down', 'curve-down', 'curve-down'] }));
   const ride = simulateRide(nodes);
   return { nodes, ride };
 };

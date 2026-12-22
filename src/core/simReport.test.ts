@@ -30,7 +30,9 @@ describe('simReport', () => {
 
   it('states the inputs it was generated from', () => {
     const report = simReport(options);
-    expect(report).toContain(`seed 1, tracks 40, pieces 1-${String(MAX_PIECES)}, start heading -40`);
+    expect(report).toContain(
+      `seed 1, tracks 40, pieces 1-${String(MAX_PIECES)}, start heading ${String(DEMO_TRACK.startHeadingDeg)}`,
+    );
     expect(report).toContain('startSpeed=0.5');
   });
 

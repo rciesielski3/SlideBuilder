@@ -4,6 +4,7 @@ import { initialFlow, reduceFlow, type ButtonId, type FlowState } from './flow';
 import { hudText, toKmh } from './hud';
 
 const tap = (state: FlowState, button?: ButtonId): FlowState => reduceFlow(state, { type: 'tap', button });
+const CRASH_PIECES = ['curve-down', 'curve-down', 'bump', 'curve-down'] as const;
 
 const riding = (...pieces: PieceKind[]): Extract<FlowState, { screen: 'playing' }> => {
   const state = tap(pieces.reduce<FlowState>(tap, initialFlow), 'ride');
@@ -18,7 +19,7 @@ describe('toKmh', () => {
 });
 
 describe('hudText', () => {
-  const flown = riding('straight', 'curve-up', 'bump');
+  const flown = riding(...CRASH_PIECES);
   const { ride, crash } = flown.run;
   const at = (elapsed: number): [string, string] => {
     const playback = playbackAt(ride, crash, elapsed);
