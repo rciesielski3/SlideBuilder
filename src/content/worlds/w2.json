@@ -1,0 +1,346 @@
+{
+  "schemaVersion": 1,
+  "id": "w2",
+  "order": 2,
+  "name": "Park",
+  "theme": "park",
+  "pieces": [
+    "straight",
+    "curve-down",
+    "curve-up",
+    "bump"
+  ],
+  "physics": {
+    "frictionScale": 1.4
+  },
+  "unlock": {
+    "minStars": 16
+  },
+  "levels": [
+    {
+      "id": "w2-l01",
+      "name": "Leśna ścieżka",
+      "budget": 5,
+      "stars": [
+        {
+          "type": "finish"
+        },
+        {
+          "type": "landOnFeet"
+        },
+        {
+          "type": "minScore",
+          "value": 440
+        }
+      ],
+      "reference": [
+        "bump",
+        "bump",
+        "curve-up",
+        "bump",
+        "straight"
+      ]
+    },
+    {
+      "id": "w2-l02",
+      "name": "Bez garbów",
+      "budget": 6,
+      "stars": [
+        {
+          "type": "finish"
+        },
+        {
+          "type": "minTopSpeed",
+          "value": 8.5
+        },
+        {
+          "type": "minScore",
+          "value": 452
+        }
+      ],
+      "reference": [
+        "curve-down",
+        "curve-down",
+        "curve-down",
+        "curve-down",
+        "curve-up",
+        "straight"
+      ],
+      "pieces": [
+        "straight",
+        "curve-down",
+        "curve-up"
+      ]
+    },
+    {
+      "id": "w2-l03",
+      "name": "Żabie skoki",
+      "budget": 7,
+      "stars": [
+        {
+          "type": "finish"
+        },
+        {
+          "type": "minHops",
+          "value": 1
+        },
+        {
+          "type": "minScore",
+          "value": 650
+        }
+      ],
+      "reference": [
+        "bump",
+        "bump",
+        "curve-up",
+        "bump",
+        "curve-up",
+        "bump",
+        "straight"
+      ],
+      "reward": {
+        "kind": "skin",
+        "id": "emo",
+        "when": "complete"
+      }
+    },
+    {
+      "id": "w2-l04",
+      "name": "Na skróty",
+      "budget": 8,
+      "stars": [
+        {
+          "type": "finish"
+        },
+        {
+          "type": "maxTime",
+          "value": 4.5
+        },
+        {
+          "type": "minScore",
+          "value": 710
+        }
+      ],
+      "reference": [
+        "curve-down",
+        "bump",
+        "bump",
+        "curve-down",
+        "bump",
+        "bump",
+        "curve-up",
+        "bump"
+      ]
+    },
+    {
+      "id": "w2-l05",
+      "name": "Czyste lądowanie",
+      "budget": 9,
+      "stars": [
+        {
+          "type": "finish"
+        },
+        {
+          "type": "landOnFeet"
+        },
+        {
+          "type": "minScore",
+          "value": 820
+        }
+      ],
+      "reference": [
+        "bump",
+        "bump",
+        "curve-up",
+        "bump",
+        "curve-up",
+        "bump",
+        "straight",
+        "bump",
+        "curve-up"
+      ],
+      "reward": {
+        "kind": "skin",
+        "id": "explorer-hat",
+        "when": "complete"
+      },
+      "pieces": [
+        "straight",
+        "curve-up",
+        "bump"
+      ]
+    },
+    {
+      "id": "w2-l06",
+      "name": "Kręta droga",
+      "budget": 9,
+      "stars": [
+        {
+          "type": "finish"
+        },
+        {
+          "type": "minHops",
+          "value": 2
+        },
+        {
+          "type": "minScore",
+          "value": 820
+        }
+      ],
+      "reference": [
+        "bump",
+        "bump",
+        "curve-down",
+        "bump",
+        "curve-down",
+        "bump",
+        "bump",
+        "bump",
+        "curve-up"
+      ],
+      "pieces": [
+        "curve-down",
+        "curve-up",
+        "bump"
+      ]
+    },
+    {
+      "id": "w2-l07",
+      "name": "Zjazd o zachodzie",
+      "budget": 10,
+      "stars": [
+        {
+          "type": "finish"
+        },
+        {
+          "type": "minTopSpeed",
+          "value": 8.1
+        },
+        {
+          "type": "minScore",
+          "value": 760
+        }
+      ],
+      "reference": [
+        "curve-down",
+        "straight",
+        "curve-down",
+        "curve-down",
+        "straight",
+        "curve-down",
+        "curve-up",
+        "curve-down",
+        "straight",
+        "curve-up"
+      ],
+      "pieces": [
+        "straight",
+        "curve-down",
+        "curve-up"
+      ]
+    },
+    {
+      "id": "w2-l08",
+      "name": "Wiewiórcze lądowanie",
+      "budget": 11,
+      "stars": [
+        {
+          "type": "finish"
+        },
+        {
+          "type": "landOnFeet"
+        },
+        {
+          "type": "minScore",
+          "value": 930
+        }
+      ],
+      "reference": [
+        "bump",
+        "bump",
+        "straight",
+        "bump",
+        "bump",
+        "curve-up",
+        "bump",
+        "curve-up",
+        "bump",
+        "bump",
+        "curve-up"
+      ],
+      "reward": {
+        "kind": "skin",
+        "id": "bald",
+        "when": "complete"
+      }
+    },
+    {
+      "id": "w2-l09",
+      "name": "Leśny ekspres",
+      "budget": 11,
+      "stars": [
+        {
+          "type": "finish"
+        },
+        {
+          "type": "maxTime",
+          "value": 3.6
+        },
+        {
+          "type": "minScore",
+          "value": 930
+        }
+      ],
+      "reference": [
+        "curve-down",
+        "straight",
+        "curve-down",
+        "bump",
+        "curve-down",
+        "bump",
+        "bump",
+        "bump",
+        "bump",
+        "bump",
+        "curve-up"
+      ]
+    },
+    {
+      "id": "w2-l10",
+      "name": "Wielki dąb",
+      "budget": 12,
+      "stars": [
+        {
+          "type": "finish"
+        },
+        {
+          "type": "maxTime",
+          "value": 4.2
+        },
+        {
+          "type": "minScore",
+          "value": 1080
+        }
+      ],
+      "reference": [
+        "straight",
+        "curve-down",
+        "bump",
+        "curve-down",
+        "bump",
+        "bump",
+        "curve-down",
+        "bump",
+        "bump",
+        "bump",
+        "curve-up",
+        "bump"
+      ],
+      "reward": {
+        "kind": "skin",
+        "id": "explorer-jacket",
+        "when": "threeStars"
+      }
+    }
+  ]
+}

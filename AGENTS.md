@@ -36,7 +36,7 @@ Imported by `CLAUDE.md`. Agent definitions live in `.claude/agents/`.
 - `src/platform/` (when needed): adapters for Capacitor plugins (storage, haptics, app lifecycle).
 - `src/content/`: world and level data (`worlds/*.json`) and its loader; verified by `src/content/*.test.ts`.
 - `e2e/`: Playwright specs. The app exposes `window.slideBuilder` in dev and `--mode e2e` builds only.
-- `scripts/`: repo tooling (`check-agents.mjs`, `version.mjs`, `sim-report.ts`, `levels-report.ts`, `levels-shard.ts`, `measure-crash.ts`, `non-debuggable.gradle`).
+- `scripts/`: repo tooling (`check-agents.mjs`, `version.mjs`, `sim-report.ts`, `levels-report.ts`, `levels-shard.ts`, `w1-three-star-tracks.ts`, `measure-crash.ts`, `non-debuggable.gradle`).
 - `.claude/`: agents, `settings.json`, hooks.
 
 ## Conventions

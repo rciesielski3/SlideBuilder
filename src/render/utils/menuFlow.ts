@@ -12,7 +12,13 @@ export type MenuEvent =
   | { readonly type: 'closeSettings' }
   | { readonly type: 'world'; readonly worldId: string }
   | { readonly type: 'level'; readonly index: number }
+  | { readonly type: 'nextWorld' }
   | { readonly type: 'back' };
+
+export const worldAfter = (worlds: readonly WorldDef[], worldId: string): WorldDef | undefined => {
+  const index = worlds.findIndex((w) => w.id === worldId);
+  return index === -1 ? undefined : worlds[index + 1];
+};
 
 export const HOME: MenuState = { screen: 'home', settingsOpen: false };
 
@@ -40,6 +46,13 @@ export const reduceMenu = (
       if (state.screen !== 'levelSelect') return state;
       const ref = { worldId: state.worldId, levelIndex: event.index };
       return isLevelUnlocked(worlds, ref.worldId, ref.levelIndex, progress) ? { screen: 'level', ref } : state;
+    }
+    case 'nextWorld': {
+      if (state.screen !== 'level') return state;
+      const following = worldAfter(worlds, state.ref.worldId);
+      return following && isWorldUnlocked(worlds, following.id, progress)
+        ? { screen: 'levelSelect', worldId: following.id }
+        : { screen: 'worldMap' };
     }
     case 'back':
       switch (state.screen) {

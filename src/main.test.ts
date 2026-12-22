@@ -143,6 +143,7 @@ interface Wired {
   readonly ride: {
     launch: () => { ref: unknown; progress: Progress } | undefined;
     onExitLevel: () => void;
+    onNextWorld: () => void;
     save: (progress: Progress) => Promise<void>;
   };
 }
@@ -175,6 +176,13 @@ describe('app navigation wiring', () => {
     expect(mocks.stop).toHaveBeenLastCalledWith('ride');
     expect(mocks.start).toHaveBeenLastCalledWith('menu');
     expect(nav.state()).toEqual({ screen: 'levelSelect', worldId: 'w1' });
+  });
+
+  it('opens the world map from the ride scene when the next world is locked', () => {
+    const { nav, ride } = wired();
+    startFirstLevel(nav);
+    ride.onNextWorld();
+    expect(nav.state()).toEqual({ screen: 'worldMap' });
   });
 
   it('hands Android back to the ride scene while a level is open and to the menu otherwise', () => {

@@ -1,0 +1,24 @@
+import { describe, expect, it } from 'vitest';
+import { DIFFICULTY_TARGETS, targetShare } from './difficulty';
+import { WORLDS } from './worlds';
+
+describe('difficulty targets', () => {
+  it('cover every level of every world and never rise within a world', () => {
+    for (const world of WORLDS) {
+      const targets = DIFFICULTY_TARGETS[world.id] ?? [];
+      expect(targets, world.id).toHaveLength(world.levels.length);
+      expect(targets, world.id).toEqual([...targets].sort((a, b) => b - a));
+    }
+  });
+
+  it('looks a level up by world id and index', () => {
+    expect(targetShare('w1', 0)).toBe(0.3);
+    expect(targetShare('w2', 0)).toBe(0.12);
+    expect(targetShare('w2', 9)).toBe(0.01);
+  });
+
+  it('has no target for an unknown world or level', () => {
+    expect(targetShare('w9', 0)).toBeUndefined();
+    expect(targetShare('w1', 10)).toBeUndefined();
+  });
+});

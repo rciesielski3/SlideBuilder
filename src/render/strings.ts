@@ -14,6 +14,10 @@ const REWARD_NAMES: Readonly<Record<string, string>> = {
   hoodie: 'bluza',
   ponytail: 'kucyk',
   crown: 'korona',
+  emo: 'grzywka',
+  'explorer-hat': 'kapelusz odkrywcy',
+  bald: 'na łyso',
+  'explorer-jacket': 'kurtka odkrywcy',
 };
 
 const plural = (n: number, one: string, few: string, many: string): string => {
