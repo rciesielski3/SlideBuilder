@@ -1,4 +1,4 @@
-import type { Ragdoll, RideResult, TrackNode } from '../../core';
+import type { Ragdoll, RideParams, RideResult, TrackNode } from '../../core';
 import type { RagdollWorkerRequest, RagdollWorkerResponse } from '../workers/ragdollTask';
 
 export interface RagdollWorkerResult {
@@ -14,7 +14,7 @@ export interface RagdollWorkerRequestHandle {
 }
 
 export interface RagdollWorkerClient {
-  request(nodes: readonly TrackNode[], ride: RideResult): RagdollWorkerRequestHandle;
+  request(nodes: readonly TrackNode[], ride: RideResult, params: RideParams): RagdollWorkerRequestHandle;
   shutdown(): void;
 }
 
@@ -92,9 +92,9 @@ export const createRagdollWorker = (): RagdollWorkerClient => {
   };
 
   return {
-    request: (nodes, ride): RagdollWorkerRequestHandle => {
+    request: (nodes, ride, params): RagdollWorkerRequestHandle => {
       const requestId = nextRequestId++;
-      const message: RagdollWorkerRequest = { type: 'ragdoll', requestId, nodes, ride };
+      const message: RagdollWorkerRequest = { type: 'ragdoll', requestId, nodes, ride, params };
       const result = new Promise<RagdollWorkerResult>((resolve, reject) => {
         if (stopped) {
           reject(new Error('Ragdoll worker has been shut down'));

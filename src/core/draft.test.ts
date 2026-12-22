@@ -1,13 +1,27 @@
 import { describe, expect, it } from 'vitest';
 import { DEMO_TRACK } from './demo';
-import { addPiece, canRide, clear, draftSpec, emptyDraft, MAX_PIECES, rideDraft, undo, type TrackDraft } from './draft';
+import {
+  addPiece,
+  canAddPiece,
+  canRide,
+  clear,
+  DEFAULT_CONTEXT,
+  draftSpec,
+  emptyDraft,
+  MAX_PIECES,
+  rideDraft,
+  undo,
+  type TrackDraft,
+} from './draft';
+import type { LevelContext } from './levels/context';
 import { RIDER_PARTS, simulateRagdoll } from './ragdoll';
 import { playbackAt } from './replay';
 import { DEFAULT_RIDE, needsRagdoll, simulateRide } from './ride';
 import { scoreRide } from './score';
 import { buildTrack, PIECES, type PieceKind } from './track';
 
-const draftOf = (...pieces: PieceKind[]): TrackDraft => pieces.reduce(addPiece, emptyDraft);
+const draftOf = (...pieces: PieceKind[]): TrackDraft =>
+  pieces.reduce((draft, piece) => addPiece(draft, piece), emptyDraft);
 const full = (): TrackDraft => draftOf(...Array.from({ length: MAX_PIECES }, (): PieceKind => 'straight'));
 
 describe('track draft', () => {
@@ -57,6 +71,7 @@ describe('rideDraft', () => {
     const nodes = buildTrack(draftSpec(draft));
     const ride = simulateRide(nodes);
     expect(rideDraft(draft)).toEqual({
+      params: DEFAULT_RIDE,
       nodes,
       ride,
       crash: simulateRagdoll(nodes, ride),
@@ -110,4 +125,81 @@ describe('every draft a player can build', () => {
       expect(playbackAt(ride, crash, Number.POSITIVE_INFINITY).phase).toBe('done');
     },
   );
+});
+
+describe('draft in a level', () => {
+  const level: LevelContext = {
+    ...DEFAULT_CONTEXT,
+    budget: 2,
+    pieces: ['straight', 'bump'],
+    params: { ...DEFAULT_RIDE, gravity: DEFAULT_RIDE.gravity * 2, startSpeed: 3 },
+    start: { ...DEFAULT_CONTEXT.start, startHeadingDeg: -10 },
+  };
+
+  it('refuses a piece outside the level', () => {
+    expect(addPiece(emptyDraft, 'curve-down', level)).toBe(emptyDraft);
+    expect(addPiece(emptyDraft, 'bump', level).pieces).toEqual(['bump']);
+  });
+
+  it('refuses a piece beyond the budget', () => {
+    const two = addPiece(addPiece(emptyDraft, 'bump', level), 'straight', level);
+    expect(two.pieces).toHaveLength(2);
+    expect(addPiece(two, 'straight', level)).toBe(two);
+  });
+
+  it('keeps undo and clear independent of the level', () => {
+    expect(undo(draftOf('bump', 'straight')).pieces).toEqual(['bump']);
+    expect(clear(draftOf('bump'))).toEqual(emptyDraft);
+  });
+
+  it('builds the track from the level start', () => {
+    expect(draftSpec(draftOf('bump'), level)).toEqual({ ...level.start, pieces: ['bump'] });
+  });
+
+  it('rides with the level params and records them on the run', () => {
+    const draft = draftOf('curve-down', 'curve-down', 'curve-down', 'curve-down');
+    const run = rideDraft(draft, level);
+    const nodes = buildTrack(draftSpec(draft, level));
+    expect(run?.params).toBe(level.params);
+    expect(run?.ride).toEqual(simulateRide(nodes, level.params));
+    expect(run?.ride).not.toEqual(rideDraft(draft)?.ride);
+  });
+
+  it('simulates the crash with the level gravity', () => {
+    const draft = draftOf('curve-down', 'curve-down', 'curve-down', 'curve-down');
+    const run = rideDraft(draft, level);
+    expect(run?.crash).toBeDefined();
+    expect(run?.crash).toEqual(
+      simulateRagdoll(run?.nodes ?? [], run?.ride ?? simulateRide([]), undefined, level.params),
+    );
+    expect(run?.crash).not.toEqual(simulateRagdoll(run?.nodes ?? [], run?.ride ?? simulateRide([])));
+  });
+});
+
+describe('turning back', () => {
+  it('rejects the first piece that makes the track go backwards and keeps the earlier ones', () => {
+    let draft = emptyDraft;
+    let rejectedAt = -1;
+    for (let i = 0; i < MAX_PIECES; i++) {
+      const next = addPiece(draft, 'curve-up');
+      if (next === draft) {
+        rejectedAt = i;
+        break;
+      }
+      draft = next;
+    }
+    expect(rejectedAt).toBeGreaterThan(0);
+    expect(draft.pieces).toHaveLength(rejectedAt);
+    expect(canAddPiece(draft, 'curve-up')).toBe(false);
+    expect(canAddPiece(draft, 'curve-down')).toBe(true);
+  });
+
+  it('applies inside a level too', () => {
+    const level: LevelContext = { ...DEFAULT_CONTEXT, budget: 12 };
+    const turned = Array.from({ length: 12 }, (): PieceKind => 'curve-up').reduce(
+      (draft, piece) => addPiece(draft, piece, level),
+      emptyDraft,
+    );
+    expect(turned.pieces.length).toBeLessThan(12);
+  });
 });

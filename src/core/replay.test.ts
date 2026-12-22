@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Ragdoll, RagdollPose } from './ragdoll';
 import { playbackAt, riderAt, SLOWMO_SPEED, SLOWMO_WINDOW } from './replay';
-import type { RideResult } from './ride';
+import { DEFAULT_RIDE, simulateRide, type RideResult } from './ride';
+import { buildTrack, TRACK_START } from './track';
 
 const base: RideResult = {
   outcome: 'finished',
@@ -115,5 +116,17 @@ describe('playbackAt', () => {
   it('goes from the ride straight to done without a crash', () => {
     expect(playbackAt(base, undefined, 0)).toMatchObject({ phase: 'ride' });
     expect(playbackAt(base, undefined, base.time)).toEqual({ phase: 'done', rider: base.samples.at(-1) });
+  });
+});
+
+describe('playbackAt gravity', () => {
+  it('drops the airborne rider faster under higher gravity', () => {
+    const nodes = buildTrack({ ...TRACK_START, pieces: ['straight'] });
+    const ride = simulateRide(nodes, { ...DEFAULT_RIDE, startSpeed: 20 });
+    const t = ride.time + 0.5;
+    const light = playbackAt(ride, undefined, t, 5);
+    const heavy = playbackAt(ride, undefined, t, 20);
+    if (light.phase !== 'done' || heavy.phase !== 'done') throw new Error('expected done');
+    expect(heavy.rider.y).toBeLessThan(light.rider.y);
   });
 });
