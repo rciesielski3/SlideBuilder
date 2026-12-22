@@ -16,15 +16,16 @@ export interface HudTexts {
 }
 
 // call after the card graphics exist: texts draw in creation order, above it
-export const createHudTexts = (add: Phaser.GameObjects.GameObjectFactory): HudTexts => {
-  const centred = (size: number): Phaser.GameObjects.Text => add.text(0, 0, '', textStyle(size)).setOrigin(0.5);
-  const speed = add.text(0, 0, '', textStyle(TEXT_SIZE.speed)).setOrigin(1, 0.5);
+export const createHudTexts = (add: Phaser.GameObjects.GameObjectFactory, resolution = 1): HudTexts => {
+  const style = (size: number, colour?: number): ReturnType<typeof textStyle> => textStyle(size, colour, resolution);
+  const centred = (size: number): Phaser.GameObjects.Text => add.text(0, 0, '', style(size)).setOrigin(0.5);
+  const speed = add.text(0, 0, '', style(TEXT_SIZE.speed)).setOrigin(1, 0.5);
   const count = centred(TEXT_SIZE.body);
   const hint = add
-    .text(0, 0, '', { ...textStyle(TEXT_SIZE.label, PALETTE.star), align: 'center' })
+    .text(0, 0, '', { ...style(TEXT_SIZE.label, PALETTE.star), align: 'center' })
     .setStroke(css(PALETTE.surface), HINT_STROKE)
     .setOrigin(0.5);
-  const leftAligned = (): Phaser.GameObjects.Text => add.text(0, 0, '', textStyle(TEXT_SIZE.label)).setOrigin(0, 0.5);
+  const leftAligned = (): Phaser.GameObjects.Text => add.text(0, 0, '', style(TEXT_SIZE.label)).setOrigin(0, 0.5);
   const goals = [leftAligned(), leftAligned(), leftAligned()];
   const checklist = [leftAligned(), leftAligned(), leftAligned()];
   const outcome = centred(TEXT_SIZE.body);

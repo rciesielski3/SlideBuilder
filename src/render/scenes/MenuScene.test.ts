@@ -3,6 +3,7 @@ import { freshProgress, type Progress } from '../../core';
 import { TEST_WORLD } from '../testFixtures';
 import { menuView } from '../utils/menuView';
 import { createNavigator, type Navigator } from '../utils/navigator';
+import { TAP_SLOP_PX } from '../utils/tap';
 import { MenuScene } from './MenuScene';
 
 vi.mock('phaser', () => ({
@@ -60,15 +61,15 @@ describe('menu scene back handling', () => {
 });
 
 describe('menu scene taps', () => {
-  const openLevels = (): ReturnType<typeof setup> & { point: { x: number; y: number } } => {
+  const openLevels = (zoom = 1): ReturnType<typeof setup> & { point: { x: number; y: number } } => {
     const made = setup();
-    Object.assign(made.scene, { scale: { width: 640, height: 360, on: vi.fn() }, render: vi.fn() });
+    Object.assign(made.scene, { scale: { width: 640 / zoom, height: 360 / zoom, zoom, on: vi.fn() }, render: vi.fn() });
     made.nav.dispatch({ type: 'play' });
     made.nav.dispatch({ type: 'world', worldId: 'tw' });
     const { base } = menuView(made.nav.state(), [TEST_WORLD], freshProgress(), { width: 640, height: 360 }, NO_INSETS);
     const rect = base.items.find((i) => i.id === 'level:0')?.rect;
     if (!rect) throw new Error('expected a level card');
-    const point = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    const point = { x: (rect.x + rect.width / 2) / zoom, y: (rect.y + rect.height / 2) / zoom };
     return { ...made, point };
   };
   const handlers = (scene: MenuScene): Record<'handlePress' | 'handleTap', (p: object) => void> =>
@@ -87,5 +88,19 @@ describe('menu scene taps', () => {
     handlers(scene).handlePress(point);
     handlers(scene).handleTap(released(point));
     expect(show).toHaveBeenCalledWith('ride', 'menu');
+  });
+
+  it('opens the level for a canvas-pixel tap on a dense screen, with the slop measured in dp', () => {
+    const { scene, point, show } = openLevels(0.5);
+    handlers(scene).handlePress(point);
+    handlers(scene).handleTap({ ...point, wasCanceled: false, getDistance: () => 2 * TAP_SLOP_PX });
+    expect(show).toHaveBeenCalledWith('ride', 'menu');
+  });
+
+  it('treats a drag longer than the slop in dp as no tap on a dense screen', () => {
+    const { scene, point, show } = openLevels(0.5);
+    handlers(scene).handlePress(point);
+    handlers(scene).handleTap({ ...point, wasCanceled: false, getDistance: () => 2 * TAP_SLOP_PX + 1 });
+    expect(show).not.toHaveBeenCalled();
   });
 });

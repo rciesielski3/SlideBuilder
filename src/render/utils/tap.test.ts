@@ -19,3 +19,10 @@ describe('isTap', () => {
     expect(isTap(pointer(false, TAP_SLOP_PX + 1))).toBe(false);
   });
 });
+
+describe('isTap on a dense canvas', () => {
+  it('measures the slop in dp: half-size zoom doubles the allowed canvas distance', () => {
+    expect(isTap(pointer(false, 2 * TAP_SLOP_PX), 0.5)).toBe(true);
+    expect(isTap(pointer(false, 2 * TAP_SLOP_PX + 1), 0.5)).toBe(false);
+  });
+});

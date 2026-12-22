@@ -31,9 +31,11 @@ export const TEXT_SIZE = { label: 18, body: 22, speed: 36, score: 56 } as const;
 export const textStyle = (
   size: number,
   colour: number = PALETTE.ink,
-): { fontFamily: string; fontSize: number; fontStyle: string; color: string } => ({
+  resolution = 1,
+): { fontFamily: string; fontSize: number; fontStyle: string; color: string; resolution: number } => ({
   fontFamily: FONT_FAMILY,
   fontSize: size,
   fontStyle: 'bold',
   color: css(colour),
+  resolution,
 });

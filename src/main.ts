@@ -9,6 +9,7 @@ import { HINT_EVENT, RideScene } from './render/scenes/RideScene';
 import { createNavigator } from './render/utils/navigator';
 import { loadUiFonts } from './render/utils/fonts';
 import { STRINGS } from './render/strings';
+import { backingSize, pixelRatio } from './render/utils/density';
 import { PALETTE } from './render/theme';
 
 const EXIT_WINDOW_MS = 2000;
@@ -24,14 +25,16 @@ const boot = async (): Promise<void> => {
       game.scene.start(next);
     },
   });
+  const host = document.getElementById('game');
+  if (!host) throw new Error('#game is missing');
+  const ratio = pixelRatio(window.devicePixelRatio, window.screen);
+  const backing = (): ReturnType<typeof backingSize> =>
+    backingSize({ width: host.clientWidth, height: host.clientHeight }, ratio);
   const game = new Phaser.Game({
     type: Phaser.AUTO,
-    parent: 'game',
+    parent: host,
     backgroundColor: PALETTE.sky,
-    scale: {
-      mode: Phaser.Scale.RESIZE,
-      autoCenter: Phaser.Scale.CENTER_BOTH,
-    },
+    scale: { mode: Phaser.Scale.NONE, ...backing(), zoom: 1 / ratio },
     scene: [
       new MenuScene({ worlds: WORLDS, nav }),
       new RideScene({
@@ -47,6 +50,11 @@ const boot = async (): Promise<void> => {
       }),
     ],
   });
+
+  new ResizeObserver(() => {
+    const { width, height } = backing();
+    game.scale.resize(width, height);
+  }).observe(host);
 
   registerBackToExit({
     onBack: () => game.scene.getScene<MenuScene | RideScene>(nav.scene()).handleBack(),
