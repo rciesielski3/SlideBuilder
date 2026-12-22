@@ -9,6 +9,7 @@ import {
   rideDraft,
   RIDER_HEIGHT,
   seatedPose,
+  standingPose,
   TRACK_START,
   type DraftRun,
   type PieceKind,
@@ -235,12 +236,13 @@ describe('focusOf', () => {
     }
   });
 
-  it('follows the seated torso when a ride ends without a crash', () => {
+  it('follows the standing torso when the rider lands on their feet', () => {
     const { ride, crash } = runOf(['straight']);
     const playback = playbackAt(ride, crash, 1000);
     const last = ride.samples.at(-1);
     if (!last) throw new Error('expected samples');
-    expect(focusOf(playback)).toEqual(torsoOf(last));
+    expect(ride.dismount?.result).toBe('landed');
+    expect(focusOf(playback)).toEqual(standingPose(last).torso);
   });
 });
 

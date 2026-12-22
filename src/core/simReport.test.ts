@@ -36,6 +36,18 @@ describe('simReport', () => {
     expect(report).toContain('startSpeed=0.5');
   });
 
+  it('splits the finished rides into landed and fell with their speed spreads', () => {
+    const report = simReport({ seed: 1, count: 500 });
+    const finished = Number(/finished\s+(\d+) \//.exec(report)?.[1]);
+    const [landed, fell] = sectionLines(report, 'Dismount (finished rides, speeds in m/s)').map((line) =>
+      Number(/(\d+) \//.exec(line)?.[1]),
+    );
+    expect((landed ?? 0) + (fell ?? 0)).toBe(finished);
+    expect(landed).toBeGreaterThan(fell ?? 0);
+    expect(report).toMatch(/end speed\s+min [\d.]+ {2}p25 [\d.]+ {2}median [\d.]+ {2}p75 [\d.]+ {2}max [\d.]+/);
+    expect(report).toMatch(/impact speed\s+min [\d.]+ {2}p25 [\d.]+ {2}median [\d.]+ {2}p75 [\d.]+ {2}max [\d.]+/);
+  });
+
   it('draws tracks of every length up to the draft limit', () => {
     const lengths = sectionLines(
       simReport({ seed: 1, count: 500 }),

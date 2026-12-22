@@ -16,7 +16,7 @@ Imported by `CLAUDE.md`. Agent definitions live in `.claude/agents/`.
 - `pnpm dev`: Vite dev server (desktop browser, hot reload).
 - `pnpm verify`: format check, lint, typecheck (app, core, node), unit tests with coverage, build, agent validation.
 - `pnpm test:e2e`: Playwright smoke test against a production build.
-- `pnpm sim:report [seed] [count]`: outcome and score stats over seeded random tracks; not part of `verify`.
+- `pnpm sim:report [seed] [count]`: outcome, score and dismount stats over seeded random tracks; not part of `verify`.
 - `pnpm measure:crash [--device]`: crash computation time in desktop Chromium (CPU-throttled) or on an attached phone; not part of `verify`.
 - `pnpm cap:sync`: build web assets and sync them into `android/`.
 - `pnpm cap:open`: open `android/` in Android Studio.

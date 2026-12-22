@@ -2,6 +2,7 @@ import {
   addPiece,
   canRide,
   emptyDraft,
+  needsRagdoll,
   playbackAt,
   rideDraft,
   undo,
@@ -12,6 +13,9 @@ import {
 
 // without it the second tap of a double tap that skipped the ride would start the next one
 export const SCORE_DWELL = 0.5;
+
+// keeps the standing rider and the dismount cue on screen before the score card covers them
+export const DISMOUNT_LINGER = 0.8;
 
 export type ButtonId = PieceKind | 'undo' | 'ride' | 'build' | 'replay';
 
@@ -56,10 +60,12 @@ export const reduceFlow = (state: FlowState, event: FlowEvent, preparedRun?: Dra
       const { draft, run } = state;
       if (event.type === 'tap') return showScore(draft, run);
       const elapsed = state.elapsed + event.dt;
-      if (run.ride.outcome === 'flew-off' && run.crash === undefined) {
+      if (needsRagdoll(run.ride) && run.crash === undefined) {
         return { ...state, elapsed: Math.min(elapsed, run.ride.time) };
       }
-      return playbackAt(run.ride, run.crash, elapsed).phase === 'done' ? showScore(draft, run) : { ...state, elapsed };
+      const lingers = run.ride.dismount?.result === 'landed' ? DISMOUNT_LINGER : 0;
+      const done = playbackAt(run.ride, run.crash, elapsed).phase === 'done' && elapsed >= run.ride.time + lingers;
+      return done ? showScore(draft, run) : { ...state, elapsed };
     }
     case 'score':
       if (event.type === 'tick') return isScoreReady(state) ? state : { ...state, shown: state.shown + event.dt };

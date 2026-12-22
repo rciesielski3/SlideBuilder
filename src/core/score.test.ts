@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEMO_TRACK } from './demo';
 import { MAX_PIECES, rideDraft } from './draft';
 import { DEFAULT_RIDE, simulateRide, type RideResult } from './ride';
-import { hopBonus, scoreRide } from './score';
+import { dismountBonus, hopBonus, scoreRide } from './score';
 import { buildTrack, TRACK_START, type PieceKind } from './track';
 
 const ride = (outcome: RideResult['outcome']): RideResult => ({
@@ -13,6 +13,7 @@ const ride = (outcome: RideResult['outcome']): RideResult => ({
   samples: [],
   hops: [],
   exitVelocity: { x: 0, y: 0 },
+  dismount: undefined,
 });
 
 const THREE_STRAIGHTS: PieceKind[] = ['straight', 'straight', 'straight'];
@@ -131,7 +132,7 @@ describe('scoring of simulated rides', () => {
   it('gains strictly less from each further identical piece', () => {
     const tracks = Array.from({ length: MAX_PIECES }, (_, i) => straights(i + 1));
     expect(tracks.map((t) => run(t).outcome)).toEqual(tracks.map(() => 'finished'));
-    const scores = tracks.map((t) => score(t));
+    const scores = tracks.map((t) => score(t) - dismountBonus(run(t)));
     const gains = scores.map((s, i) => s - (scores[i - 1] ?? 0));
     gains.slice(1).forEach((gain, i) => {
       expect(gain, `gains ${gains.join(' ')}`).toBeLessThan(gains[i] ?? 0);

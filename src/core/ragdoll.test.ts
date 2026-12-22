@@ -114,6 +114,7 @@ describe('simulateRagdoll', () => {
       samples: [{ x: 8, y: 10, t: 1, speed: 1, heading: 0 }],
       hops: [],
       exitVelocity: { x: 0.3, y: 1 },
+      dismount: undefined,
     };
     const crash = simulateRagdoll(nodes, launch);
     const last = crash?.frames.at(-1);

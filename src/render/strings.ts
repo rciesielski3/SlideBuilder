@@ -15,6 +15,7 @@ export const STRINGS = {
   topSpeed: 'Maks.',
   speedUnit: 'km/h',
   hopCue: (bonus: number): string => `Hop! +${String(bonus)}`,
+  dismountCue: (bonus: number): string => `Na nogi! +${String(bonus)}`,
   pieceCount: (count: number, max: number): string => `${String(count)}/${String(max)}`,
   outcome: OUTCOMES,
 } as const;

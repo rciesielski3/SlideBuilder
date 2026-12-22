@@ -3,7 +3,7 @@ import { DEMO_TRACK } from './demo';
 import { addPiece, canRide, clear, draftSpec, emptyDraft, MAX_PIECES, rideDraft, undo, type TrackDraft } from './draft';
 import { RIDER_PARTS, simulateRagdoll } from './ragdoll';
 import { playbackAt } from './replay';
-import { DEFAULT_RIDE, simulateRide } from './ride';
+import { DEFAULT_RIDE, needsRagdoll, simulateRide } from './ride';
 import { scoreRide } from './score';
 import { buildTrack, PIECES, type PieceKind } from './track';
 
@@ -106,7 +106,7 @@ describe('every draft a player can build', () => {
       expect(ride.outcome).not.toBe('timeout');
       expect(ride.time).toBeGreaterThan(0);
       expect(ride.time).toBeLessThanOrEqual(DEFAULT_RIDE.maxTime);
-      expect(crash === undefined).toBe(ride.outcome !== 'flew-off');
+      expect(crash === undefined).toBe(!needsRagdoll(ride));
       expect(playbackAt(ride, crash, Number.POSITIVE_INFINITY).phase).toBe('done');
     },
   );
