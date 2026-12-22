@@ -3,9 +3,22 @@ import { loadProgress, type ProgressMigration } from './loadProgress';
 import { freshProgress } from './schema';
 
 const valid = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   levels: { 'w1-l01': { stars: 2, bestScore: 410.5, attempts: 3 } },
   rewards: ['skin:czapka'],
+  look: { hat: 'skin:czapka' },
+  keyUnlocked: ['skin:cap'],
+  packs: ['keys_1'],
+};
+
+const v1Save = {
+  schemaVersion: 1,
+  levels: {
+    'w1-l01': { stars: 3, bestScore: 512.5, attempts: 4 },
+    'w1-l02': { stars: 1, bestScore: 120, attempts: 7 },
+    gone: { stars: 2, bestScore: 33, attempts: 1 },
+  },
+  rewards: ['skin:czapka', 'piece:bump'],
 };
 
 describe('loadProgress', () => {
@@ -18,6 +31,14 @@ describe('loadProgress', () => {
     expect(loadProgress(valid)).toEqual({ progress: valid, status: 'ok' });
   });
 
+  it('keeps unknown ids and ignores unknown extra fields', () => {
+    const raw = { ...valid, look: { hat: 'skin:zzz' }, packs: ['keys_99'], keyUnlocked: ['skin:zzz'], extra: { a: 1 } };
+    const r = loadProgress(raw);
+    expect(r.status).toBe('ok');
+    expect(r.progress).toEqual({ ...valid, look: { hat: 'skin:zzz' }, packs: ['keys_99'], keyUnlocked: ['skin:zzz'] });
+    expect(r.progress).not.toHaveProperty('extra');
+  });
+
   it('keeps entries for levels that no longer exist', () => {
     const raw = { ...valid, levels: { gone: { stars: 1, bestScore: 0, attempts: 0 } } };
     expect(loadProgress(raw).progress.levels).toHaveProperty('gone');
@@ -27,6 +48,8 @@ describe('loadProgress', () => {
     ['non-object', 'text'],
     ['array', []],
     ['missing version', { levels: {}, rewards: [] }],
+    ['keyUnlocked not an array', { ...valid, keyUnlocked: 'skin:x' }],
+    ['non-string pack', { ...valid, packs: [1] }],
     ['fractional version', { ...valid, schemaVersion: 1.5 }],
     ['version 0', { ...valid, schemaVersion: 0 }],
     ['levels not an object', { ...valid, levels: [] }],
@@ -41,6 +64,71 @@ describe('loadProgress', () => {
     ['negative attempts', { ...valid, levels: { a: { stars: 1, bestScore: 0, attempts: -1 } } }],
   ])('treats %s as corrupt and starts fresh', (_name, raw) => {
     expect(loadProgress(raw)).toEqual({ progress: freshProgress(), status: 'corrupt' });
+  });
+
+  it.each([
+    ['an array', []],
+    ['a string', 'hat'],
+    ['null', null],
+  ])('treats look as empty when it is %s and keeps the rest of the save', (_name, look) => {
+    const r = loadProgress({ ...valid, look });
+    expect(r.status).toBe('ok');
+    expect(r.progress).toEqual({ ...valid, look: {} });
+  });
+
+  it('drops look entries that are not strings and keeps the valid ones and the rest of the save', () => {
+    const r = loadProgress({ ...valid, look: { hat: 1, top: 'skin:hoodie', hair: null, face: { a: 1 } } });
+    expect(r.status).toBe('ok');
+    expect(r.progress).toEqual({ ...valid, look: { top: 'skin:hoodie' } });
+  });
+
+  it('reads a current-version save without the key and look fields as ok with empty defaults', () => {
+    const { progress, status } = loadProgress({ schemaVersion: 2, levels: {}, rewards: ['skin:cap'] });
+    expect(status).toBe('ok');
+    expect(progress).toMatchObject({ rewards: ['skin:cap'], look: {}, keyUnlocked: [], packs: [] });
+  });
+
+  describe('migration 1 -> 2', () => {
+    it('keeps every star, best score, attempt and reward of a v1 save', () => {
+      const r = loadProgress(v1Save);
+      expect(r.status).toBe('migrated');
+      expect(r.progress).toEqual({
+        schemaVersion: 2,
+        levels: v1Save.levels,
+        rewards: ['skin:czapka', 'piece:bump'],
+        look: {},
+        keyUnlocked: [],
+        packs: [],
+      });
+    });
+
+    it('migrates an empty v1 save and drops stray v2 fields in it', () => {
+      const r = loadProgress({ schemaVersion: 1, levels: {}, rewards: [], packs: ['keys_all'], look: { hat: 'x' } });
+      expect(r.status).toBe('migrated');
+      expect(r.progress).toEqual(freshProgress());
+    });
+
+    it('ignores unknown extra fields of a v1 save', () => {
+      const r = loadProgress({ ...v1Save, extra: 1 });
+      expect(r.status).toBe('migrated');
+      expect(r.progress).not.toHaveProperty('extra');
+      expect(r.progress.levels).toEqual(v1Save.levels);
+    });
+
+    it('does not mutate the input save', () => {
+      const input = JSON.parse(JSON.stringify(v1Save)) as typeof v1Save;
+      loadProgress(input);
+      expect(input).toEqual(v1Save);
+    });
+
+    it('treats a v1 save with an invalid level entry as corrupt', () => {
+      const bad = { ...v1Save, levels: { a: { stars: 4, bestScore: 1, attempts: 1 } } };
+      expect(loadProgress(bad).status).toBe('corrupt');
+    });
+
+    it('still treats a malformed v1 save as corrupt', () => {
+      expect(loadProgress({ ...v1Save, levels: 5 }).status).toBe('corrupt');
+    });
   });
 
   describe('migrations', () => {
@@ -79,7 +167,7 @@ describe('loadProgress', () => {
 
   describe('future versions', () => {
     it('reports future so the adapter must not overwrite the stored copy', () => {
-      const r = loadProgress({ ...valid, schemaVersion: 2 });
+      const r = loadProgress({ ...valid, schemaVersion: 3 });
       expect(r.status).toBe('future');
       expect(r.progress.levels).toEqual(valid.levels);
     });
