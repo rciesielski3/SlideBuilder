@@ -379,6 +379,30 @@ describe('RideScene', () => {
     expect(publishState.mock.lastCall?.[0].ragdollFrames).toBeGreaterThan(1);
   });
 
+  it('shows the score of a fell finish when the ragdoll worker rejects', async () => {
+    TestWorker.autoReply = false;
+    const scene = start();
+    tap(scene, ...FELL_PIECES, 'ride');
+    await Promise.resolve();
+    await Promise.resolve();
+    const worker = TestWorker.instance;
+    const request = worker?.requests[0];
+    if (!worker || !request) throw new Error('expected a request');
+    worker.respond({ type: 'error', requestId: request.requestId, message: 'boom' });
+    await Promise.resolve();
+    await Promise.resolve();
+    scene.update(0, 30000);
+    expect(publishState.mock.lastCall?.[0]).toMatchObject({ screen: 'score', ragdollFrames: 0 });
+  });
+
+  it('shows the score of a fell finish when there is no ragdoll worker', () => {
+    const scene = start();
+    Reflect.set(scene, 'ragdollWorker', undefined);
+    tap(scene, ...FELL_PIECES, 'ride');
+    scene.update(0, 30000);
+    expect(publishState.mock.lastCall?.[0]).toMatchObject({ screen: 'score', ragdollFrames: 0 });
+  });
+
   it('presses a button on a tap but not on a cancelled pointer', () => {
     const scene = start();
     scene.input.emit('pointerup', pointer('straight', true));

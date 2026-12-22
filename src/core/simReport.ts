@@ -65,6 +65,7 @@ const scoreLine = (label: string, runs: readonly Run[]): string => {
 
 const dismountLines = (runs: readonly Run[]): string[] => {
   const finished = runs.filter((r) => r.outcome === 'finished');
+  if (finished.length === 0) return ['  n/a (no finished rides)'];
   const landed = finished.filter((r) => r.dismount?.result === 'landed').length;
   const metres = (value: number): string => value.toFixed(2);
   const impacts = finished.flatMap((r) => (r.dismount ? [r.dismount.impactSpeed] : []));

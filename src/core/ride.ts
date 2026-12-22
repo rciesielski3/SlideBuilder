@@ -56,7 +56,6 @@ export const DEFAULT_RIDE: RideParams = {
 const STALL_SPEED = 0.05;
 export const LANDING_MAX_ANGLE = (30 * Math.PI) / 180;
 const INTERSECTION_EPSILON = 1e-9;
-// the fast tail of finishing speeds falls
 export const DISMOUNT_MAX_SPEED = 10;
 // a flat impact near the speed limit skids instead of landing; steep drops are fine because the track end is always high
 export const DISMOUNT_MIN_ANGLE = (30 * Math.PI) / 180;

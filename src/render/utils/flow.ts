@@ -21,11 +21,19 @@ export type ButtonId = PieceKind | 'undo' | 'ride' | 'build' | 'replay';
 
 export type FlowState =
   | { readonly screen: 'build'; readonly draft: TrackDraft }
-  | { readonly screen: 'playing'; readonly draft: TrackDraft; readonly run: DraftRun; readonly elapsed: number }
+  | {
+      readonly screen: 'playing';
+      readonly draft: TrackDraft;
+      readonly run: DraftRun;
+      readonly elapsed: number;
+      readonly crashFailed?: true;
+    }
   | { readonly screen: 'score'; readonly draft: TrackDraft; readonly run: DraftRun; readonly shown: number };
 
 export type FlowEvent =
-  { readonly type: 'tap'; readonly button?: ButtonId | undefined } | { readonly type: 'tick'; readonly dt: number };
+  | { readonly type: 'tap'; readonly button?: ButtonId | undefined }
+  | { readonly type: 'tick'; readonly dt: number }
+  | { readonly type: 'crashFailed' };
 
 export const initialFlow: FlowState = { screen: 'build', draft: emptyDraft };
 
@@ -58,9 +66,11 @@ export const reduceFlow = (state: FlowState, event: FlowEvent, preparedRun?: Dra
       return event.type === 'tap' ? edit(state, event.button, preparedRun) : state;
     case 'playing': {
       const { draft, run } = state;
+      if (event.type === 'crashFailed') return { ...state, crashFailed: true };
       if (event.type === 'tap') return showScore(draft, run);
       const elapsed = state.elapsed + event.dt;
-      if (needsRagdoll(run.ride) && run.crash === undefined) {
+      if (state.crashFailed && elapsed >= run.ride.time) return showScore(draft, run);
+      if (needsRagdoll(run.ride) && run.crash === undefined && !state.crashFailed) {
         return { ...state, elapsed: Math.min(elapsed, run.ride.time) };
       }
       const lingers = run.ride.dismount?.result === 'landed' ? DISMOUNT_LINGER : 0;
@@ -68,6 +78,7 @@ export const reduceFlow = (state: FlowState, event: FlowEvent, preparedRun?: Dra
       return done ? showScore(draft, run) : { ...state, elapsed };
     }
     case 'score':
+      if (event.type === 'crashFailed') return state;
       if (event.type === 'tick') return isScoreReady(state) ? state : { ...state, shown: state.shown + event.dt };
       if (!isScoreReady(state)) return state;
       return event.button === 'build' ? { screen: 'build', draft: state.draft } : play(state.draft, state.run);

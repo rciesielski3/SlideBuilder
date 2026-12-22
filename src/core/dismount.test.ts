@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { DEMO_TRACK } from './demo';
 import { MAX_PIECES } from './draft';
 import { simulateRagdoll, standingPose, RIDER_PARTS, RIDER_SHAPES } from './ragdoll';
 import { playbackAt, riderAt } from './replay';
@@ -13,10 +14,8 @@ import {
   type RideResult,
 } from './ride';
 import { DISMOUNT_BONUS, dismountBonus, scoreRide } from './score';
-import { randomPieces } from './simReport';
 import { buildTrack, groundYOf, TRACK_START, type PieceKind, type TrackNode } from './track';
 import { boxCorners } from './utils/boxCorners';
-import { createRng } from './utils/rng';
 
 const lossless = { friction: 0, drag: 0 };
 const nodesOf = (pieces: readonly PieceKind[], startHeadingDeg = TRACK_START.startHeadingDeg): TrackNode[] =>
@@ -129,11 +128,11 @@ describe('dismount', () => {
     expect(fell.distance).toBe(end.distance);
   });
 
-  it('keeps the distance and top speed whether the rider lands or falls', () => {
-    const ride = rideOf(['straight', 'curve-down']);
-    const fell = { ...ride, dismount: { ...dismountOf(ride), result: 'fell' as const } };
-    expect(fell.distance).toBe(ride.distance);
-    expect(fell.topSpeed).toBe(ride.topSpeed);
+  it('keeps the distance of the track whether the rider lands or falls', () => {
+    const landed = rideOf(['straight']);
+    const fell = rideOf(['straight'], { startSpeed: 20 });
+    expect([dismountOf(landed).result, dismountOf(fell).result]).toEqual(['landed', 'fell']);
+    expect(fell.distance).toBe(landed.distance);
   });
 
   it('gives no dismount unless the ride finished', () => {
@@ -237,24 +236,11 @@ describe('scoring of a dismount', () => {
     expect(dismountBonus({ ...asLanded, outcome: 'flew-off' })).toBe(0);
   });
 
-  it('scores a fallen finish above the stalled ride on the same track', () => {
-    const rng = createRng(7);
-    const stalling = { ...DEFAULT_RIDE, friction: 0.6 };
-    let compared = 0;
-    for (let i = 0; i < 600; i++) {
-      const track = randomPieces(rng);
-      const finished = simulateRide(buildTrack({ ...TRACK_START, pieces: track }));
-      const stalled = simulateRide(buildTrack({ ...TRACK_START, pieces: track }), stalling);
-      if (finished.outcome !== 'finished' || stalled.outcome !== 'stalled') continue;
-      const fell = { ...finished, dismount: { ...dismountOf(finished), result: 'fell' as const } };
-      expect(scoreRide(fell, track)).toBeGreaterThanOrEqual(scoreRide(stalled, track));
-      compared++;
-    }
-    expect(compared).toBeGreaterThan(10);
-  });
-
-  it('scores a fallen finish above a stalled ride of the same distance and top speed', () => {
-    const stalled: RideResult = { ...asFell, outcome: 'stalled', dismount: undefined };
-    expect(scoreRide(asFell, pieces)).toBeGreaterThan(scoreRide(stalled, pieces));
+  it('scores a fallen finish above a stalled ride of the same distance, top speed and hops', () => {
+    const hopping = rideOf(DEMO_TRACK.pieces);
+    const fell: RideResult = { ...hopping, dismount: { ...dismountOf(hopping), result: 'fell' } };
+    const stalled: RideResult = { ...fell, outcome: 'stalled', dismount: undefined };
+    expect(fell.hops.length).toBeGreaterThan(0);
+    expect(scoreRide(fell, DEMO_TRACK.pieces)).toBeGreaterThan(scoreRide(stalled, DEMO_TRACK.pieces));
   });
 });

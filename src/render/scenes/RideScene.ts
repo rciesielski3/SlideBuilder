@@ -169,6 +169,7 @@ export class RideScene extends Phaser.Scene {
     const worker = this.ragdollWorker;
     if (!worker) {
       logRagdollWorkerError(new Error('Ragdoll worker is unavailable'));
+      this.dispatch({ type: 'crashFailed' });
       return;
     }
     const { requestId, result } = worker.request(run.nodes, run.ride);
@@ -190,7 +191,10 @@ export class RideScene extends Phaser.Scene {
       (error: unknown) => {
         if (this.activeRagdollRequestId !== requestId) return;
         this.activeRagdollRequestId = undefined;
-        if (this.runToken === runToken) logRagdollWorkerError(error);
+        const state = this.state;
+        if (this.runToken !== runToken || state.screen !== 'playing' || state.run !== run) return;
+        logRagdollWorkerError(error);
+        this.dispatch({ type: 'crashFailed' });
       },
     );
   }
@@ -215,7 +219,8 @@ export class RideScene extends Phaser.Scene {
       drawWorld(gfx, buildView(nodes, screen, worldInsets(state.screen, layout, BUILD_MARGIN_PX)), nodes, screen.width);
     } else {
       const { nodes, ride, crash } = state.run;
-      const playback = playbackAt(ride, crash, state.screen === 'playing' ? state.elapsed : Number.POSITIVE_INFINITY);
+      const settled = needsRagdoll(ride) && !crash ? ride.time : Number.POSITIVE_INFINITY;
+      const playback = playbackAt(ride, crash, state.screen === 'playing' ? state.elapsed : settled);
       const insets = worldInsets(state.screen, layout, PLAY_MARGIN_PX);
       const view = this.camera(state.run, screen, insets, focusOf(playback));
       drawWorld(gfx, view, nodes, screen.width);

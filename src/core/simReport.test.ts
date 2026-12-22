@@ -36,6 +36,12 @@ describe('simReport', () => {
     expect(report).toContain('startSpeed=0.5');
   });
 
+  it('prints n/a for the dismount when no ride finished', () => {
+    const report = simReport({ seed: 2, count: 1 });
+    expect(sectionLines(report, 'Dismount (finished rides, speeds in m/s)')).toEqual(['  n/a (no finished rides)']);
+    expect(report).not.toContain('NaN');
+  });
+
   it('splits the finished rides into landed and fell with their speed spreads', () => {
     const report = simReport({ seed: 1, count: 500 });
     const finished = Number(/finished\s+(\d+) \//.exec(report)?.[1]);

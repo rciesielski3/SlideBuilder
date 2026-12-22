@@ -34,6 +34,6 @@ export const hudText = (state: FlowState): Hud => {
     return { speed: '', count: '', result };
   }
   const playback = playbackAt(ride, crash, state.elapsed);
-  const speed = playback.phase === 'ride' ? speedOf(playback.rider.speed) : '';
+  const speed = playback.phase === 'ride' ? speedOf(Math.min(playback.rider.speed, ride.topSpeed)) : '';
   return { speed, count: '', result: undefined };
 };

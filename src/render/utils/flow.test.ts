@@ -103,6 +103,21 @@ describe('playback', () => {
     expect(tick(pending, fell.time + 5)).toMatchObject({ screen: 'playing', elapsed: fell.time });
   });
 
+  it('goes to the score instead of waiting when the ragdoll can never arrive', () => {
+    const base = riding('straight');
+    const fell = { ...base.run.ride, dismount: { ...(base.run.ride.dismount as object), result: 'fell' as const } };
+    const pending = { ...base, run: { ...base.run, ride: fell, crash: undefined } } as FlowState;
+    const failed = reduceFlow(pending, { type: 'crashFailed' });
+    expect(failed).toMatchObject({ screen: 'playing', crashFailed: true });
+    expect(tick(failed, fell.time - 0.01).screen).toBe('playing');
+    expect(tick(failed, fell.time + 0.01).screen).toBe('score');
+  });
+
+  it('ignores a ragdoll failure outside playback', () => {
+    const state = built('straight');
+    expect(reduceFlow(state, { type: 'crashFailed' })).toBe(state);
+  });
+
   it('holds a fallen finisher at the take-off until the ragdoll arrives and then plays it to the score', () => {
     const state = riding(...FELL_PIECES);
     const { ride: fell, crash } = state.run;
