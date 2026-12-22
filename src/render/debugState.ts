@@ -1,14 +1,14 @@
-import type { DebugState } from './debugTypes';
+import type { DebugState, MenuDebugState } from './debugTypes';
 
 declare global {
   interface Window {
-    slideBuilder?: DebugState;
+    slideBuilder?: DebugState | MenuDebugState;
   }
 }
 
 const DEBUG = import.meta.env.DEV || import.meta.env.MODE === 'e2e';
 
-export const publishState = (state: DebugState): void => {
+export const publishState = (state: DebugState | MenuDebugState): void => {
   if (DEBUG) window.slideBuilder = state;
 };
 

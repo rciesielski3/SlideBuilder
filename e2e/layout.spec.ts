@@ -1,10 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
 import w1Json from '../src/content/worlds/w1.json' with { type: 'json' };
 import { MAX_PIECES } from '../src/core/draft';
-import { parseWorld } from '../src/core/levels';
+import { parseWorld, type WorldDef } from '../src/core/levels';
+import { freshProgress } from '../src/core/progress';
 import { STRINGS } from '../src/render/strings';
 import { FONT_FAMILY, TEXT_SIZE } from '../src/render/theme';
 import { FONT_SAMPLE, UI_FONT } from '../src/render/utils/fonts';
+import { HOME, type MenuState } from '../src/render/utils/menuFlow';
+import { menuView, layerTexts, type MenuLayer, type TextSpec } from '../src/render/utils/menuView';
 import { cardLayout, confirmLayout, hudLayout, outcomeRow, type Rect } from '../src/render/utils/layout';
 
 const screen = { width: 640, height: 360 };
@@ -120,5 +123,64 @@ test.describe('goal wording', () => {
         expect(button.width - width - 2 * BUTTON_LABEL_MARGIN, id).toBeGreaterThanOrEqual(MIN_SLACK);
       }
     });
+  }
+});
+
+const LINE_HEIGHT = 1.35;
+const world1 = parseWorld(w1Json);
+const otherWorld = (id: string, order: number, name: string): WorldDef => ({
+  ...world1,
+  id,
+  order,
+  name,
+  levels: world1.levels.map((level) => ({ ...level, id: `${id}-${level.id}` })),
+  unlock: { minStars: 16 },
+});
+// the content names of the worlds that exist or are planned, with the largest star gap
+const menuWorlds = [world1, otherWorld('w2', 2, 'Park'), otherWorld('w3', 3, 'Zima')];
+const menuStates: readonly (readonly [string, MenuState])[] = [
+  ['home', HOME],
+  ['settings placeholder', { screen: 'home', settingsOpen: true }],
+  ['world map', { screen: 'worldMap' }],
+  ['level select', { screen: 'levelSelect', worldId: 'w1' }],
+];
+
+test.describe('menu screens', () => {
+  for (const { name, size, insets } of variants) {
+    for (const [label, state] of menuStates) {
+      test(`fits every text of the ${label} with room to spare on ${name}`, async ({ page }) => {
+        const widthOf = await measureWith(page);
+        const view = menuView(state, menuWorlds, freshProgress(), size, insets);
+        const layers: MenuLayer[] = [view.base, ...(view.overlay ? [view.overlay] : [])];
+        const checks = layers.flatMap(layerTexts).map(async (spec: TextSpec) => {
+          const { box, at, originX, size: fontSize, maxLines, wrapWidth } = spec;
+          const words = spec.text.split(' ');
+          const lines: string[] = [];
+          for (const word of words) {
+            const last = lines[lines.length - 1];
+            if (
+              maxLines > 1 &&
+              wrapWidth &&
+              last !== undefined &&
+              (await widthOf(`${last} ${word}`, fontSize)) <= wrapWidth
+            ) {
+              lines[lines.length - 1] = `${last} ${word}`;
+            } else if (maxLines > 1 && wrapWidth) lines.push(word);
+          }
+          const rows = maxLines > 1 && wrapWidth ? lines : [spec.text];
+          expect(rows.length, spec.text).toBeLessThanOrEqual(maxLines);
+          for (const row of rows) {
+            const width = await widthOf(row, fontSize);
+            const left = at.x - width * originX;
+            expect(left - box.x, `${row} left`).toBeGreaterThanOrEqual(MIN_SLACK);
+            expect(box.x + box.width - (left + width), `${row} right`).toBeGreaterThanOrEqual(MIN_SLACK);
+          }
+          const half = (rows.length * fontSize * LINE_HEIGHT) / 2;
+          expect(at.y - half - box.y, `${spec.text} top`).toBeGreaterThanOrEqual(MIN_SLACK / 2);
+          expect(box.y + box.height - (at.y + half), `${spec.text} bottom`).toBeGreaterThanOrEqual(MIN_SLACK / 2);
+        });
+        await Promise.all(checks);
+      });
+    }
   }
 });

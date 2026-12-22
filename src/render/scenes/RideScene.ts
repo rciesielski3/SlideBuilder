@@ -51,7 +51,9 @@ export interface SceneDeps {
   readonly progress: Progress;
   readonly save: (progress: Progress) => Promise<void>;
   readonly entry?: LevelRef;
-  // the level select screen connects here; without it Levels and Back keep the track on the build screen
+  // the menu picks the level and owns the progress; without it the scene opens at entryLevel
+  readonly launch?: () => { readonly ref: LevelRef; readonly progress: Progress } | undefined;
+  // without it Levels and Back keep the track on the build screen
   readonly onExitLevel?: () => void;
 }
 
@@ -105,7 +107,10 @@ export class RideScene extends Phaser.Scene {
   create(): void {
     this.ragdollWorker ??= createRagdollWorker();
     this.activeRagdollRequestId = undefined;
-    this.app = this.open(this.deps.entry ?? entryLevel(this.deps.worlds, this.app.progress), this.app.progress);
+    const launch = this.deps.launch?.();
+    this.app = launch
+      ? this.open(launch.ref, launch.progress)
+      : this.open(this.deps.entry ?? entryLevel(this.deps.worlds, this.app.progress), this.app.progress);
     this.rides = 0;
     this.rideMs = undefined;
     this.ragdollMs = undefined;

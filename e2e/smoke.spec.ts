@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import type { DebugState } from '../src/render/debugTypes';
+import type { DebugState, MenuDebugState } from '../src/render/debugTypes';
 import type { ButtonId } from '../src/render/utils/flow';
 import w1Json from '../src/content/worlds/w1.json' with { type: 'json' };
 import { parseWorld } from '../src/core/levels';
@@ -7,11 +7,34 @@ import { parseWorld } from '../src/core/levels';
 const reference = parseWorld(w1Json).levels[0]?.reference ?? [];
 
 interface DebugWindow {
-  slideBuilder?: DebugState;
+  slideBuilder?: DebugState | MenuDebugState;
 }
 
 const debugState = (page: Page): Promise<DebugState | undefined> =>
-  page.evaluate(() => (window as DebugWindow).slideBuilder);
+  page.evaluate(() => (window as DebugWindow).slideBuilder as DebugState | undefined);
+
+const menuState = (page: Page): Promise<MenuDebugState | undefined> =>
+  page.evaluate(() => (window as DebugWindow).slideBuilder as MenuDebugState | undefined);
+
+type ExpectedMenu = { readonly [K in keyof MenuDebugState]?: unknown };
+
+const expectMenu = (page: Page, expected: ExpectedMenu): Promise<void> =>
+  expect.poll(() => menuState(page)).toMatchObject(expected);
+
+const tapMenu = async (page: Page, id: string): Promise<void> => {
+  const item = (await menuState(page))?.items.find((i) => i.id === id);
+  if (!item) throw new Error(`no ${id} item on screen`);
+  await page.touchscreen.tap(item.x + item.width / 2, item.y + item.height / 2);
+};
+
+const openLevel = async (page: Page, index = 0): Promise<void> => {
+  await expectMenu(page, { scene: 'menu', screen: 'home' });
+  await tapMenu(page, 'play');
+  await expectMenu(page, { screen: 'worldMap' });
+  await tapMenu(page, 'world:w1');
+  await expectMenu(page, { screen: 'levelSelect', worldId: 'w1' });
+  await tapMenu(page, `level:${String(index)}`);
+};
 
 type Expected = { readonly [K in keyof DebugState]?: unknown };
 
@@ -37,6 +60,7 @@ const tapButton = async (page: Page, id: ButtonId): Promise<void> => {
 
 const openApp = async (page: Page): Promise<void> => {
   await page.goto('/');
+  await openLevel(page);
   await expectState(page, { scene: 'ride', screen: 'build' });
 };
 
@@ -87,7 +111,7 @@ test('builds a track, rides it twice and returns to build with the track kept', 
   await waitForScoreReady(page);
 
   await tapButton(page, 'levels');
-  await expectState(page, { screen: 'build', pieces, rides: 2 });
+  await expectMenu(page, { scene: 'menu', screen: 'levelSelect', worldId: 'w1' });
 });
 
 test('lands the rider on their feet after the track end and then shows the score', async ({ page }) => {
@@ -141,7 +165,9 @@ test('plays level 1 with its reference track, earns three stars and keeps them a
   await expectState(page, { progress: { levels: { 'w1-l01': { stars: 3, attempts: 1 } } } });
 
   await page.reload();
-  await expectState(page, { screen: 'build', levelId: 'w1-l02', progress: { levels: { 'w1-l01': { stars: 3 } } } });
+  await expectMenu(page, { scene: 'menu', screen: 'home', progress: { levels: { 'w1-l01': { stars: 3 } } } });
+  await openLevel(page, 1);
+  await expectState(page, { screen: 'build', levelId: 'w1-l02' });
 });
 
 test('goes on to level 2 with Next and counts the attempt of a fixed track once', async ({ page }) => {
@@ -154,4 +180,130 @@ test('goes on to level 2 with Next and counts the attempt of a fixed track once'
   await tapButton(page, 'next');
   await expectState(page, { screen: 'build', levelId: 'w1-l02', pieceCount: 0 });
   await expectState(page, { progress: { levels: { 'w1-l01': { attempts: 1 } } } });
+});
+
+test('keeps one star after a reload and shows it with level 2 open in the level select', async ({ page }) => {
+  await openApp(page);
+  await tapButton(page, 'straight');
+  await tapButton(page, 'ride');
+  await expectState(page, { screen: 'playing', outcome: 'finished' });
+  await tapAnywhere(page);
+  await expectState(page, { screen: 'score', stars: 1, goalsMet: [true, false, false] }, SKIP_TIMEOUT_MS);
+  await waitForScoreReady(page);
+  await expectState(page, { progress: { levels: { 'w1-l01': { stars: 1 } } } });
+
+  await page.reload();
+  await expectMenu(page, { screen: 'home', progress: { levels: { 'w1-l01': { stars: 1 } } } });
+  await tapMenu(page, 'play');
+  await tapMenu(page, 'world:w1');
+  await expectMenu(page, { screen: 'levelSelect', worldId: 'w1' });
+  const items = (await menuState(page))?.items ?? [];
+  expect(items.find((i) => i.id === 'level:0')).toMatchObject({ stars: 1, look: 'card' });
+  expect(items.find((i) => i.id === 'level:1')).toMatchObject({ stars: 0, look: 'card' });
+  expect(items.find((i) => i.id === 'level:2')).toMatchObject({ look: 'locked' });
+});
+
+test('reads progress saved by the previous build: level 1 at three stars, level 2 open, nothing rewritten', async ({
+  page,
+}) => {
+  const saved = JSON.stringify({
+    schemaVersion: 1,
+    levels: { 'w1-l01': { stars: 3, bestScore: 280, attempts: 2 } },
+    rewards: [],
+  });
+  await page.addInitScript((value) => {
+    window.localStorage.setItem('CapacitorStorage.slidebuilder.progress', value);
+  }, saved);
+  await page.goto('/');
+  await expectMenu(page, { screen: 'home', progress: { levels: { 'w1-l01': { stars: 3, bestScore: 280 } } } });
+  await tapMenu(page, 'play');
+  await tapMenu(page, 'world:w1');
+  await expectMenu(page, { screen: 'levelSelect', worldId: 'w1' });
+  const items = (await menuState(page))?.items ?? [];
+  expect(items.find((i) => i.id === 'level:0')).toMatchObject({ stars: 3, look: 'card' });
+  expect(items.find((i) => i.id === 'level:1')).toMatchObject({ stars: 0, look: 'card' });
+  expect(items.find((i) => i.id === 'level:2')).toMatchObject({ look: 'locked' });
+  expect(await page.evaluate(() => window.localStorage.getItem('CapacitorStorage.slidebuilder.progress'))).toBe(saved);
+});
+
+test('returns to the level select with Levels, keeps the earned stars and opens the level again', async ({ page }) => {
+  await openApp(page);
+  for (const id of reference) await tapButton(page, id);
+  await tapButton(page, 'ride');
+  await tapAnywhere(page);
+  await expectState(page, { screen: 'score', stars: 3 }, SKIP_TIMEOUT_MS);
+  await waitForScoreReady(page);
+  await tapButton(page, 'levels');
+  await expectMenu(page, { scene: 'menu', screen: 'levelSelect', worldId: 'w1' });
+  const items = (await menuState(page))?.items ?? [];
+  expect(items.find((i) => i.id === 'level:0')).toMatchObject({ stars: 3 });
+  expect(items.find((i) => i.id === 'level:1')).toMatchObject({ look: 'card' });
+
+  await tapMenu(page, 'level:0');
+  await expectState(page, { scene: 'ride', screen: 'build', levelId: 'w1-l01', pieceCount: 0 });
+  await expectState(page, { progress: { levels: { 'w1-l01': { stars: 3 } } } });
+});
+
+test.describe('menus', () => {
+  test('walks home, world map and level select, and starts level 1 in the ride scene', async ({ page }) => {
+    await page.goto('/');
+    await expectMenu(page, { scene: 'menu', screen: 'home', settingsOpen: false });
+    expect((await menuState(page))?.items.map((i) => i.id)).toEqual(['play', 'settings']);
+
+    await tapMenu(page, 'play');
+    await expectMenu(page, { screen: 'worldMap' });
+    await tapMenu(page, 'world:w1');
+    await expectMenu(page, { screen: 'levelSelect', worldId: 'w1' });
+    const cells = (await menuState(page))?.items.filter((i) => i.id.startsWith('level:')) ?? [];
+    expect(cells).toHaveLength(10);
+
+    await tapMenu(page, 'level:0');
+    await expectState(page, { scene: 'ride', screen: 'build', levelId: 'w1-l01' });
+    await tapButton(page, 'straight');
+    await tapButton(page, 'ride');
+    await expectState(page, { screen: 'playing' });
+  });
+
+  test('opens a placeholder from the gear and closes it again', async ({ page }) => {
+    await page.goto('/');
+    await expectMenu(page, { screen: 'home' });
+    await tapMenu(page, 'settings');
+    await expectMenu(page, { screen: 'home', settingsOpen: true });
+    expect((await menuState(page))?.items.map((i) => i.id)).toEqual(['close']);
+    await tapMenu(page, 'close');
+    await expectMenu(page, { screen: 'home', settingsOpen: false });
+  });
+
+  test('keeps a locked level closed and does not react to the coming soon card', async ({ page }) => {
+    await page.goto('/');
+    await expectMenu(page, { screen: 'home' });
+    await tapMenu(page, 'play');
+    await expectMenu(page, { screen: 'worldMap' });
+    const soon = (await menuState(page))?.items.find((i) => i.id === 'soon');
+    expect(soon).toMatchObject({ look: 'soon', tappable: false });
+    expect((await menuState(page))?.items.filter((i) => i.look === 'soon')).toHaveLength(1);
+    await tapMenu(page, 'soon');
+    await expectMenu(page, { screen: 'worldMap' });
+
+    await tapMenu(page, 'world:w1');
+    await expectMenu(page, { screen: 'levelSelect' });
+    const locked = (await menuState(page))?.items.find((i) => i.id === 'level:1');
+    expect(locked).toMatchObject({ look: 'locked' });
+    await tapMenu(page, 'level:1');
+    // a started level would have replaced the menu, so its back button would no longer exist
+    await tapMenu(page, 'back');
+    await expectMenu(page, { scene: 'menu', screen: 'worldMap' });
+  });
+
+  test('goes back from the level select to the world map and home with the header button', async ({ page }) => {
+    await page.goto('/');
+    await expectMenu(page, { screen: 'home' });
+    await tapMenu(page, 'play');
+    await tapMenu(page, 'world:w1');
+    await expectMenu(page, { screen: 'levelSelect' });
+    await tapMenu(page, 'back');
+    await expectMenu(page, { screen: 'worldMap' });
+    await tapMenu(page, 'back');
+    await expectMenu(page, { screen: 'home' });
+  });
 });

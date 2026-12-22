@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { LevelDef, WorldDef } from '../levels';
 import { freshProgress, type Progress, type StarCount } from './schema';
-import { entryLevel, isLevelUnlocked, isWorldUnlocked, missingStars, nextLevel, totalStars } from './unlock';
+import {
+  entryLevel,
+  isLevelUnlocked,
+  isWorldUnlocked,
+  levelStars,
+  maxStars,
+  missingStars,
+  nextLevel,
+  totalStars,
+} from './unlock';
 
 const lvl = (id: string): LevelDef => ({
   id,
@@ -163,5 +172,24 @@ describe('entryLevel', () => {
       Object.fromEntries(worlds.flatMap((w) => w.levels.map((l): [string, StarCount] => [l.id, 3]))),
     );
     expect(entryLevel(worlds, all)).toEqual({ worldId: 'a', levelIndex: 0 });
+  });
+});
+
+describe('star counts for the menus', () => {
+  it('reads the stars of one level and treats an unplayed level as zero', () => {
+    const progress = progressOf({ 'a-0': 2 });
+    expect(levelStars(progress, 'a-0')).toBe(2);
+    expect(levelStars(progress, 'a-1')).toBe(0);
+  });
+
+  it('caps a world at three stars per level', () => {
+    expect(maxStars(w1)).toBe(18);
+    expect(maxStars(w2)).toBe(6);
+  });
+
+  it('counts only the stars of the given worlds', () => {
+    const progress = progressOf({ 'a-0': 3, 'b-0': 1 });
+    expect(totalStars(progress, [w1])).toBe(3);
+    expect(totalStars(progress, worlds)).toBe(4);
   });
 });

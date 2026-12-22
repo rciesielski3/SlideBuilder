@@ -1,16 +1,21 @@
 import { describe, expect, it } from 'vitest';
+import type { Insets } from '../../platform/safeArea';
 import {
   buttonLayout,
   cardLayout,
   CLEAR_GAP,
   confirmLayout,
   hitButton,
+  homeLayout,
   hudLayout,
   hudStrips,
+  levelSelectLayout,
   MIN_INSET,
   outcomeRow,
   RIDE_GAP,
+  settingsLayout,
   worldInsets,
+  worldMapLayout,
   type Rect,
 } from './layout';
 
@@ -286,5 +291,67 @@ describe('640 x 360 screen', () => {
 
   it('leaves room for the world above the bottom bar', () => {
     expect(hud.bottomBar.y - hud.topBar.height).toBeGreaterThanOrEqual(200);
+  });
+});
+
+describe('menu layouts', () => {
+  const sizes = [
+    { name: '640x360', size: { width: 640, height: 360 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } },
+    {
+      name: '640x360 notched',
+      size: { width: 640, height: 360 },
+      insets: { top: 24, right: 0, bottom: 16, left: 48 },
+    },
+    {
+      name: '568x320 side notches',
+      size: { width: 568, height: 320 },
+      insets: { top: 0, right: 59, bottom: 21, left: 59 },
+    },
+  ];
+  const inside = (rect: Rect, size: { width: number; height: number }, safe: Insets): boolean =>
+    rect.x >= Math.max(MIN_INSET, safe.left) &&
+    rect.y >= Math.max(MIN_INSET, safe.top) &&
+    rect.x + rect.width <= size.width - Math.max(MIN_INSET, safe.right) &&
+    rect.y + rect.height <= size.height - Math.max(MIN_INSET, safe.bottom);
+  const apart = (a: Rect, b: Rect): boolean =>
+    a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+
+  describe.each(sizes)('on $name', ({ size, insets }) => {
+    it('keeps the home buttons on screen and apart', () => {
+      const { play, settings, title } = homeLayout(size, insets);
+      for (const rect of [play, settings, title]) expect(inside(rect, size, insets)).toBe(true);
+      expect(apart(play, settings)).toBe(true);
+      expect(apart(title, play)).toBe(true);
+    });
+
+    it('keeps the settings card and its button on screen', () => {
+      const { card, ok } = settingsLayout(size, insets);
+      expect(inside(card, size, insets)).toBe(true);
+      expect(inside(ok, size, insets)).toBe(true);
+    });
+
+    it.each([1, 2, 4])('fits %i world cards in a row below the header', (count) => {
+      const { header, slots } = worldMapLayout(size, insets, count);
+      expect(slots).toHaveLength(count);
+      for (const rect of [...slots, header.back, header.title, header.total])
+        expect(inside(rect, size, insets)).toBe(true);
+      for (const slot of slots) expect(slot.y).toBeGreaterThanOrEqual(header.back.y + header.back.height);
+      slots.slice(1).forEach((slot, i) => {
+        expect(apart(slots[i] ?? slot, slot)).toBe(true);
+      });
+      expect(apart(header.back, header.title)).toBe(true);
+      expect(apart(header.title, header.total)).toBe(true);
+    });
+
+    it('fits ten level cells in two rows without overlap', () => {
+      const { header, slots } = levelSelectLayout(size, insets, 10);
+      expect(slots).toHaveLength(10);
+      slots.forEach((slot, i) => {
+        expect(inside(slot, size, insets)).toBe(true);
+        expect(slot.y).toBeGreaterThanOrEqual(header.back.y + header.back.height);
+        for (const other of slots.slice(i + 1)) expect(apart(slot, other)).toBe(true);
+      });
+      expect(new Set(slots.map((s) => s.y)).size).toBe(2);
+    });
   });
 });

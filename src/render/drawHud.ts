@@ -55,7 +55,7 @@ const drawPiece = (gfx: Gfx, kind: PieceKind, { x, y }: Point, alpha: number): v
   for (const end of [...points.slice(0, 1), ...points.slice(-1)]) gfx.fillCircle(end.x, end.y, 4);
 };
 
-const drawIcon = (gfx: Gfx, icon: IconId, centre: Point, alpha: number): void => {
+export const drawIcon = (gfx: Gfx, icon: IconId, centre: Point, alpha: number): void => {
   const { x, y } = centre;
   switch (icon) {
     case 'play':
@@ -133,7 +133,7 @@ const drawOutcome = (gfx: Gfx, outcome: Outcome, centre: Point): void => {
   }
 };
 
-const drawModal = (gfx: Gfx, screen: Size, { x, y, width, height }: Rect): void => {
+export const drawModal = (gfx: Gfx, screen: Size, { x, y, width, height }: Rect): void => {
   gfx.fillStyle(PALETTE.ink, BACKDROP_ALPHA).fillRect(0, 0, screen.width, screen.height);
   gfx.fillStyle(PALETTE.surface, 1).fillRoundedRect(x, y, width, height, RADIUS);
 };
@@ -144,7 +144,7 @@ export interface CardResult {
   readonly goals: readonly boolean[];
 }
 
-const drawStar = (gfx: Gfx, { x, y }: Point, earned: boolean): void => {
+export const drawStar = (gfx: Gfx, { x, y }: Point, earned: boolean): void => {
   const offsets = STAR.map(([dx, dy]): [number, number] => [dx * STAR_SCALE, dy * STAR_SCALE]);
   if (earned) {
     polygon(gfx, { x, y }, PALETTE.star, 1, offsets);
