@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { MAX_PIECES } from '../src/core/draft';
 import { STRINGS } from '../src/render/strings';
 import { FONT_FAMILY, TEXT_SIZE } from '../src/render/theme';
-import { cardLayout, hudLayout, outcomeRow, type Rect } from '../src/render/utils/layout';
+import { cardLayout, confirmLayout, hudLayout, outcomeRow, type Rect } from '../src/render/utils/layout';
 
 const screen = { width: 640, height: 360 };
 const noInsets = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -47,5 +47,14 @@ test('every label fits its panel on a small landscape screen', async ({ page }) 
     const left = icons[button.id].x + BUTTON_ICON_HALF;
     const area = { ...button, x: left, width: button.x + button.width - left };
     await fits(STRINGS[button.id], TEXT_SIZE.label, labels[button.id].x, area);
+  }
+
+  const confirm = confirmLayout(screen, noInsets);
+  await fits(STRINGS.clearPrompt, TEXT_SIZE.body, confirm.prompt.x, confirm.card);
+  for (const button of confirm.buttons) {
+    if (button.id !== 'cancel' && button.id !== 'confirm') throw new Error(`unexpected ${button.id}`);
+    const left = confirm.icons[button.id].x + BUTTON_ICON_HALF;
+    const area = { ...button, x: left, width: button.x + button.width - left };
+    await fits(STRINGS[button.id], TEXT_SIZE.label, confirm.labels[button.id].x, area);
   }
 });

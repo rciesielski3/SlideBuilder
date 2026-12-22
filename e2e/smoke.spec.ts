@@ -73,3 +73,23 @@ test('lands the rider on their feet after the track end and then shows the score
   await expect.poll(async () => (await debugState(page))?.dismount?.result).toBe('landed');
   await expectState(page, { screen: 'score', ragdollFrames: 0 }, 6000);
 });
+
+test('clears the track at once for a short one and after confirmation for a longer one', async ({ page }) => {
+  await page.goto('/');
+  await tapButton(page, 'straight');
+  await tapButton(page, 'bump');
+  await tapButton(page, 'clear');
+  await expectState(page, { screen: 'build', pieceCount: 0, confirmingClear: false });
+
+  for (let i = 0; i < 3; i++) await tapButton(page, 'straight');
+  await tapButton(page, 'clear');
+  await expectState(page, { pieceCount: 3, confirmingClear: true });
+  expect((await debugState(page))?.buttons.map((b) => b.id)).toEqual(['cancel', 'confirm']);
+
+  await tapButton(page, 'cancel');
+  await expectState(page, { pieceCount: 3, confirmingClear: false });
+
+  await tapButton(page, 'clear');
+  await tapButton(page, 'confirm');
+  await expectState(page, { screen: 'build', pieceCount: 0, pieces: [], confirmingClear: false });
+});

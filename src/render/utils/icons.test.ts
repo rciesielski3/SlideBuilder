@@ -6,6 +6,10 @@ describe('button icons', () => {
     expect(BUTTON_ICONS.undo).not.toBe(BUTTON_ICONS.replay);
   });
 
+  it('does not give clear and undo the same icon', () => {
+    expect(BUTTON_ICONS.clear).not.toBe(BUTTON_ICONS.undo);
+  });
+
   it('gives every button its own icon', () => {
     const icons = Object.values(BUTTON_ICONS);
     expect(new Set(icons).size).toBe(icons.length);

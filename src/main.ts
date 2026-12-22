@@ -20,6 +20,7 @@ const game = new Phaser.Game({
 
 void lockLandscape();
 registerBackToExit({
+  onBack: () => game.scene.getScene<RideScene>('ride').handleBack(),
   onHint: () => game.events.emit(HINT_EVENT, STRINGS.exitHint, EXIT_WINDOW_MS),
   now: () => performance.now(),
   windowMs: EXIT_WINDOW_MS,

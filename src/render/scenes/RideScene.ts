@@ -3,7 +3,7 @@ import { buildTrack, dismountBonus, draftSpec, hopBonus, needsRagdoll, playbackA
 import { readSafeArea, type Insets } from '../../platform/safeArea';
 import { logRagdollTime, logRagdollWorkerError, logRideTime, publishState } from '../debugState';
 import { drawRider, drawWorld } from '../draw';
-import { drawButtons, drawCard, drawPanel, drawStrips } from '../drawHud';
+import { drawButtons, drawCard, drawConfirm, drawPanel, drawStrips } from '../drawHud';
 import { createHudTexts, type HudTexts } from '../hudTexts';
 import { STRINGS } from '../strings';
 import { hudText } from '../utils/hud';
@@ -17,7 +17,16 @@ import {
   type FlowEvent,
   type FlowState,
 } from '../utils/flow';
-import { buttonLayout, cardLayout, hitButton, hudLayout, hudStrips, worldInsets, type Button } from '../utils/layout';
+import {
+  buttonLayout,
+  cardLayout,
+  confirmLayout,
+  hitButton,
+  hudLayout,
+  hudStrips,
+  worldInsets,
+  type Button,
+} from '../utils/layout';
 import { prepareRide } from '../utils/prepareRide';
 import { isTap } from '../utils/tap';
 import { buildView, focusOf, playbackCamera, poseOf, type Size } from '../utils/view';
@@ -161,8 +170,17 @@ export class RideScene extends Phaser.Scene {
       this.startRagdoll(preparedRun, runToken);
     }
     this.render();
-    const changed = next.screen !== previous.screen || next.draft !== previous.draft;
+    const changed =
+      next.screen !== previous.screen ||
+      next.draft !== previous.draft ||
+      (next.screen === 'build' && previous.screen === 'build' && next.confirmingClear !== previous.confirmingClear);
     if (changed || isScoreReady(next) !== isScoreReady(previous)) this.publish();
+  }
+
+  handleBack(): boolean {
+    const previous = this.state;
+    this.dispatch({ type: 'back' });
+    return this.state !== previous;
   }
 
   private startRagdoll(run: DraftRun, runToken: number): void {
@@ -204,8 +222,12 @@ export class RideScene extends Phaser.Scene {
     return { width: this.scale.width, height: this.scale.height };
   }
 
+  private get confirming(): boolean {
+    return this.state.screen === 'build' && this.state.confirmingClear === true;
+  }
+
   private get buttons(): readonly Button[] {
-    return buttonLayout(this.state.screen, this.screenSize, this.safeArea);
+    return buttonLayout(this.state.screen, this.screenSize, this.safeArea, this.confirming);
   }
 
   private render(): void {
@@ -238,9 +260,14 @@ export class RideScene extends Phaser.Scene {
       drawPanel(gfx, layout.barPanel);
       drawButtons(gfx, layout.barButtons, look);
     }
+    const confirm = this.confirming ? confirmLayout(screen, safeArea) : undefined;
     if (hud.speed) drawPanel(gfx, layout.speed);
     if (hud.count) drawPanel(gfx, layout.count);
-    const outcomeIcon = this.texts?.update(hud, layout, card);
+    const outcomeIcon = this.texts?.update(hud, layout, card, confirm);
+    if (confirm) {
+      drawConfirm(modal, screen, confirm);
+      drawButtons(modal, confirm.buttons, look, confirm.icons);
+    }
     if (hud.result && outcomeIcon) {
       drawCard(modal, screen, card, hud.result.outcome, outcomeIcon);
       drawButtons(modal, card.buttons, look, card.icons);
@@ -253,6 +280,7 @@ export class RideScene extends Phaser.Scene {
     publishState({
       scene: 'ride',
       screen: state.screen,
+      confirmingClear: this.confirming,
       pieceCount: state.draft.pieces.length,
       pieces: state.draft.pieces,
       rides: this.rides,

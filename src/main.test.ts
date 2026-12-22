@@ -7,6 +7,7 @@ import { PALETTE } from './render/theme';
 const mocks = vi.hoisted(() => ({
   createGame: vi.fn<(config: unknown) => void>(),
   emit: vi.fn<(...args: unknown[]) => void>(),
+  handleBack: vi.fn<() => boolean>(),
   lockLandscape: vi.fn<() => Promise<void>>(),
   registerBackToExit: vi.fn<(options: BackToExitOptions) => () => void>(),
 }));
@@ -17,6 +18,7 @@ vi.mock('phaser', () => ({
   Scene: Object,
   Game: class {
     readonly events = { emit: mocks.emit };
+    readonly scene = { getScene: (): { handleBack: () => boolean } => ({ handleBack: mocks.handleBack }) };
 
     constructor(config: unknown) {
       mocks.createGame(config);
@@ -68,6 +70,12 @@ describe('app bootstrap', () => {
   it('shows the exit hint for exactly as long as a second press can exit', () => {
     backOptions().onHint();
     expect(mocks.emit).toHaveBeenCalledWith(HINT_EVENT, STRINGS.exitHint, backOptions().windowMs);
+  });
+
+  it('lets the ride scene consume the back press first', () => {
+    mocks.handleBack.mockReturnValue(true);
+    expect(backOptions().onBack()).toBe(true);
+    expect(mocks.handleBack).toHaveBeenCalledTimes(1);
   });
 
   it('boots the ride scene', async () => {

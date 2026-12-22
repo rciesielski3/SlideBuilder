@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_RIDE, MAX_PIECES, playbackAt, type PieceKind } from '../../core';
 import {
+  CONFIRM_CLEAR_PIECES,
   DISMOUNT_LINGER,
   initialFlow,
   isEnabled,
@@ -10,6 +11,8 @@ import {
   type ButtonId,
   type FlowState,
 } from './flow';
+
+const back = (state: FlowState): FlowState => reduceFlow(state, { type: 'back' });
 
 const tap = (state: FlowState, button?: ButtonId): FlowState => reduceFlow(state, { type: 'tap', button });
 const tick = (state: FlowState, dt: number): FlowState => reduceFlow(state, { type: 'tick', dt });
@@ -63,6 +66,54 @@ describe('build screen', () => {
     expect(tap(state, 'build')).toBe(state);
     expect(tap(state, 'replay')).toBe(state);
     expect(tick(state, 100)).toBe(state);
+  });
+});
+
+describe('clearing the draft', () => {
+  const few = built('straight', 'bump');
+  const many = built('straight', 'bump', 'straight');
+  const confirming = tap(many, 'clear');
+
+  it('clears at once below the confirmation threshold', () => {
+    expect(CONFIRM_CLEAR_PIECES).toBe(3);
+    expect(tap(built('straight'), 'clear')).toEqual(initialFlow);
+    expect(tap(few, 'clear')).toEqual(initialFlow);
+  });
+
+  it('asks first from the threshold up and keeps the track meanwhile', () => {
+    expect(confirming).toEqual({ screen: 'build', draft: many.draft, confirmingClear: true });
+  });
+
+  it('clears on confirm', () => {
+    expect(tap(confirming, 'confirm')).toEqual(initialFlow);
+  });
+
+  it('keeps the track on cancel and on back', () => {
+    expect(tap(confirming, 'cancel')).toEqual(many);
+    expect(back(confirming)).toEqual(many);
+  });
+
+  it('ignores everything but confirm and cancel while asking', () => {
+    for (const button of [undefined, 'straight', 'undo', 'ride', 'clear', 'build'] as const) {
+      expect(tap(confirming, button)).toBe(confirming);
+    }
+    expect(tick(confirming, 1)).toBe(confirming);
+  });
+
+  it('ignores clear on an empty draft and stray confirm, cancel and back', () => {
+    expect(tap(initialFlow, 'clear')).toBe(initialFlow);
+    expect(tap(many, 'confirm')).toBe(many);
+    expect(tap(many, 'cancel')).toBe(many);
+    expect(back(many)).toBe(many);
+  });
+
+  it('leaves playback and score to back-button handling elsewhere', () => {
+    expect(back(flying)).toBe(flying);
+    expect(back(score)).toBe(score);
+  });
+
+  it('can clear again after cancelling', () => {
+    expect(tap(tap(confirming, 'cancel'), 'clear')).toEqual(confirming);
   });
 });
 
@@ -230,6 +281,11 @@ describe('isEnabled', () => {
 
   it('disables the pieces once the draft is full', () => {
     expect([isEnabled('bump', some), isEnabled('bump', full), isEnabled('undo', full)]).toEqual([true, false, true]);
+  });
+
+  it('enables Clear only with pieces and always the confirmation buttons', () => {
+    expect([isEnabled('clear', initialFlow.draft), isEnabled('clear', some)]).toEqual([false, true]);
+    expect([isEnabled('confirm', initialFlow.draft), isEnabled('cancel', initialFlow.draft)]).toEqual([true, true]);
   });
 
   it('keeps Build and replay available', () => {

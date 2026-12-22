@@ -52,7 +52,19 @@ describe('outcome icon', () => {
 });
 
 describe('button look', () => {
-  const IDS: readonly ButtonId[] = ['straight', 'curve-down', 'curve-up', 'bump', 'undo', 'ride', 'build', 'replay'];
+  const IDS: readonly ButtonId[] = [
+    'straight',
+    'curve-down',
+    'curve-up',
+    'bump',
+    'undo',
+    'clear',
+    'confirm',
+    'cancel',
+    'ride',
+    'build',
+    'replay',
+  ];
   const styles = (id: ButtonId, dimmed: boolean, pressed?: ButtonId): unknown[][] =>
     record((gfx) => {
       const button = { id, x: 0, y: 0, width: 64, height: 64 };
@@ -71,6 +83,11 @@ describe('button look', () => {
 
   it('fills only Ride with the accent colour', () => {
     expect(IDS.filter((id) => styles(id, false)[0]?.[1] === PALETTE.go)).toEqual(['ride']);
+  });
+
+  it('fills only Clear with the muted colour, never the failure red', () => {
+    expect(IDS.filter((id) => styles(id, false)[0]?.[1] === PALETTE.muted)).toEqual(['clear']);
+    expect(PALETTE.muted).not.toBe(PALETTE.fail);
   });
 
   it('draws undo as a straight arrow, not as the replay loop', () => {
