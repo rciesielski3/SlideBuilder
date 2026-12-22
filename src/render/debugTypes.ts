@@ -1,6 +1,26 @@
 import type { Outcome, PieceKind, Progress } from '../core';
 import type { FlowState } from './utils/flow';
-import type { Button } from './utils/layout';
+import type { Button, Rect } from './utils/layout';
+import type { MenuState } from './utils/menuFlow';
+import type { ItemLook } from './utils/menuView';
+
+export interface MenuDebugItem extends Rect {
+  readonly id: string;
+  readonly look: ItemLook;
+  readonly tappable: boolean;
+  readonly stars?: number;
+  readonly missing?: number;
+  readonly texts: readonly string[];
+}
+
+export interface MenuDebugState {
+  readonly scene: 'menu';
+  readonly screen: MenuState['screen'];
+  readonly settingsOpen: boolean;
+  readonly worldId?: string;
+  readonly progress: Progress;
+  readonly items: readonly MenuDebugItem[];
+}
 
 export interface DebugState {
   readonly scene: string;

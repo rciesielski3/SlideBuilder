@@ -1,0 +1,131 @@
+import { describe, expect, it } from 'vitest';
+import { freshProgress, type Progress, type WorldDef } from '../../core';
+import { TEST_WORLD } from '../testFixtures';
+import { handlesBack, HOME, reduceMenu, type MenuEvent, type MenuState } from './menuFlow';
+
+const world2: WorldDef = { ...TEST_WORLD, id: 'w2', order: 2, unlock: { minStars: 2 } };
+const worlds = [TEST_WORLD, world2];
+const fresh = freshProgress();
+const withStars = (stars: Record<string, 0 | 1 | 2 | 3>): Progress => ({
+  ...fresh,
+  levels: Object.fromEntries(Object.entries(stars).map(([id, s]) => [id, { stars: s, bestScore: 0, attempts: 1 }])),
+});
+
+const step = (state: MenuState, event: MenuEvent, progress: Progress = fresh): MenuState =>
+  reduceMenu(state, event, worlds, progress);
+
+const worldMap: MenuState = { screen: 'worldMap' };
+const select: MenuState = { screen: 'levelSelect', worldId: 'tw' };
+const playing: MenuState = { screen: 'level', ref: { worldId: 'tw', levelIndex: 1 } };
+
+describe('menu flow transitions', () => {
+  it('opens the world map from home with Play', () => {
+    expect(step(HOME, { type: 'play' })).toEqual(worldMap);
+  });
+
+  it('opens the settings placeholder from home with the gear and closes it again', () => {
+    const open = step(HOME, { type: 'settings' });
+    expect(open).toEqual({ screen: 'home', settingsOpen: true });
+    expect(step(open, { type: 'closeSettings' })).toEqual(HOME);
+  });
+
+  it('ignores Play while the settings placeholder covers home', () => {
+    const open: MenuState = { screen: 'home', settingsOpen: true };
+    expect(step(open, { type: 'play' })).toBe(open);
+  });
+
+  it('opens an unlocked world from the map', () => {
+    expect(step(worldMap, { type: 'world', worldId: 'tw' })).toEqual(select);
+  });
+
+  it('keeps a locked or unknown world closed', () => {
+    expect(step(worldMap, { type: 'world', worldId: 'w2' })).toBe(worldMap);
+    expect(step(worldMap, { type: 'world', worldId: 'nope' })).toBe(worldMap);
+  });
+
+  it('opens a world once the stars of the earlier worlds reach its threshold', () => {
+    const progress = withStars({ t1: 2 });
+    expect(step(worldMap, { type: 'world', worldId: 'w2' }, progress)).toEqual({
+      screen: 'levelSelect',
+      worldId: 'w2',
+    });
+  });
+
+  it('starts an unlocked level from the level select', () => {
+    expect(step(select, { type: 'level', index: 0 })).toEqual({
+      screen: 'level',
+      ref: { worldId: 'tw', levelIndex: 0 },
+    });
+  });
+
+  it('starts the next level only after the previous one has a star', () => {
+    expect(step(select, { type: 'level', index: 1 })).toBe(select);
+    expect(step(select, { type: 'level', index: 1 }, withStars({ t1: 1 }))).toEqual(playing);
+  });
+
+  it('ignores a level index outside the world', () => {
+    expect(step(select, { type: 'level', index: -1 })).toBe(select);
+    expect(step(select, { type: 'level', index: TEST_WORLD.levels.length })).toBe(select);
+  });
+
+  it('keeps every level closed while its world is still locked', () => {
+    const lockedSelect: MenuState = { screen: 'levelSelect', worldId: 'w2' };
+    expect(step(lockedSelect, { type: 'level', index: 0 })).toBe(lockedSelect);
+  });
+
+  it('keeps the settings placeholder open when the gear is tapped again', () => {
+    const open: MenuState = { screen: 'home', settingsOpen: true };
+    expect(step(open, { type: 'settings' })).toEqual(open);
+  });
+
+  it('ignores events that do not belong to the current screen', () => {
+    expect(step(HOME, { type: 'level', index: 0 })).toBe(HOME);
+    expect(step(worldMap, { type: 'play' })).toBe(worldMap);
+    expect(step(select, { type: 'settings' })).toBe(select);
+    expect(step(select, { type: 'closeSettings' })).toBe(select);
+    expect(step(playing, { type: 'world', worldId: 'tw' })).toBe(playing);
+  });
+});
+
+describe('menu flow back table', () => {
+  it('leaves home to the app so the exit hint can show', () => {
+    expect(handlesBack(HOME)).toBe(false);
+    expect(step(HOME, { type: 'back' })).toBe(HOME);
+  });
+
+  it('closes the settings placeholder before anything else', () => {
+    const open: MenuState = { screen: 'home', settingsOpen: true };
+    expect(handlesBack(open)).toBe(true);
+    expect(step(open, { type: 'back' })).toEqual(HOME);
+  });
+
+  it('goes from the world map to home', () => {
+    expect(handlesBack(worldMap)).toBe(true);
+    expect(step(worldMap, { type: 'back' })).toEqual(HOME);
+  });
+
+  it('goes from the level select to the world map', () => {
+    expect(handlesBack(select)).toBe(true);
+    expect(step(select, { type: 'back' })).toEqual(worldMap);
+  });
+
+  it('goes from build, playing and result back to the level select of that world', () => {
+    expect(handlesBack(playing)).toBe(true);
+    expect(step(playing, { type: 'back' })).toEqual(select);
+  });
+
+  it('returns from a level to the level select of its own world, not of the first one', () => {
+    const level: MenuState = { screen: 'level', ref: { worldId: 'w2', levelIndex: 0 } };
+    expect(step(level, { type: 'back' })).toEqual({ screen: 'levelSelect', worldId: 'w2' });
+  });
+
+  it('walks the whole chain back to home', () => {
+    let state = step(step(step(HOME, { type: 'play' }), { type: 'world', worldId: 'tw' }), { type: 'level', index: 0 });
+    const seen: string[] = [];
+    while (handlesBack(state)) {
+      state = step(state, { type: 'back' });
+      seen.push(state.screen);
+    }
+    expect(seen).toEqual(['levelSelect', 'worldMap', 'home']);
+  });
+});

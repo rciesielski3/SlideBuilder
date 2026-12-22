@@ -52,6 +52,13 @@ const goalShort = (goal: Goal): string => {
 };
 
 export const STRINGS = {
+  title: 'Slide Builder',
+  play: 'Graj',
+  worlds: 'Światy',
+  soon: 'Wkrótce',
+  settings: 'Ustawienia',
+  ok: 'OK',
+  starCount: (stars: number, max: number): string => `${String(stars)}/${String(max)}`,
   exitHint: 'Naciśnij wstecz jeszcze raz, aby wyjść',
   build: 'Popraw tor',
   levels: 'Poziomy',

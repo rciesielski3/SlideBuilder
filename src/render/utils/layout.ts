@@ -30,6 +30,14 @@ const STAR_SPACING = 48;
 const CHECK_MARK_X = 40;
 const CHECK_TEXT_X = 56;
 const CHECK_ROW_HEIGHT = 21;
+const TOTAL_WIDTH = 160;
+const MENU_GAP = 8;
+const MENU_CONTENT_GAP = 16;
+const PLAY_WIDTH = 240;
+const WORLD_CARD_MAX = { width: 220, height: 200 };
+const LEVEL_COLUMNS = 5;
+const LEVEL_CELL_MAX_HEIGHT = 140;
+const SETTINGS_HEIGHT = 200;
 
 export interface Rect extends Point, Size {}
 
@@ -268,3 +276,110 @@ export const worldInsets = (
 
 export const hitButton = (buttons: readonly Button[], { x, y }: Point): ButtonId | undefined =>
   buttons.find((b) => x >= b.x && x < b.x + b.width && y >= b.y && y < b.y + b.height)?.id;
+
+export interface HeaderLayout {
+  readonly back: Rect;
+  readonly title: Rect;
+  readonly total: Rect;
+}
+
+export interface HomeLayout {
+  readonly title: Rect;
+  readonly play: Rect;
+  readonly settings: Rect;
+}
+
+export interface MenuGridLayout {
+  readonly header: HeaderLayout;
+  readonly slots: readonly Rect[];
+}
+
+export interface SettingsLayout {
+  readonly card: Rect;
+  readonly title: Rect;
+  readonly body: Rect;
+  readonly ok: Rect;
+}
+
+const headerLayout = (screen: Size, safe: Insets): HeaderLayout => {
+  const back = { x: safe.left, y: safe.top, width: TOP_ROW_HEIGHT, height: TOP_ROW_HEIGHT };
+  const total = { x: screen.width - safe.right - TOTAL_WIDTH, y: safe.top, width: TOTAL_WIDTH, height: TOP_ROW_HEIGHT };
+  const left = back.x + back.width + MENU_GAP;
+  return { back, total, title: { ...back, x: left, width: total.x - MENU_GAP - left } };
+};
+
+export const homeLayout = (screen: Size, safeArea: Insets): HomeLayout => {
+  const safe = floored(safeArea);
+  const usable = screen.width - safe.left - safe.right;
+  const middle = safe.left + usable / 2;
+  const play = {
+    x: middle - PLAY_WIDTH / 2,
+    y: safe.top + (screen.height - safe.top - safe.bottom) * 0.6,
+    width: PLAY_WIDTH,
+    height: BUTTON_SIZE,
+  };
+  const title = {
+    x: safe.left,
+    y: safe.top + TOP_ROW_HEIGHT,
+    width: usable,
+    height: play.y - safe.top - TOP_ROW_HEIGHT,
+  };
+  const settings = {
+    x: screen.width - safe.right - TOP_ROW_HEIGHT,
+    y: safe.top,
+    width: TOP_ROW_HEIGHT,
+    height: TOP_ROW_HEIGHT,
+  };
+  return { title, play, settings };
+};
+
+export const settingsLayout = (screen: Size, safeArea: Insets): SettingsLayout => {
+  const card = modalRect(screen, safeArea, SETTINGS_HEIGHT);
+  const row = { x: card.x, width: card.width, height: TOP_ROW_HEIGHT };
+  return {
+    card,
+    title: { ...row, y: card.y + CARD_PADDING },
+    body: { ...row, y: card.y + CARD_PADDING + TOP_ROW_HEIGHT },
+    ok: {
+      x: card.x + CARD_PADDING,
+      y: card.y + card.height - CARD_PADDING - BUTTON_SIZE,
+      width: card.width - 2 * CARD_PADDING,
+      height: BUTTON_SIZE,
+    },
+  };
+};
+
+const gridLayout = (
+  screen: Size,
+  safeArea: Insets,
+  count: number,
+  columns: number,
+  max: { readonly width: number; readonly height: number },
+): MenuGridLayout => {
+  const safe = floored(safeArea);
+  const header = headerLayout(screen, safe);
+  const rows = Math.ceil(count / columns);
+  const top = safe.top + TOP_ROW_HEIGHT + MENU_CONTENT_GAP;
+  const usable = screen.width - safe.left - safe.right;
+  const width = Math.min(max.width, (usable - (columns - 1) * MENU_GAP) / columns);
+  const height = Math.min(max.height, (screen.height - safe.bottom - top - (rows - 1) * MENU_GAP) / rows);
+  const shown = Math.min(count, columns);
+  const left = safe.left + (usable - (shown * width + (shown - 1) * MENU_GAP)) / 2;
+  const slots = Array.from({ length: count }, (_, i) => ({
+    x: left + (i % columns) * (width + MENU_GAP),
+    y: top + Math.floor(i / columns) * (height + MENU_GAP),
+    width,
+    height,
+  }));
+  return { header, slots };
+};
+
+// every world card sits in one row; more worlds than fit would need scrolling
+export const worldMapLayout = (screen: Size, safeArea: Insets, count: number): MenuGridLayout =>
+  gridLayout(screen, safeArea, count, Math.max(1, count), WORLD_CARD_MAX);
+
+export const levelSelectLayout = (screen: Size, safeArea: Insets, count: number): MenuGridLayout =>
+  gridLayout(screen, safeArea, count, LEVEL_COLUMNS, {
+    width: Number.POSITIVE_INFINITY,
+    height: LEVEL_CELL_MAX_HEIGHT,
+  });

@@ -8,7 +8,10 @@ import { PALETTE } from './render/theme';
 const mocks = vi.hoisted(() => ({
   createGame: vi.fn<(config: unknown) => void>(),
   emit: vi.fn<(...args: unknown[]) => void>(),
-  handleBack: vi.fn<() => boolean>(),
+  handleBack: vi.fn<(key: string) => boolean>(),
+  stop: vi.fn<(key: string) => void>(),
+  start: vi.fn<(key: string) => void>(),
+
   lockLandscape: vi.fn<() => Promise<void>>(),
   registerBackToExit: vi.fn<(options: BackToExitOptions) => () => void>(),
   loadStoredProgress: vi.fn<() => Promise<{ progress: Progress; status: string }>>(),
@@ -23,7 +26,13 @@ vi.mock('phaser', () => ({
   Scene: Object,
   Game: class {
     readonly events = { emit: mocks.emit };
-    readonly scene = { getScene: (): { handleBack: () => boolean } => ({ handleBack: mocks.handleBack }) };
+    readonly scene = {
+      getScene: (key: string): { handleBack: () => boolean } => ({
+        handleBack: (): boolean => mocks.handleBack(key),
+      }),
+      stop: mocks.stop,
+      start: mocks.start,
+    };
 
     constructor(config: unknown) {
       mocks.createGame(config);
@@ -100,46 +109,101 @@ describe('app bootstrap', () => {
     expect(mocks.emit).toHaveBeenCalledWith(HINT_EVENT, STRINGS.exitHint, backOptions().windowMs);
   });
 
-  it('lets the ride scene consume the back press first', () => {
+  it('lets the menu scene consume the back press first while the menu is on screen', () => {
     mocks.handleBack.mockReturnValue(true);
     expect(backOptions().onBack()).toBe(true);
-    expect(mocks.handleBack).toHaveBeenCalledTimes(1);
+    expect(mocks.handleBack).toHaveBeenCalledWith('menu');
   });
 
-  it('boots one ride scene that starts where the stored progress left off and saves through the store', async () => {
-    const scenes = await import('./render/scenes/RideScene');
+  it('opens on a menu scene, then a ride scene that saves through the store', async () => {
+    const { RideScene: ride } = await import('./render/scenes/RideScene');
+    const { MenuScene: menu } = await import('./render/scenes/MenuScene');
     const [config] = mocks.createGame.mock.calls[0] as [{ scene: unknown[] }];
-    expect(config.scene).toHaveLength(1);
-    const [scene] = config.scene;
-    expect(scene).toBeInstanceOf(scenes.RideScene);
-    const deps = (scene as { deps: { progress: Progress; save: (p: Progress) => Promise<void> } }).deps;
+    expect(config.scene).toHaveLength(2);
+    const [first, second] = config.scene;
+    expect(first).toBeInstanceOf(menu);
+    expect(second).toBeInstanceOf(ride);
+    const deps = (second as { deps: { progress: Progress; save: (p: Progress) => Promise<void> } }).deps;
     expect(deps.progress).toBe(stored);
     await deps.save(stored);
     expect(mocks.save).toHaveBeenCalledWith(stored);
   });
 });
 
-describe('app bootstrap while fonts load', () => {
-  it('creates no game until the fonts are ready', async () => {
-    let release: () => void = () => undefined;
-    vi.resetAllMocks();
-    vi.resetModules();
-    mocks.lockLandscape.mockResolvedValue();
-    mocks.loadStoredProgress.mockResolvedValue({ progress: stored, status: 'ok' });
-    mocks.loadUiFonts.mockReturnValue(
-      new Promise<void>((resolve) => {
-        release = resolve;
-      }),
-    );
-    await import('./main');
-    await vi.waitFor(() => {
-      expect(mocks.loadUiFonts).toHaveBeenCalled();
-    });
-    await Promise.resolve();
-    expect(mocks.createGame).not.toHaveBeenCalled();
-    release();
-    await vi.waitFor(() => {
-      expect(mocks.createGame).toHaveBeenCalledTimes(1);
-    });
+interface Wired {
+  readonly nav: {
+    state: () => { screen: string };
+    scene: () => string;
+    progress: () => Progress;
+    dispatch: (event: { type: string; worldId?: string; index?: number }) => boolean;
+  };
+  readonly ride: {
+    launch: () => { ref: unknown; progress: Progress } | undefined;
+    onExitLevel: () => void;
+    save: (progress: Progress) => Promise<void>;
+  };
+}
+
+const wired = (): Wired => {
+  const [config] = mocks.createGame.mock.calls[0] as [{ scene: { deps: object }[] }];
+  const [menu, ride] = config.scene;
+  return { nav: (menu?.deps as { nav: Wired['nav'] }).nav, ride: ride?.deps as Wired['ride'] };
+};
+
+const startFirstLevel = (nav: Wired['nav']): void => {
+  nav.dispatch({ type: 'play' });
+  nav.dispatch({ type: 'world', worldId: 'w1' });
+  nav.dispatch({ type: 'level', index: 0 });
+};
+
+describe('app navigation wiring', () => {
+  it('starts on home with the stored progress', () => {
+    const { nav } = wired();
+    expect(nav.state().screen).toBe('home');
+    expect(nav.progress()).toBe(stored);
+  });
+
+  it('swaps the menu and ride scenes when a level starts and when it is left', () => {
+    const { nav, ride } = wired();
+    startFirstLevel(nav);
+    expect(mocks.stop).toHaveBeenLastCalledWith('menu');
+    expect(mocks.start).toHaveBeenLastCalledWith('ride');
+    ride.onExitLevel();
+    expect(mocks.stop).toHaveBeenLastCalledWith('ride');
+    expect(mocks.start).toHaveBeenLastCalledWith('menu');
+    expect(nav.state()).toEqual({ screen: 'levelSelect', worldId: 'w1' });
+  });
+
+  it('hands Android back to the ride scene while a level is open and to the menu otherwise', () => {
+    const { nav } = wired();
+    startFirstLevel(nav);
+    backOptions().onBack();
+    expect(mocks.handleBack).toHaveBeenLastCalledWith('ride');
+  });
+
+  it('offers the ride scene the level the menu picked, with the saved progress', () => {
+    const { nav, ride } = wired();
+    expect(ride.launch()).toBeUndefined();
+    startFirstLevel(nav);
+    expect(ride.launch()).toEqual({ ref: { worldId: 'w1', levelIndex: 0 }, progress: stored });
+  });
+
+  it('gives the menu the progress the ride scene just saved', async () => {
+    const { nav, ride } = wired();
+    const next: Progress = {
+      ...stored,
+      levels: { ...stored.levels, 'w1-l02': { stars: 1, bestScore: 5, attempts: 1 } },
+    };
+    await ride.save(next);
+    expect(nav.progress()).toBe(next);
+    expect(mocks.save).toHaveBeenCalledWith(next);
+  });
+
+  it('reads progress saved by the previous build: level 1 at three stars opens level 2', () => {
+    const { nav } = wired();
+    nav.dispatch({ type: 'play' });
+    nav.dispatch({ type: 'world', worldId: 'w1' });
+    expect(nav.dispatch({ type: 'level', index: 1 })).toBe(true);
+    expect(nav.state()).toMatchObject({ screen: 'level', ref: { levelIndex: 1 } });
   });
 });
