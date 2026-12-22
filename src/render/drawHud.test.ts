@@ -79,16 +79,20 @@ describe('button look', () => {
 
   it('highlights only the pressed button', () => {
     expect(styles('undo', false, 'undo')[0]).toEqual(['fillStyle', PALETTE.head, 1]);
-    expect(styles('undo', false, 'ride')[0]).toEqual(['fillStyle', PALETTE.surface, 1]);
+    expect(styles('undo', false, 'ride')[0]).toEqual(['fillStyle', PALETTE.undo, 1]);
   });
 
   it('fills only Ride with the accent colour', () => {
     expect(IDS.filter((id) => styles(id, false)[0]?.[1] === PALETTE.go)).toEqual(['ride']);
   });
 
-  it('fills only Clear with the muted colour, never the failure red', () => {
-    expect(IDS.filter((id) => styles(id, false)[0]?.[1] === PALETTE.muted)).toEqual(['clear']);
-    expect(PALETTE.muted).not.toBe(PALETTE.fail);
+  it('fills only Clear with the delete colour, never the failure red', () => {
+    expect(IDS.filter((id) => styles(id, false)[0]?.[1] === PALETTE.danger)).toEqual(['clear']);
+    expect(PALETTE.danger).not.toBe(PALETTE.fail);
+  });
+
+  it('fills only Undo with the undo colour', () => {
+    expect(IDS.filter((id) => styles(id, false)[0]?.[1] === PALETTE.undo)).toEqual(['undo']);
   });
 
   it('draws the result buttons without an icon', () => {

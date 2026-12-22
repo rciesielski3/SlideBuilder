@@ -62,11 +62,37 @@ describe('theme', () => {
   });
 
   it('turns palette numbers into CSS colours', () => {
-    expect([css(PALETTE.ink), css(0xff)]).toEqual(['#1d3557', '#0000ff']);
+    expect([css(PALETTE.ink), css(0xff)]).toEqual(['#1b2a4a', '#0000ff']);
   });
 
   it('gives every text the shared font, bold', () => {
     expect(textStyle(20)).toMatchObject({ fontSize: 20, fontStyle: 'bold', color: css(PALETTE.ink) });
     expect(textStyle(20).fontFamily).toContain('ui-rounded');
+  });
+});
+
+const luminance = (colour: number): number => {
+  const channel = (shift: number): number => {
+    const value = ((colour >> shift) & 0xff) / 255;
+    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0);
+};
+
+const contrast = (a: number, b: number): number => {
+  const [hi = 0, lo = 0] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
+
+describe('text contrast', () => {
+  it.each([
+    ['ink', PALETTE.ink, 'surface', PALETTE.surface],
+    ['ink', PALETTE.ink, 'strip', PALETTE.strip],
+    ['ink', PALETTE.ink, 'sky', PALETTE.sky],
+    ['muted', PALETTE.muted, 'surface', PALETTE.surface],
+    ['muted', PALETTE.muted, 'strip', PALETTE.strip],
+    ['goIcon', PALETTE.goIcon, 'go', PALETTE.go],
+  ])('keeps %s readable on %s', (_a, text, _b, background) => {
+    expect(contrast(text, background)).toBeGreaterThanOrEqual(4.5);
   });
 });

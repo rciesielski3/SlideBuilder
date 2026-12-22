@@ -27,7 +27,11 @@ const BACKDROP_ALPHA = 0.55;
 const DISABLED_ALPHA = 0.3;
 const ICON_SIZE = 48;
 
-const FILLS: Partial<Record<ButtonId, number>> = { ride: PALETTE.go, clear: PALETTE.muted };
+const FILLS: Partial<Record<ButtonId, number>> = {
+  ride: PALETTE.go,
+  clear: PALETTE.danger,
+  undo: PALETTE.undo,
+};
 
 export interface ButtonLook {
   readonly isDimmed: (id: ButtonId) => boolean;
