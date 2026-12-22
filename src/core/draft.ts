@@ -1,7 +1,8 @@
+import type { LevelContext } from './levels/context';
 import { simulateRagdoll, type Ragdoll } from './ragdoll';
-import { simulateRide, type RideResult } from './ride';
+import { DEFAULT_RIDE, simulateRide, type RideParams, type RideResult } from './ride';
 import { scoreRide } from './score';
-import { buildTrack, TRACK_START, type PieceKind, type TrackNode, type TrackSpec } from './track';
+import { buildTrack, PIECES, TRACK_START, type PieceKind, type TrackNode, type TrackSpec } from './track';
 
 export const MAX_PIECES = 12;
 
@@ -9,7 +10,15 @@ export interface TrackDraft {
   readonly pieces: readonly PieceKind[];
 }
 
+export const DEFAULT_CONTEXT: LevelContext = {
+  budget: MAX_PIECES,
+  pieces: Object.keys(PIECES) as PieceKind[],
+  params: DEFAULT_RIDE,
+  start: TRACK_START,
+};
+
 export interface DraftRun {
+  readonly params: RideParams;
   readonly nodes: readonly TrackNode[];
   readonly ride: RideResult;
   readonly crash: Ragdoll | undefined;
@@ -18,8 +27,16 @@ export interface DraftRun {
 
 export const emptyDraft: TrackDraft = { pieces: [] };
 
-export const addPiece = (draft: TrackDraft, piece: PieceKind): TrackDraft =>
-  draft.pieces.length >= MAX_PIECES ? draft : { pieces: [...draft.pieces, piece] };
+const turnsBack = (nodes: readonly TrackNode[]): boolean =>
+  nodes.some((node, i) => i > 0 && node.x < (nodes[i - 1]?.x ?? node.x));
+
+export const canAddPiece = (draft: TrackDraft, piece: PieceKind, context: LevelContext = DEFAULT_CONTEXT): boolean =>
+  draft.pieces.length < context.budget &&
+  context.pieces.includes(piece) &&
+  !turnsBack(buildTrack({ ...context.start, pieces: [...draft.pieces, piece] }));
+
+export const addPiece = (draft: TrackDraft, piece: PieceKind, context: LevelContext = DEFAULT_CONTEXT): TrackDraft =>
+  canAddPiece(draft, piece, context) ? { pieces: [...draft.pieces, piece] } : draft;
 
 export const undo = (draft: TrackDraft): TrackDraft =>
   draft.pieces.length === 0 ? draft : { pieces: draft.pieces.slice(0, -1) };
@@ -28,11 +45,21 @@ export const clear = (draft: TrackDraft): TrackDraft => (draft.pieces.length ===
 
 export const canRide = (draft: TrackDraft): boolean => draft.pieces.length > 0;
 
-export const draftSpec = (draft: TrackDraft): TrackSpec => ({ ...TRACK_START, pieces: draft.pieces });
+export const draftSpec = (draft: TrackDraft, context: LevelContext = DEFAULT_CONTEXT): TrackSpec => ({
+  ...context.start,
+  pieces: draft.pieces,
+});
 
-export const rideDraft = (draft: TrackDraft): DraftRun | undefined => {
+export const rideDraft = (draft: TrackDraft, context: LevelContext = DEFAULT_CONTEXT): DraftRun | undefined => {
   if (!canRide(draft)) return undefined;
-  const nodes = buildTrack(draftSpec(draft));
-  const ride = simulateRide(nodes);
-  return { nodes, ride, crash: simulateRagdoll(nodes, ride), score: scoreRide(ride, draft.pieces) };
+  const { params } = context;
+  const nodes = buildTrack(draftSpec(draft, context));
+  const ride = simulateRide(nodes, params);
+  return {
+    params,
+    nodes,
+    ride,
+    crash: simulateRagdoll(nodes, ride, undefined, params),
+    score: scoreRide(ride, draft.pieces),
+  };
 };

@@ -385,3 +385,19 @@ describe('seatedPose', () => {
     }
   });
 });
+
+describe('simulateRagdoll params', () => {
+  it('falls faster under higher gravity from the same launch', () => {
+    const nodes = crashTrack();
+    const ride = simulateRide(nodes);
+    const at = (gravity: number): number => {
+      const crash = simulateRagdoll(nodes, ride, undefined, { ...DEFAULT_RIDE, gravity });
+      const frame = crash?.frames.find((f) => f.t >= 0.15);
+      if (!frame) throw new Error('no frame');
+      return frame.pose.torso.y;
+    };
+    const drop = at(DEFAULT_RIDE.gravity) - at(DEFAULT_RIDE.gravity * 2);
+    expect(drop).toBeGreaterThan(0.05);
+    expect(drop).toBeLessThan(0.5 * DEFAULT_RIDE.gravity * 0.15 ** 2 * 1.5);
+  });
+});

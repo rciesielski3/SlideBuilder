@@ -31,10 +31,15 @@ export const riderAt = (ride: RideResult, t: number, gravity: number = DEFAULT_R
   };
 };
 
-export const playbackAt = (ride: RideResult, crash: Ragdoll | undefined, elapsed: number): Playback => {
+export const playbackAt = (
+  ride: RideResult,
+  crash: Ragdoll | undefined,
+  elapsed: number,
+  gravity: number = DEFAULT_RIDE.gravity,
+): Playback => {
   if (elapsed < ride.time) return { phase: 'ride', rider: frameAt(ride.samples, elapsed) };
   if (!crash) {
-    const rider = riderAt(ride, elapsed);
+    const rider = riderAt(ride, elapsed, gravity);
     return ride.dismount?.result === 'landed'
       ? { phase: 'done', rider, pose: standingPose(rider) }
       : { phase: 'done', rider };
@@ -47,5 +52,5 @@ export const playbackAt = (ride: RideResult, crash: Ragdoll | undefined, elapsed
   const slowAt = slowFrom + (since - crash.crashEnd) * SLOWMO_SPEED;
   if (slowAt < crash.crashEnd) return { phase: 'slowmo', pose: frameAt(crash.frames, slowAt).pose };
 
-  return { phase: 'done', rider: riderAt(ride, ride.time), pose: frameAt(crash.frames, Infinity).pose };
+  return { phase: 'done', rider: riderAt(ride, ride.time, gravity), pose: frameAt(crash.frames, Infinity).pose };
 };

@@ -1,4 +1,4 @@
-import { buildTrack, draftSpec, simulateRide } from '../../core';
+import { buildTrack, DEFAULT_RIDE, draftSpec, simulateRide } from '../../core';
 import { runRagdollTask, type RagdollWorkerRequest, type RagdollWorkerResponse } from './ragdollTask';
 
 const post = (message: RagdollWorkerResponse): void => {
@@ -7,7 +7,7 @@ const post = (message: RagdollWorkerResponse): void => {
 
 const warmRagdollSimulation = (): void => {
   const nodes = buildTrack(draftSpec({ pieces: ['curve-down', 'curve-down', 'curve-down', 'curve-down'] }));
-  runRagdollTask({ nodes, ride: simulateRide(nodes) });
+  runRagdollTask({ nodes, ride: simulateRide(nodes), params: DEFAULT_RIDE });
 };
 
 try {
@@ -18,10 +18,10 @@ try {
 }
 
 self.addEventListener('message', (event: MessageEvent<RagdollWorkerRequest>) => {
-  const { requestId, nodes, ride } = event.data;
+  const { requestId, nodes, ride, params } = event.data;
   try {
     const startedAt = performance.now();
-    const crash = runRagdollTask({ nodes, ride });
+    const crash = runRagdollTask({ nodes, ride, params });
     post({ type: 'result', requestId, crash, computeMs: performance.now() - startedAt });
   } catch (error) {
     post({ type: 'error', requestId, message: error instanceof Error ? error.message : String(error) });

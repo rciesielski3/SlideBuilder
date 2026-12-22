@@ -23,7 +23,7 @@ export const hudText = (state: FlowState): Hud => {
   if (state.screen === 'build') {
     return { speed: '', count: STRINGS.pieceCount(state.draft.pieces.length, MAX_PIECES), result: undefined };
   }
-  const { ride, crash, score } = state.run;
+  const { ride, crash, score, params } = state.run;
   if (state.screen === 'score') {
     const result = {
       outcome: ride.outcome,
@@ -33,7 +33,7 @@ export const hudText = (state: FlowState): Hud => {
     };
     return { speed: '', count: '', result };
   }
-  const playback = playbackAt(ride, crash, state.elapsed);
+  const playback = playbackAt(ride, crash, state.elapsed, params.gravity);
   const speed = playback.phase === 'ride' ? speedOf(Math.min(playback.rider.speed, ride.topSpeed)) : '';
   return { speed, count: '', result: undefined };
 };

@@ -190,7 +190,7 @@ export class RideScene extends Phaser.Scene {
       this.dispatch({ type: 'crashFailed' });
       return;
     }
-    const { requestId, result } = worker.request(run.nodes, run.ride);
+    const { requestId, result } = worker.request(run.nodes, run.ride, run.params);
     this.activeRagdollRequestId = requestId;
     void result.then(
       ({ requestId: responseId, crash, computeMs, readyAtMs }) => {
@@ -243,7 +243,12 @@ export class RideScene extends Phaser.Scene {
     } else {
       const { nodes, ride, crash } = state.run;
       const settled = needsRagdoll(ride) && !crash ? ride.time : Number.POSITIVE_INFINITY;
-      const playback = playbackAt(ride, crash, state.screen === 'playing' ? state.elapsed : settled);
+      const playback = playbackAt(
+        ride,
+        crash,
+        state.screen === 'playing' ? state.elapsed : settled,
+        state.run.params.gravity,
+      );
       const insets = worldInsets(state.screen, layout, PLAY_MARGIN_PX);
       const view = this.camera(state.run, screen, insets, focusOf(playback));
       drawWorld(gfx, view, nodes, screen.width);

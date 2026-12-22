@@ -1,5 +1,6 @@
 import {
   addPiece,
+  canAddPiece,
   canRide,
   clear,
   emptyDraft,
@@ -46,7 +47,7 @@ export const isEnabled = (id: ButtonId, draft: TrackDraft): boolean => {
   if (id === 'build' || id === 'replay' || id === 'confirm' || id === 'cancel') return true;
   if (id === 'ride') return canRide(draft);
   if (id === 'clear') return clear(draft) !== draft;
-  return (id === 'undo' ? undo(draft) : addPiece(draft, id)) !== draft;
+  return id === 'undo' ? undo(draft) !== draft : canAddPiece(draft, id);
 };
 
 const play = (draft: TrackDraft, run: DraftRun): FlowState => ({ screen: 'playing', draft, run, elapsed: 0 });
@@ -106,7 +107,9 @@ export const reduceFlow = (state: FlowState, event: FlowEvent, preparedRun?: Dra
         return { ...state, elapsed: Math.min(elapsed, run.ride.time) };
       }
       const lingers = run.ride.dismount?.result === 'landed' ? DISMOUNT_LINGER : 0;
-      const done = playbackAt(run.ride, run.crash, elapsed).phase === 'done' && elapsed >= run.ride.time + lingers;
+      const done =
+        playbackAt(run.ride, run.crash, elapsed, run.params.gravity).phase === 'done' &&
+        elapsed >= run.ride.time + lingers;
       return done ? showScore(draft, run) : { ...state, elapsed };
     }
     case 'score':

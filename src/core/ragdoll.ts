@@ -1,5 +1,5 @@
 import { Box, Chain, Circle, Edge, RevoluteJoint, World, type Body } from 'planck';
-import { DEFAULT_RIDE, needsRagdoll, type RideResult } from './ride';
+import { DEFAULT_RIDE, needsRagdoll, type RideParams, type RideResult } from './ride';
 import { GROUND_MARGIN, groundYOf, type Point, type TrackNode } from './track';
 import { boxCorners } from './utils/boxCorners';
 import { offsetRight } from './utils/offsetRight';
@@ -110,11 +110,11 @@ export const RIDER_HEIGHT = Math.max(
   ...RIDER_PARTS.map((part) => Math.hypot(RIDER_SEAT[part].x, RIDER_SEAT[part].y) + extentOf(RIDER_SHAPES[part])),
 );
 
-const moved = (from: RagdollPose, to: RagdollPose): boolean =>
+const moved = (from: RagdollPose, to: RagdollPose, dt: number): boolean =>
   RIDER_PARTS.some(
     (part) =>
-      Math.hypot(to[part].x - from[part].x, to[part].y - from[part].y) > STILL_SPEED * DEFAULT_RIDE.dt ||
-      Math.abs(to[part].angle - from[part].angle) > STILL_SPIN * DEFAULT_RIDE.dt,
+      Math.hypot(to[part].x - from[part].x, to[part].y - from[part].y) > STILL_SPEED * dt ||
+      Math.abs(to[part].angle - from[part].angle) > STILL_SPIN * dt,
   );
 
 const poseOf = (body: Body): Pose => {
@@ -162,12 +162,13 @@ export const simulateRagdoll = (
   nodes: readonly TrackNode[],
   ride: RideResult,
   maxTime: number = RAGDOLL_MAX_TIME,
+  params: Pick<RideParams, 'dt' | 'gravity'> = DEFAULT_RIDE,
 ): Ragdoll | undefined => {
   if (!needsRagdoll(ride)) return undefined;
   const origin = ride.samples.at(-1);
   if (!origin) throw new Error('ride has no samples');
 
-  const { dt, gravity } = DEFAULT_RIDE;
+  const { dt, gravity } = params;
   const heading = headingAt(nodes, ride.distance);
   const spawn = seatedPose(origin, heading);
 
@@ -237,7 +238,7 @@ export const simulateRagdoll = (
   for (let step = 1; step <= maxSteps; step++) {
     for (let i = 0; i < SUBSTEPS; i++) world.step(dt / SUBSTEPS, VELOCITY_ITERATIONS, POSITION_ITERATIONS);
     const frame = frameAt(step);
-    if (moved(previous.pose, frame.pose)) crashEnd = frame.t;
+    if (moved(previous.pose, frame.pose, dt)) crashEnd = frame.t;
     frames.push(frame);
     previous = frame;
     // planck sleeps bodies only once its position solve converges, which some motionless poses never do

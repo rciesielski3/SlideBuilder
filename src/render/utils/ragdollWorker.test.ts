@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { buildTrack, draftSpec, simulateRagdoll, simulateRide } from '../../core';
+import { buildTrack, DEFAULT_RIDE, draftSpec, simulateRagdoll, simulateRide } from '../../core';
 import { createRagdollWorker } from './ragdollWorker';
 import {
   runRagdollTask,
@@ -35,7 +35,7 @@ class MockWorker {
 const request = (): RagdollRequest => {
   const nodes = buildTrack(draftSpec({ pieces: ['curve-down', 'curve-down', 'curve-down', 'curve-down'] }));
   const ride = simulateRide(nodes);
-  return { nodes, ride };
+  return { nodes, ride, params: DEFAULT_RIDE };
 };
 
 const ready = (worker: MockWorker): void => {
@@ -53,8 +53,8 @@ describe('createRagdollWorker', () => {
     vi.stubGlobal('Worker', MockWorker);
     const input = request();
     const client = createRagdollWorker();
-    const first = client.request(input.nodes, input.ride);
-    const second = client.request(input.nodes, input.ride);
+    const first = client.request(input.nodes, input.ride, input.params);
+    const second = client.request(input.nodes, input.ride, input.params);
     const worker = MockWorker.instance;
 
     expect(worker?.url.pathname).toContain('ragdoll.worker.ts');
@@ -85,7 +85,7 @@ describe('createRagdollWorker', () => {
     vi.stubGlobal('Worker', MockWorker);
     const input = request();
     const client = createRagdollWorker();
-    const pending = client.request(input.nodes, input.ride);
+    const pending = client.request(input.nodes, input.ride, input.params);
     const worker = MockWorker.instance;
     if (!worker) throw new Error('expected a worker');
     ready(worker);
@@ -108,7 +108,7 @@ describe('createRagdollWorker', () => {
     vi.stubGlobal('Worker', MockWorker);
     const input = request();
     const client = createRagdollWorker();
-    const pending = client.request(input.nodes, input.ride);
+    const pending = client.request(input.nodes, input.ride, input.params);
     const worker = MockWorker.instance;
     if (!worker) throw new Error('expected a worker');
     ready(worker);
@@ -124,13 +124,13 @@ describe('createRagdollWorker', () => {
     vi.stubGlobal('Worker', MockWorker);
     const input = request();
     const client = createRagdollWorker();
-    const pending = client.request(input.nodes, input.ride);
+    const pending = client.request(input.nodes, input.ride, input.params);
     const worker = MockWorker.instance;
     if (!worker) throw new Error('expected a worker');
     worker.respond({ type: 'error', message: 'Planck warm-up failed' });
 
     await expect(pending.result).rejects.toThrow('Planck warm-up failed');
-    await expect(client.request(input.nodes, input.ride).result).rejects.toThrow('Planck warm-up failed');
+    await expect(client.request(input.nodes, input.ride, input.params).result).rejects.toThrow('Planck warm-up failed');
     expect(worker.terminate).not.toHaveBeenCalled();
     client.shutdown();
   });
@@ -139,13 +139,13 @@ describe('createRagdollWorker', () => {
     vi.stubGlobal('Worker', MockWorker);
     const input = request();
     const client = createRagdollWorker();
-    const pending = client.request(input.nodes, input.ride);
+    const pending = client.request(input.nodes, input.ride, input.params);
     const worker = MockWorker.instance;
     if (!worker?.onerror) throw new Error('expected a worker error handler');
     Reflect.apply(worker.onerror, worker, [{ message: 'worker crashed' } as ErrorEvent]);
 
     await expect(pending.result).rejects.toThrow('worker crashed');
-    await expect(client.request(input.nodes, input.ride).result).rejects.toThrow('worker crashed');
+    await expect(client.request(input.nodes, input.ride, input.params).result).rejects.toThrow('worker crashed');
     expect(worker.terminate).not.toHaveBeenCalled();
     client.shutdown();
   });
@@ -154,7 +154,7 @@ describe('createRagdollWorker', () => {
     vi.stubGlobal('Worker', MockWorker);
     const input = request();
     const client = createRagdollWorker();
-    const pending = client.request(input.nodes, input.ride);
+    const pending = client.request(input.nodes, input.ride, input.params);
     const worker = MockWorker.instance;
     if (!worker?.onmessageerror) throw new Error('expected a message error handler');
     Reflect.apply(worker.onmessageerror, worker, [{} as MessageEvent]);
@@ -169,7 +169,7 @@ describe('createRagdollWorker', () => {
     MockWorker.throwOnPost = true;
     const input = request();
     const client = createRagdollWorker();
-    const pending = client.request(input.nodes, input.ride);
+    const pending = client.request(input.nodes, input.ride, input.params);
     const worker = MockWorker.instance;
     if (!worker) throw new Error('expected a worker');
     ready(worker);
@@ -183,7 +183,7 @@ describe('createRagdollWorker', () => {
     vi.stubGlobal('Worker', MockWorker);
     const input = request();
     const client = createRagdollWorker();
-    const pending = client.request(input.nodes, input.ride);
+    const pending = client.request(input.nodes, input.ride, input.params);
     const worker = MockWorker.instance;
     if (!worker) throw new Error('expected a worker');
     const rejection = expect(pending.result).rejects.toThrow('shut down');
@@ -200,5 +200,29 @@ describe('createRagdollWorker', () => {
 
     expect(runRagdollTask(input)).toEqual(expected);
     expect(runRagdollTask(input)).toEqual(expected);
+  });
+});
+
+describe('ragdoll request params', () => {
+  it('posts the ride params to the worker', () => {
+    vi.stubGlobal('Worker', MockWorker);
+    const input = request();
+    const params = { ...DEFAULT_RIDE, gravity: 20 };
+    const client = createRagdollWorker();
+    void client.request(input.nodes, input.ride, params).result.catch(() => undefined);
+    const worker = MockWorker.instance;
+    if (!worker) throw new Error('expected a worker');
+    ready(worker);
+
+    expect(worker.postMessage.mock.calls[0]?.[0].params).toBe(params);
+  });
+
+  it('simulates the task with the requested gravity', () => {
+    const input = request();
+    const heavy = { ...DEFAULT_RIDE, gravity: DEFAULT_RIDE.gravity * 2 };
+    expect(runRagdollTask({ ...input, params: heavy })).toEqual(
+      simulateRagdoll(input.nodes, input.ride, undefined, heavy),
+    );
+    expect(runRagdollTask({ ...input, params: heavy })).not.toEqual(runRagdollTask(input));
   });
 });
