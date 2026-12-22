@@ -24,7 +24,7 @@ const waitForScoreReady = async (page: Page): Promise<void> => {
   const started = Date.now();
   await expectState(page, { scoreReady: true }, READY_TIMEOUT_MS);
   // eslint-disable-next-line no-console -- CI logs show how long the score screen takes to get ready
-  console.log(`time-to-ready ${String(Date.now() - started)} ms`);
+  console.log(`score-ready after screen ${String(Date.now() - started)} ms`);
 };
 
 const tapButton = async (page: Page, id: ButtonId): Promise<void> => {
