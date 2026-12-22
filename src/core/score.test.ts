@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { DEMO_TRACK } from './demo';
 import { MAX_PIECES, rideDraft } from './draft';
+import { randomPieces } from './simReport';
+import { createRng } from './utils/rng';
 import { DEFAULT_RIDE, simulateRide, type RideResult } from './ride';
 import { dismountBonus, hopBonus, scoreRide } from './score';
 import { buildTrack, TRACK_START, type PieceKind } from './track';
@@ -17,6 +19,31 @@ const ride = (outcome: RideResult['outcome']): RideResult => ({
 });
 
 const THREE_STRAIGHTS: PieceKind[] = ['straight', 'straight', 'straight'];
+
+describe('hopBonus', () => {
+  it('leaves the first hop of a ride unchanged', () => {
+    expect(hopBonus(0.5, 0)).toBe(75);
+  });
+
+  it('pays each later hop less than the previous one for equal airtime', () => {
+    const bonuses = Array.from({ length: 9 }, (_, i) => hopBonus(0.5, i));
+    bonuses.slice(1).forEach((bonus, i) => {
+      expect(bonus).toBeLessThan(bonuses[i] ?? 0);
+    });
+  });
+
+  it('raises the score with every extra equal hop by a shrinking gain', () => {
+    const hop = { takeoffT: 1, landingT: 2, airtime: 0.5 };
+    const scores = Array.from({ length: 9 }, (_, k) =>
+      scoreRide({ ...ride('finished'), hops: Array.from({ length: k }, () => hop) }, THREE_STRAIGHTS),
+    );
+    const gains = scores.slice(1).map((score, i) => score - (scores[i] ?? 0));
+    expect(gains.every((gain) => gain > 0)).toBe(true);
+    gains.slice(1).forEach((gain, i) => {
+      expect(gain).toBeLessThan(gains[i] ?? 0);
+    });
+  });
+});
 
 describe('scoreRide', () => {
   it('adds diminishing variety and top speed style to a finish', () => {
@@ -37,7 +64,7 @@ describe('scoreRide', () => {
       { takeoffT: 3, landingT: 3.5, airtime: 0.5 },
     ];
     const finished = { ...ride('finished'), hops };
-    expect(scoreRide(finished, THREE_STRAIGHTS) - scoreRide(ride('finished'), THREE_STRAIGHTS)).toBe(225);
+    expect(scoreRide(finished, THREE_STRAIGHTS) - scoreRide(ride('finished'), THREE_STRAIGHTS)).toBe(203);
     for (const outcome of ['flew-off', 'stalled', 'timeout'] as const) {
       expect(scoreRide({ ...ride(outcome), hops }, THREE_STRAIGHTS)).toBe(scoreRide(ride(outcome), THREE_STRAIGHTS));
     }
@@ -52,8 +79,8 @@ describe('scoreRide', () => {
   });
 
   it('awards a 30-40 point bonus for a typical 0.23 s hop', () => {
-    expect(hopBonus(0.227)).toBeGreaterThanOrEqual(30);
-    expect(hopBonus(0.227)).toBeLessThanOrEqual(40);
+    expect(hopBonus(0.227, 0)).toBeGreaterThanOrEqual(30);
+    expect(hopBonus(0.227, 0)).toBeLessThanOrEqual(40);
   });
 
   it('finishes the demo with a clean hop and awards its bonus', () => {
@@ -64,7 +91,7 @@ describe('scoreRide', () => {
     const hop = draft.ride.hops[0];
     if (!hop) throw new Error('expected the demo hop');
 
-    const bonus = hopBonus(hop.airtime);
+    const bonus = hopBonus(hop.airtime, 0);
     const withoutHop = scoreRide({ ...draft.ride, hops: [] }, pieces);
     expect(bonus).toBeGreaterThan(0);
     expect(draft.score - withoutHop).toBe(bonus);
@@ -137,5 +164,19 @@ describe('scoring of simulated rides', () => {
     gains.slice(1).forEach((gain, i) => {
       expect(gain, `gains ${gains.join(' ')}`).toBeLessThan(gains[i] ?? 0);
     });
+  });
+});
+
+describe('best simulated track (regression guard)', () => {
+  it('is not made only of bumps', () => {
+    const rng = createRng(1);
+    let best: { score: number; pieces: PieceKind[] } = { score: -1, pieces: [] };
+    for (let i = 0; i < 1500; i++) {
+      const pieces = randomPieces(rng);
+      const result = simulateRide(buildTrack({ ...TRACK_START, pieces }), DEFAULT_RIDE);
+      const score = scoreRide(result, pieces);
+      if (score > best.score) best = { score, pieces };
+    }
+    expect(best.pieces.some((piece) => piece !== 'bump')).toBe(true);
   });
 });

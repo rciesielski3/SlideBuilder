@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEMO_TRACK, DISMOUNT_BONUS, hopBonus, needsRagdoll, rideDraft, scoreRide } from '../../core';
+import { DEMO_TRACK, DISMOUNT_BONUS, hopBonus, needsRagdoll, rideDraft, scoreRide, type PieceKind } from '../../core';
 import { STRINGS } from '../strings';
 import { hudLayout, type Button } from '../utils/layout';
 import { runRagdollTask, type RagdollWorkerRequest, type RagdollWorkerResponse } from '../workers/ragdollTask';
@@ -326,12 +326,31 @@ describe('RideScene', () => {
     const scene = start();
     tap(scene, ...pieces, 'ride');
     scene.update(0, (hop.landingT + 0.01) * 1000);
-    const bonus = hopBonus(hop.airtime);
+    const bonus = hopBonus(hop.airtime, 0);
     const scoreIncrease = draft.score - scoreRide({ ...draft.ride, hops: [] }, pieces);
     const cue = STRINGS.hopCue(bonus);
     expect(bonus).toBe(scoreIncrease);
     expect(cue).toBe(`Hop! +${String(scoreIncrease)}`);
     expect(onScreen()).toContain(cue);
+  });
+
+  it('shows a smaller cue for a later hop, equal to its share of the score', () => {
+    const pieces: PieceKind[] = ['straight', 'curve-up', 'bump', 'curve-up', 'straight', 'straight', 'bump'];
+    const draft = rideDraft({ pieces });
+    const [first, second] = draft?.ride.hops ?? [];
+    if (!draft || !first || !second) throw new Error('expected two recorded landings');
+
+    const scene = start();
+    tap(scene, ...pieces, 'ride');
+    scene.update(0, (first.landingT + 0.01) * 1000);
+    expect(onScreen()).toContain(STRINGS.hopCue(hopBonus(first.airtime, 0)));
+    scene.update(0, (second.landingT - first.landingT) * 1000);
+
+    const bonus = hopBonus(second.airtime, 1);
+    const withoutSecond = scoreRide({ ...draft.ride, hops: [first] }, pieces);
+    expect(bonus).toBe(draft.score - withoutSecond);
+    expect(bonus).toBeLessThan(hopBonus(second.airtime, 0));
+    expect(onScreen()).toContain(STRINGS.hopCue(bonus));
   });
 
   it('shows the dismount bonus in the cue when a landed rider leaves the track end', () => {

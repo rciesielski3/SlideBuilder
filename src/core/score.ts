@@ -9,9 +9,11 @@ const STYLE_REPEAT_STEP = 3;
 const FINISH_FACTOR = 1.25;
 const FLY_OFF_FACTOR = 0.5;
 const HOP_AIRTIME_POINTS_PER_SECOND = 150;
+const HOP_DECAY = 0.7;
 export const DISMOUNT_BONUS = 50;
 
-export const hopBonus = (airtime: number): number => Math.round(airtime * HOP_AIRTIME_POINTS_PER_SECOND);
+export const hopBonus = (airtime: number, index: number): number =>
+  Math.round(airtime * HOP_AIRTIME_POINTS_PER_SECOND * HOP_DECAY ** index);
 
 const varietyStyle = (pieces: readonly PieceKind[]): number => {
   let run = 0;
@@ -33,7 +35,7 @@ export const scoreRide = (ride: RideResult, pieces: readonly PieceKind[]): numbe
         distancePoints * FINISH_FACTOR +
           varietyStyle(pieces) +
           speedPoints +
-          ride.hops.reduce((bonus, hop) => bonus + hopBonus(hop.airtime), 0) +
+          ride.hops.reduce((bonus, hop, i) => bonus + hopBonus(hop.airtime, i), 0) +
           dismountBonus(ride),
       );
     case 'flew-off':
