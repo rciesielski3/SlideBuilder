@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { chromium, devices, type Browser, type Page } from '@playwright/test';
 import { preview } from 'vite';
-import { DEMO_TRACK, rideDraft, type PieceKind } from '../src/core';
+import { buildTrack as buildTrackNodes, DEMO_TRACK, draftSpec, simulateRide, type PieceKind } from '../src/core';
 import { randomPieces } from '../src/core/simReport';
 import { createRng } from '../src/core/utils/rng';
 import type { DebugState } from '../src/render/debugTypes';
@@ -30,6 +30,9 @@ interface Result {
 interface Timings {
   readonly rideMs: number;
   readonly ragdollMs: number;
+  readonly readinessMarginMs: number;
+  readonly holdPoseFallback: boolean;
+  readonly holdPoseFallbackFrames: number;
 }
 
 interface DebugWindow {
@@ -43,20 +46,32 @@ const out = (line = ''): void => {
   process.stdout.write(`${line}\n`);
 };
 
-const flies = (pieces: readonly PieceKind[]): boolean => rideDraft({ pieces })?.crash !== undefined;
+const crashTime = (pieces: readonly PieceKind[]): number | undefined => {
+  const nodes = buildTrackNodes(draftSpec({ pieces }));
+  const ride = simulateRide(nodes);
+  return ride.outcome === 'flew-off' ? ride.time : undefined;
+};
 
 const pickTracks = (): Track[] => {
   const rng = createRng(SEED);
   const shapes = new Map<string, readonly PieceKind[]>();
   for (let attempt = 0; attempt < MAX_ATTEMPTS && shapes.size < TRACKS; attempt++) {
     const pieces = randomPieces(rng);
-    if (flies(pieces)) shapes.set(pieces.join(','), pieces);
+    if (crashTime(pieces) !== undefined) shapes.set(pieces.join(','), pieces);
   }
   if (shapes.size < TRACKS) throw new Error(`only ${String(shapes.size)} crash tracks found`);
   const tracks = [...shapes.values()].map((pieces, i) => ({ name: `seeded-${String(i + 1)}`, pieces }));
-  if (flies(DEMO_TRACK.pieces)) return [...tracks, { name: 'demo', pieces: DEMO_TRACK.pieces }];
-  out('DEMO_TRACK does not fly off, so it has no crash time and is not measured');
-  return tracks;
+  if (crashTime(DEMO_TRACK.pieces) !== undefined) tracks.push({ name: 'demo', pieces: DEMO_TRACK.pieces });
+  else out('DEMO_TRACK does not fly off, so it has no crash time and is not measured');
+
+  const earliest = tracks.reduce((best, track) => {
+    const time = crashTime(track.pieces);
+    if (time === undefined) throw new Error(`${track.name} stopped crashing during track selection`);
+    const bestTime = crashTime(best.pieces);
+    if (bestTime === undefined) throw new Error(`${best.name} stopped crashing during track selection`);
+    return time < bestTime ? track : best;
+  });
+  return tracks.map((track) => (track === earliest ? { ...track, name: 'earliest-crash' } : track));
 };
 
 const debugState = async (page: Page): Promise<DebugState> => {
@@ -106,18 +121,35 @@ const sample = async (page: Page): Promise<Timings> => {
   await page.waitForFunction(
     () => {
       const state = (window as DebugWindow).slideBuilder;
-      return typeof state?.rideMs === 'number' && typeof state.ragdollMs === 'number';
+      return (
+        typeof state?.rideMs === 'number' &&
+        typeof state.ragdollMs === 'number' &&
+        typeof state.ragdollReadyAtMs === 'number' &&
+        typeof state.crashFrameAtMs === 'number' &&
+        typeof state.readinessMarginMs === 'number' &&
+        typeof state.holdPoseFallback === 'boolean' &&
+        typeof state.holdPoseFallbackFrames === 'number'
+      );
     },
     undefined,
     { timeout: TIMEOUT_MS },
   );
-  const { rideMs, ragdollMs } = await debugState(page);
-  if (rideMs === undefined || ragdollMs === undefined) throw new Error('the UI reported incomplete ride timings');
+  const state = await debugState(page);
+  const { rideMs, ragdollMs, readinessMarginMs, holdPoseFallback, holdPoseFallbackFrames } = state;
+  if (
+    rideMs === undefined ||
+    ragdollMs === undefined ||
+    readinessMarginMs === undefined ||
+    holdPoseFallback === undefined ||
+    holdPoseFallbackFrames === undefined
+  ) {
+    throw new Error('the UI reported incomplete crash timing instrumentation');
+  }
   await click(page, 400, 120);
   await waitFor(page, { screen: 'score', scoreReady: true });
   await press(page, 'build');
   await waitFor(page, { screen: 'build' });
-  return { rideMs, ragdollMs };
+  return { rideMs, ragdollMs, readinessMarginMs, holdPoseFallback, holdPoseFallbackFrames };
 };
 
 const measure = async (page: Page, label: string, tracks: readonly Track[]): Promise<Result> => {
@@ -137,9 +169,19 @@ const mean = (values: readonly number[]): number => values.reduce((sum, v) => su
 
 const report = (results: readonly Result[]): void => {
   const ms = (value: number): string => value.toFixed(1).padStart(8);
+  const earliestTrack = results[0]?.perTrack.find(({ track }) => track.name === 'earliest-crash')?.track;
+  if (!earliestTrack) throw new Error('the sample set does not contain its earliest-crash track');
+  const earliestTime = crashTime(earliestTrack.pieces);
+  if (earliestTime === undefined) throw new Error('the earliest-crash track does not fly off');
+  out(
+    `Earliest-crash track included in every sample set: ${earliestTrack.pieces.join(',')} (ride.time ${earliestTime.toFixed(3)} s)`,
+  );
+  out(
+    'Timing definitions: ragdollMs is Planck compute duration inside the warmed worker; ragdollReadyAtMs is main-thread performance.now() when its response is received; crashFrameAtMs is main-thread performance.now() on the first update where playback elapsed reaches ride.time; readinessMarginMs = crashFrameAtMs - ragdollReadyAtMs (positive means ready before the crash frame). Timestamps and durations are milliseconds on monotonic clocks. holdPoseFallback is true if any frame at/after ride.time rendered before ragdoll readiness; holdPoseFallbackFrames counts those updates.',
+  );
   for (const metric of ['rideMs', 'ragdollMs'] as const) {
     out();
-    out(metric);
+    out(metric === 'ragdollMs' ? 'warmed-worker ragdollMs' : metric);
     out(
       `${'rate'.padEnd(24)} ${'n'.padStart(4)} ${'mean'.padStart(8)} ${'p95'.padStart(8)} ${'max'.padStart(8)}  (ms)`,
     );
@@ -157,6 +199,39 @@ const report = (results: readonly Result[]): void => {
       out(
         `  ${track.name.padEnd(10)} ${ms(mean(samples.map((sample) => sample[metric])))}  ${String(track.pieces.length).padStart(2)} pieces  ${track.pieces.join(',')}`,
       );
+    }
+  }
+
+  out();
+  out('readiness margin (ms)');
+  out(`${'rate'.padEnd(24)} ${'n'.padStart(4)} ${'min'.padStart(8)} ${'p5'.padStart(8)}`);
+  for (const { label, perTrack } of results) {
+    const sorted = perTrack
+      .flatMap((track) => track.samples.map((sample) => sample.readinessMarginMs))
+      .sort((a, b) => a - b);
+    const p5 = sorted[Math.round(0.05 * (sorted.length - 1))] ?? Number.NaN;
+    out(`${label.padEnd(24)} ${String(sorted.length).padStart(4)} ${ms(sorted[0] ?? Number.NaN)} ${ms(p5)}`);
+  }
+
+  out();
+  out('hold-pose fallback (rides)');
+  out(
+    `${'rate'.padEnd(24)} ${'held'.padStart(8)} ${'total'.padStart(8)} ${'rate'.padStart(8)} ${'frames'.padStart(8)}`,
+  );
+  for (const { label, perTrack } of results) {
+    const samples = perTrack.flatMap((track) => track.samples);
+    const held = samples.filter((sample) => sample.holdPoseFallback).length;
+    const frames = samples.reduce((sum, sample) => sum + sample.holdPoseFallbackFrames, 0);
+    const rate = samples.length === 0 ? Number.NaN : (held / samples.length) * 100;
+    out(
+      `${label.padEnd(24)} ${String(held).padStart(8)} ${String(samples.length).padStart(8)} ${`${rate.toFixed(1)}%`.padStart(8)} ${String(frames).padStart(8)}`,
+    );
+    for (const { track, samples: trackSamples } of perTrack) {
+      for (const [index, sample] of trackSamples.entries()) {
+        out(
+          `  ${track.name.padEnd(16)} #${String(index + 1).padStart(2)} ragdollMs=${ms(sample.ragdollMs)} marginMs=${ms(sample.readinessMarginMs)} hold=${sample.holdPoseFallback ? 'yes' : 'no'} frames=${String(sample.holdPoseFallbackFrames)}`,
+        );
+      }
     }
   }
 };
