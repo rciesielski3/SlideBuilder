@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { hopBonus, rideDraft, scoreRide, type Ragdoll } from '../../core';
+import { hopBonus, rideDraft, scoreRide } from '../../core';
 import { STRINGS } from '../strings';
 import { hudLayout, type Button } from '../utils/layout';
-import { runRagdollTask, type RagdollRequest } from '../workers/ragdollTask';
+import { runRagdollTask, type RagdollWorkerRequest, type RagdollWorkerResponse } from '../workers/ragdollTask';
 import { HINT_EVENT, RideScene } from './RideScene';
 
 const publishState = vi.hoisted(() =>
@@ -10,9 +10,15 @@ const publishState = vi.hoisted(() =>
     (state: {
       pieceCount: number;
       screen: string;
+      scoreReady: boolean;
       outcome?: string;
       rideMs?: number;
       ragdollMs?: number;
+      ragdollReadyAtMs?: number;
+      crashFrameAtMs?: number;
+      readinessMarginMs?: number;
+      holdPoseFallback?: boolean;
+      holdPoseFallbackFrames?: number;
       buttons: readonly Button[];
     }) => void
   >(),
@@ -97,23 +103,35 @@ class TestWorker {
   static instance: TestWorker | undefined;
   static autoReply = true;
   static created = 0;
-  request: RagdollRequest | undefined;
-  onmessage: ((this: Worker, event: MessageEvent<Ragdoll>) => void) | null = null;
+  readonly requests: RagdollWorkerRequest[] = [];
+  onmessage: ((this: Worker, event: MessageEvent<RagdollWorkerResponse>) => void) | null = null;
   onerror: ((this: AbstractWorker, event: ErrorEvent) => void) | null = null;
   onmessageerror: ((this: Worker, event: MessageEvent) => void) | null = null;
 
   constructor() {
     TestWorker.instance = this;
     TestWorker.created += 1;
+    queueMicrotask(() => {
+      this.respond({ type: 'ready' });
+    });
   }
 
-  postMessage(request: RagdollRequest): void {
-    this.request = request;
+  postMessage(request: RagdollWorkerRequest): void {
+    this.requests.push(request);
     if (!TestWorker.autoReply) return;
     queueMicrotask(() => {
-      const handler = this.onmessage;
-      if (handler) Reflect.apply(handler, this, [{ data: runRagdollTask(request) } as MessageEvent<Ragdoll>]);
+      this.respond({
+        type: 'result',
+        requestId: request.requestId,
+        crash: runRagdollTask(request),
+        computeMs: 8,
+      });
     });
+  }
+
+  respond(data: RagdollWorkerResponse): void {
+    const handler = this.onmessage;
+    if (handler) Reflect.apply(handler, this, [{ data } as MessageEvent<RagdollWorkerResponse>]);
   }
 
   readonly terminate = vi.fn();
@@ -212,52 +230,74 @@ describe('RideScene', () => {
     expect(worker?.terminate).toHaveBeenCalledOnce();
   });
 
-  it('terminates an in-flight ragdoll worker when the scene restarts', () => {
+  it('reuses the worker across rides and ignores responses from superseded request IDs', async () => {
     TestWorker.autoReply = false;
     const scene = start();
     tap(scene, 'straight', 'curve-up', 'bump', 'ride');
     const worker = TestWorker.instance;
-    expect(worker).toBeDefined();
+    if (!worker) throw new Error('expected a worker');
+    await Promise.resolve();
+    const firstRequest = worker.requests[0];
+    if (!firstRequest) throw new Error('expected the first ragdoll request');
 
-    scene.create();
+    scene.input.emit('pointerup', { x: 400, y: 200, wasCanceled: false, getDistance: () => 0 });
+    scene.update(0, 1000);
+    expect(publishState.mock.lastCall?.[0].screen).toBe('score');
+    expect(publishState.mock.lastCall?.[0].scoreReady).toBe(true);
+    tap(scene, 'build');
+    tap(scene, 'ride');
+    const secondRequest = worker.requests[1];
+    if (!secondRequest) throw new Error('expected the second ride ragdoll request');
+    expect(secondRequest.requestId).toBeGreaterThan(firstRequest.requestId);
 
-    expect(worker?.terminate).toHaveBeenCalledOnce();
+    worker.respond({
+      type: 'result',
+      requestId: firstRequest.requestId,
+      crash: runRagdollTask(firstRequest),
+      computeMs: 12,
+    });
+    await Promise.resolve();
+    expect(publishState.mock.lastCall?.[0].ragdollMs).toBeUndefined();
+
+    worker.respond({
+      type: 'result',
+      requestId: secondRequest.requestId,
+      crash: runRagdollTask(secondRequest),
+      computeMs: 14,
+    });
+    await Promise.resolve();
+    expect(publishState.mock.lastCall?.[0]).toMatchObject({ screen: 'playing', ragdollMs: 14 });
+    expect(TestWorker.created).toBe(1);
+    expect(worker.terminate).not.toHaveBeenCalled();
   });
 
-  it('terminates an in-flight ragdoll worker when returning to build', () => {
+  it('keeps an in-flight worker alive when returning to build and terminates it on shutdown', async () => {
     TestWorker.autoReply = false;
     const scene = start();
     tap(scene, 'straight', 'curve-up', 'bump', 'ride');
     const worker = TestWorker.instance;
-    expect(worker).toBeDefined();
+    if (!worker) throw new Error('expected a worker');
+    await Promise.resolve();
+    const request = worker.requests[0];
+    if (!request) throw new Error('expected a ragdoll request');
 
     scene.input.emit('pointerup', { x: 400, y: 200, wasCanceled: false, getDistance: () => 0 });
     scene.update(0, 1000);
     tap(scene, 'build');
 
-    expect(worker?.terminate).toHaveBeenCalledOnce();
-  });
-
-  it('reuses the pending ragdoll worker when replaying the same ride', async () => {
-    TestWorker.autoReply = false;
-    const scene = start();
-    tap(scene, 'straight', 'curve-up', 'bump', 'ride');
-    const worker = TestWorker.instance;
-
-    scene.input.emit('pointerup', { x: 400, y: 200, wasCanceled: false, getDistance: () => 0 });
-    scene.update(0, 1000);
-    tap(scene, 'replay');
-    const request = worker?.request;
-    const onmessage = worker?.onmessage;
-    if (!worker || !request || !onmessage) throw new Error('expected a pending ragdoll worker');
-    Reflect.apply(onmessage, worker, [{ data: runRagdollTask(request) } as MessageEvent<Ragdoll>]);
+    expect(worker.terminate).not.toHaveBeenCalled();
+    worker.respond({
+      type: 'result',
+      requestId: request.requestId,
+      crash: runRagdollTask(request),
+      computeMs: 10,
+    });
     await Promise.resolve();
+    expect(publishState.mock.lastCall?.[0].screen).toBe('build');
+    expect(worker.terminate).not.toHaveBeenCalled();
 
-    expect(TestWorker.created).toBe(1);
-    const published = publishState.mock.lastCall?.[0];
-    if (published?.ragdollMs === undefined) throw new Error('expected published ragdoll timing');
-    expect(published.screen).toBe('playing');
-    expect(published.ragdollMs).toBeGreaterThanOrEqual(0);
+    scene.events.emit('shutdown');
+    expect(worker.terminate).toHaveBeenCalledOnce();
   });
 
   it.each([
@@ -381,9 +421,10 @@ describe('RideScene', () => {
     expect(screens()).not.toContain('playing');
   });
 
-  it('reports ride and worker timings separately', async () => {
+  it('reports worker compute time, monotonic readiness margin, and hold fallback frames', async () => {
     let now = 0;
     const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+    TestWorker.autoReply = false;
     const scene = start();
     tap(scene, 'straight', 'curve-up', 'bump');
     scene.input.emit('pointerup', pointer('ride'));
@@ -391,11 +432,33 @@ describe('RideScene', () => {
     frame(scene);
     expect(publishState).toHaveBeenLastCalledWith(expect.objectContaining({ screen: 'playing', rideMs: 0 }));
     expect(publishState.mock.lastCall?.[0]).not.toHaveProperty('ragdollMs');
-    now += 1000;
     await Promise.resolve();
+    const worker = TestWorker.instance;
+    const request = worker?.requests[0];
+    if (!worker || !request) throw new Error('expected a posted ragdoll request');
+    const draft = rideDraft({ pieces: ['straight', 'curve-up', 'bump'] });
+    if (!draft) throw new Error('expected a crashing ride');
+    now = 20;
+    scene.update(0, draft.ride.time * 1000);
+    now = 25;
+    worker.respond({
+      type: 'result',
+      requestId: request.requestId,
+      crash: runRagdollTask(request),
+      computeMs: 12,
+    });
     await Promise.resolve();
     expect(publishState).toHaveBeenLastCalledWith(
-      expect.objectContaining({ screen: 'playing', rideMs: 0, ragdollMs: 1000 }),
+      expect.objectContaining({
+        screen: 'playing',
+        rideMs: 0,
+        ragdollMs: 12,
+        ragdollReadyAtMs: 25,
+        crashFrameAtMs: 20,
+        readinessMarginMs: -5,
+        holdPoseFallback: true,
+        holdPoseFallbackFrames: 1,
+      }),
     );
     clock.mockRestore();
   });

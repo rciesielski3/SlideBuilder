@@ -1,15 +1,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildTrack, DEMO_TRACK, draftSpec, simulateRagdoll, simulateRide } from '../../core';
-import { simulateRagdollInWorker } from './ragdollWorker';
-import { runRagdollTask, type RagdollRequest } from '../workers/ragdollTask';
+import { createRagdollWorker } from './ragdollWorker';
+import {
+  runRagdollTask,
+  type RagdollRequest,
+  type RagdollWorkerRequest,
+  type RagdollWorkerResponse,
+} from '../workers/ragdollTask';
 
 class MockWorker {
   static instance: MockWorker | undefined;
   static throwOnPost = false;
-  onmessage: ((this: Worker, event: MessageEvent) => void) | null = null;
+  onmessage: ((this: Worker, event: MessageEvent<RagdollWorkerResponse>) => void) | null = null;
   onerror: ((this: AbstractWorker, event: ErrorEvent) => void) | null = null;
   onmessageerror: ((this: Worker, event: MessageEvent) => void) | null = null;
-  readonly postMessage = vi.fn<(request: RagdollRequest) => void>(() => {
+  readonly postMessage = vi.fn<(request: RagdollWorkerRequest) => void>(() => {
     if (MockWorker.throwOnPost) throw new Error('request could not be posted');
   });
   readonly terminate = vi.fn();
@@ -20,6 +25,11 @@ class MockWorker {
   ) {
     MockWorker.instance = this;
   }
+
+  respond(data: RagdollWorkerResponse): void {
+    const handler = this.onmessage;
+    if (handler) Reflect.apply(handler, this, [{ data } as MessageEvent<RagdollWorkerResponse>]);
+  }
 }
 
 const request = (): RagdollRequest => {
@@ -28,91 +38,167 @@ const request = (): RagdollRequest => {
   return { nodes, ride };
 };
 
+const ready = (worker: MockWorker): void => {
+  worker.respond({ type: 'ready' });
+};
+
 afterEach(() => {
   vi.unstubAllGlobals();
   MockWorker.instance = undefined;
   MockWorker.throwOnPost = false;
 });
 
-describe('simulateRagdollInWorker', () => {
-  it('posts the ride data and resolves with the worker result', async () => {
+describe('createRagdollWorker', () => {
+  it('queues requests until the worker is warm and reuses it with increasing request IDs', async () => {
     vi.stubGlobal('Worker', MockWorker);
     const input = request();
-    const result = runRagdollTask(input);
-    const pending = simulateRagdollInWorker(input.nodes, input.ride);
+    const client = createRagdollWorker();
+    const first = client.request(input.nodes, input.ride);
+    const second = client.request(input.nodes, input.ride);
     const worker = MockWorker.instance;
 
     expect(worker?.url.pathname).toContain('ragdoll.worker.ts');
     expect(worker?.options).toEqual({ type: 'module' });
-    expect(worker?.postMessage).toHaveBeenCalledWith(input);
+    expect(worker?.postMessage).not.toHaveBeenCalled();
+    if (!worker) throw new Error('expected a worker');
+    ready(worker);
 
-    const onmessage = worker?.onmessage;
-    if (worker && onmessage) Reflect.apply(onmessage, worker, [{ data: result } as MessageEvent]);
-    await expect(pending).resolves.toEqual(result);
-    expect(worker?.terminate).toHaveBeenCalledOnce();
+    expect(worker.postMessage).toHaveBeenCalledTimes(2);
+    expect(worker.postMessage.mock.calls.map(([message]) => message.requestId)).toEqual([
+      first.requestId,
+      second.requestId,
+    ]);
+    expect(second.requestId).toBeGreaterThan(first.requestId);
+
+    const crash = runRagdollTask(input);
+    worker.respond({ type: 'result', requestId: first.requestId, crash, computeMs: 12 });
+    worker.respond({ type: 'result', requestId: second.requestId, crash, computeMs: 14 });
+    await expect(first.result).resolves.toMatchObject({ requestId: first.requestId, crash, computeMs: 12 });
+    await expect(second.result).resolves.toMatchObject({ requestId: second.requestId, crash, computeMs: 14 });
+    expect(worker.terminate).not.toHaveBeenCalled();
+
+    client.shutdown();
+    expect(worker.terminate).toHaveBeenCalledOnce();
   });
 
-  it('rejects worker errors and terminates the worker', async () => {
+  it('ignores responses with stale or unknown request IDs', async () => {
     vi.stubGlobal('Worker', MockWorker);
     const input = request();
-    const pending = simulateRagdollInWorker(input.nodes, input.ride);
+    const client = createRagdollWorker();
+    const pending = client.request(input.nodes, input.ride);
     const worker = MockWorker.instance;
+    if (!worker) throw new Error('expected a worker');
+    ready(worker);
+    worker.respond({ type: 'result', requestId: pending.requestId - 1, crash: runRagdollTask(input), computeMs: 1 });
 
-    const onerror = worker?.onerror;
-    if (worker && onerror) Reflect.apply(onerror, worker, [{ message: 'worker crashed' } as ErrorEvent]);
-    await expect(pending).rejects.toThrow('worker crashed');
-    expect(worker?.terminate).toHaveBeenCalledOnce();
+    let settled = false;
+    void pending.result.finally(() => {
+      settled = true;
+    });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+
+    const crash = runRagdollTask(input);
+    worker.respond({ type: 'result', requestId: pending.requestId, crash, computeMs: 12 });
+    await expect(pending.result).resolves.toMatchObject({ requestId: pending.requestId, crash });
+    client.shutdown();
   });
 
-  it('rejects unreadable worker messages and terminates the worker', async () => {
+  it('rejects request errors without terminating the reusable worker', async () => {
     vi.stubGlobal('Worker', MockWorker);
     const input = request();
-    const pending = simulateRagdollInWorker(input.nodes, input.ride);
+    const client = createRagdollWorker();
+    const pending = client.request(input.nodes, input.ride);
     const worker = MockWorker.instance;
+    if (!worker) throw new Error('expected a worker');
+    ready(worker);
+    worker.respond({ type: 'error', requestId: pending.requestId, message: 'ragdoll failed' });
 
-    const onmessageerror = worker?.onmessageerror;
-    if (worker && onmessageerror) Reflect.apply(onmessageerror, worker, [{} as MessageEvent]);
-    await expect(pending).rejects.toThrow('Ragdoll worker returned an unreadable message');
-    expect(worker?.terminate).toHaveBeenCalledOnce();
-    expect(worker?.onmessage).toBeNull();
-    expect(worker?.onerror).toBeNull();
-    expect(worker?.onmessageerror).toBeNull();
+    await expect(pending.result).rejects.toThrow('ragdoll failed');
+    expect(worker.terminate).not.toHaveBeenCalled();
+    client.shutdown();
+    expect(worker.terminate).toHaveBeenCalledOnce();
   });
 
-  it('rejects a synchronous post failure and terminates the worker', async () => {
+  it('rejects worker startup failures and future requests explicitly', async () => {
+    vi.stubGlobal('Worker', MockWorker);
+    const input = request();
+    const client = createRagdollWorker();
+    const pending = client.request(input.nodes, input.ride);
+    const worker = MockWorker.instance;
+    if (!worker) throw new Error('expected a worker');
+    worker.respond({ type: 'error', message: 'Planck warm-up failed' });
+
+    await expect(pending.result).rejects.toThrow('Planck warm-up failed');
+    await expect(client.request(input.nodes, input.ride).result).rejects.toThrow('Planck warm-up failed');
+    expect(worker.terminate).not.toHaveBeenCalled();
+    client.shutdown();
+  });
+
+  it('rejects pending work after an uncaught worker error without terminating early', async () => {
+    vi.stubGlobal('Worker', MockWorker);
+    const input = request();
+    const client = createRagdollWorker();
+    const pending = client.request(input.nodes, input.ride);
+    const worker = MockWorker.instance;
+    if (!worker?.onerror) throw new Error('expected a worker error handler');
+    Reflect.apply(worker.onerror, worker, [{ message: 'worker crashed' } as ErrorEvent]);
+
+    await expect(pending.result).rejects.toThrow('worker crashed');
+    await expect(client.request(input.nodes, input.ride).result).rejects.toThrow('worker crashed');
+    expect(worker.terminate).not.toHaveBeenCalled();
+    client.shutdown();
+  });
+
+  it('rejects pending work after an unreadable worker message without terminating early', async () => {
+    vi.stubGlobal('Worker', MockWorker);
+    const input = request();
+    const client = createRagdollWorker();
+    const pending = client.request(input.nodes, input.ride);
+    const worker = MockWorker.instance;
+    if (!worker?.onmessageerror) throw new Error('expected a message error handler');
+    Reflect.apply(worker.onmessageerror, worker, [{} as MessageEvent]);
+
+    await expect(pending.result).rejects.toThrow('Ragdoll worker returned an unreadable message');
+    expect(worker.terminate).not.toHaveBeenCalled();
+    client.shutdown();
+  });
+
+  it('rejects a synchronous post failure without terminating the worker', async () => {
     vi.stubGlobal('Worker', MockWorker);
     MockWorker.throwOnPost = true;
     const input = request();
-    const pending = simulateRagdollInWorker(input.nodes, input.ride);
+    const client = createRagdollWorker();
+    const pending = client.request(input.nodes, input.ride);
     const worker = MockWorker.instance;
+    if (!worker) throw new Error('expected a worker');
+    ready(worker);
 
-    await expect(pending).rejects.toThrow('request could not be posted');
-    expect(worker?.terminate).toHaveBeenCalledOnce();
-    expect(worker?.onmessage).toBeNull();
-    expect(worker?.onerror).toBeNull();
-    expect(worker?.onmessageerror).toBeNull();
+    await expect(pending.result).rejects.toThrow('request could not be posted');
+    expect(worker.terminate).not.toHaveBeenCalled();
+    client.shutdown();
   });
 
-  it('terminates the worker when the request is aborted', async () => {
+  it('rejects pending requests and terminates only when explicitly shut down', async () => {
     vi.stubGlobal('Worker', MockWorker);
     const input = request();
-    const controller = new AbortController();
-    const pending = simulateRagdollInWorker(input.nodes, input.ride, controller.signal);
+    const client = createRagdollWorker();
+    const pending = client.request(input.nodes, input.ride);
     const worker = MockWorker.instance;
+    if (!worker) throw new Error('expected a worker');
+    const rejection = expect(pending.result).rejects.toThrow('shut down');
 
-    controller.abort();
+    client.shutdown();
 
-    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
-    expect(worker?.terminate).toHaveBeenCalledOnce();
-    expect(worker?.onmessage).toBeNull();
-    expect(worker?.onerror).toBeNull();
-    expect(worker?.onmessageerror).toBeNull();
+    await rejection;
+    expect(worker.terminate).toHaveBeenCalledOnce();
   });
 
   it('returns the deterministic result produced by the worker task', () => {
     const input = request();
     const expected = simulateRagdoll(input.nodes, input.ride);
 
+    expect(runRagdollTask(input)).toEqual(expected);
     expect(runRagdollTask(input)).toEqual(expected);
   });
 });

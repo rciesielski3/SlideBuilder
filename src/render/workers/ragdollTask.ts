@@ -5,6 +5,18 @@ export interface RagdollRequest {
   readonly ride: RideResult;
 }
 
+export type RagdollWorkerRequest = { readonly type: 'ragdoll'; readonly requestId: number } & RagdollRequest;
+
+export type RagdollWorkerResponse =
+  | { readonly type: 'ready' }
+  | {
+      readonly type: 'result';
+      readonly requestId: number;
+      readonly crash: Ragdoll;
+      readonly computeMs: number;
+    }
+  | { readonly type: 'error'; readonly requestId?: number; readonly message: string };
+
 export const runRagdollTask = ({ nodes, ride }: RagdollRequest): Ragdoll => {
   const crash = simulateRagdoll(nodes, ride);
   if (!crash) throw new Error('ragdoll requested for a ride without a crash');
