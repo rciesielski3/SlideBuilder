@@ -62,4 +62,4 @@ See `AGENTS.md` for commands, conventions and the agent roster.
 
 ## Licence
 
-Copyright (c) 2026 Rafał Ciesielski. All rights reserved. The source is published for portfolio viewing only; see `LICENSE`.
+Copyright (c) 2026 Adateo Rafał Ciesielski. All rights reserved. The source is published for portfolio viewing only; see `LICENSE`.
