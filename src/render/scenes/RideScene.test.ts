@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { hopBonus, rideDraft, scoreRide } from '../../core';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { hopBonus, rideDraft, scoreRide, type Ragdoll } from '../../core';
 import { STRINGS } from '../strings';
 import { hudLayout, type Button } from '../utils/layout';
+import { runRagdollTask, type RagdollRequest } from '../workers/ragdollTask';
 import { HINT_EVENT, RideScene } from './RideScene';
 
 const publishState = vi.hoisted(() =>
@@ -10,7 +11,8 @@ const publishState = vi.hoisted(() =>
       pieceCount: number;
       screen: string;
       outcome?: string;
-      crashMs?: number;
+      rideMs?: number;
+      ragdollMs?: number;
       buttons: readonly Button[];
     }) => void
   >(),
@@ -29,7 +31,12 @@ const draw = vi.hoisted(() => ({
 }));
 const written = vi.hoisted(() => new Set<{ text: string }>());
 
-vi.mock('../debugState', () => ({ publishState, logCrashTime: vi.fn() }));
+vi.mock('../debugState', () => ({
+  publishState,
+  logRideTime: vi.fn(),
+  logRagdollTime: vi.fn(),
+  logRagdollWorkerError: vi.fn(),
+}));
 vi.mock('../draw', () => world);
 vi.mock('../drawHud', () => draw);
 vi.mock('../../platform/safeArea', () => ({
@@ -86,6 +93,32 @@ vi.mock('phaser', () => {
   return { Scene, Scenes: { Events: { SHUTDOWN: 'shutdown' } } };
 });
 
+class TestWorker {
+  static instance: TestWorker | undefined;
+  static autoReply = true;
+  static created = 0;
+  request: RagdollRequest | undefined;
+  onmessage: ((this: Worker, event: MessageEvent<Ragdoll>) => void) | null = null;
+  onerror: ((this: AbstractWorker, event: ErrorEvent) => void) | null = null;
+  onmessageerror: ((this: Worker, event: MessageEvent) => void) | null = null;
+
+  constructor() {
+    TestWorker.instance = this;
+    TestWorker.created += 1;
+  }
+
+  postMessage(request: RagdollRequest): void {
+    this.request = request;
+    if (!TestWorker.autoReply) return;
+    queueMicrotask(() => {
+      const handler = this.onmessage;
+      if (handler) Reflect.apply(handler, this, [{ data: runRagdollTask(request) } as MessageEvent<Ragdoll>]);
+    });
+  }
+
+  readonly terminate = vi.fn();
+}
+
 interface Emitter {
   emit: (name: string, ...args: unknown[]) => void;
   listenerCount: (name: string) => number;
@@ -133,9 +166,17 @@ const pressed = (): string | undefined => draw.drawButtons.mock.lastCall?.[2].pr
 const onScreen = (): string[] => [...written].map((t) => t.text).filter(Boolean);
 
 beforeEach(() => {
+  vi.stubGlobal('Worker', TestWorker);
   vi.clearAllMocks();
   written.clear();
+  TestWorker.instance = undefined;
+  TestWorker.autoReply = true;
+  TestWorker.created = 0;
   Object.assign(insets, { top: 0, right: 0, bottom: 0, left: 0 });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 const published = (): readonly Button[] => publishState.mock.lastCall?.[0].buttons ?? [];
@@ -159,6 +200,66 @@ describe('RideScene', () => {
     expect(scene.timer.remove).toHaveBeenCalled();
   });
 
+  it('terminates an in-flight ragdoll worker on shutdown', () => {
+    TestWorker.autoReply = false;
+    const scene = start();
+    tap(scene, 'straight', 'curve-up', 'bump', 'ride');
+    const worker = TestWorker.instance;
+    expect(worker).toBeDefined();
+
+    scene.events.emit('shutdown');
+
+    expect(worker?.terminate).toHaveBeenCalledOnce();
+  });
+
+  it('terminates an in-flight ragdoll worker when the scene restarts', () => {
+    TestWorker.autoReply = false;
+    const scene = start();
+    tap(scene, 'straight', 'curve-up', 'bump', 'ride');
+    const worker = TestWorker.instance;
+    expect(worker).toBeDefined();
+
+    scene.create();
+
+    expect(worker?.terminate).toHaveBeenCalledOnce();
+  });
+
+  it('terminates an in-flight ragdoll worker when returning to build', () => {
+    TestWorker.autoReply = false;
+    const scene = start();
+    tap(scene, 'straight', 'curve-up', 'bump', 'ride');
+    const worker = TestWorker.instance;
+    expect(worker).toBeDefined();
+
+    scene.input.emit('pointerup', { x: 400, y: 200, wasCanceled: false, getDistance: () => 0 });
+    scene.update(0, 1000);
+    tap(scene, 'build');
+
+    expect(worker?.terminate).toHaveBeenCalledOnce();
+  });
+
+  it('reuses the pending ragdoll worker when replaying the same ride', async () => {
+    TestWorker.autoReply = false;
+    const scene = start();
+    tap(scene, 'straight', 'curve-up', 'bump', 'ride');
+    const worker = TestWorker.instance;
+
+    scene.input.emit('pointerup', { x: 400, y: 200, wasCanceled: false, getDistance: () => 0 });
+    scene.update(0, 1000);
+    tap(scene, 'replay');
+    const request = worker?.request;
+    const onmessage = worker?.onmessage;
+    if (!worker || !request || !onmessage) throw new Error('expected a pending ragdoll worker');
+    Reflect.apply(onmessage, worker, [{ data: runRagdollTask(request) } as MessageEvent<Ragdoll>]);
+    await Promise.resolve();
+
+    expect(TestWorker.created).toBe(1);
+    const published = publishState.mock.lastCall?.[0];
+    if (published?.ragdollMs === undefined) throw new Error('expected published ragdoll timing');
+    expect(published.screen).toBe('playing');
+    expect(published.ragdollMs).toBeGreaterThanOrEqual(0);
+  });
+
   it.each([
     ['publishes', 'flew off', ['straight', 'curve-up', 'bump'], true],
     ['publishes no', 'finished', ['straight'], false],
@@ -167,7 +268,8 @@ describe('RideScene', () => {
     tap(scene, ...pieces, 'ride');
     const published = publishState.mock.lastCall?.[0];
     expect(published).toMatchObject({ screen: 'playing', outcome: crashed ? 'flew-off' : 'finished' });
-    expect(published && 'crashMs' in published).toBe(crashed);
+    expect(published && 'rideMs' in published).toBe(true);
+    expect(published && 'ragdollMs' in published).toBe(false);
   });
 
   it('shows the hop bonus in the landing cue when a recorded landing is reached', () => {
@@ -279,16 +381,22 @@ describe('RideScene', () => {
     expect(screens()).not.toContain('playing');
   });
 
-  it('times only the computation, not the frame it waits for', () => {
+  it('reports ride and worker timings separately', async () => {
     let now = 0;
     const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
     const scene = start();
     tap(scene, 'straight', 'curve-up', 'bump');
     scene.input.emit('pointerup', pointer('ride'));
     frame(scene);
-    now += 1000;
     frame(scene);
-    expect(publishState).toHaveBeenLastCalledWith(expect.objectContaining({ screen: 'playing', crashMs: 0 }));
+    expect(publishState).toHaveBeenLastCalledWith(expect.objectContaining({ screen: 'playing', rideMs: 0 }));
+    expect(publishState.mock.lastCall?.[0]).not.toHaveProperty('ragdollMs');
+    now += 1000;
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(publishState).toHaveBeenLastCalledWith(
+      expect.objectContaining({ screen: 'playing', rideMs: 0, ragdollMs: 1000 }),
+    );
     clock.mockRestore();
   });
 

@@ -1,12 +1,13 @@
 import * as Phaser from 'phaser';
 import { buildTrack, draftSpec, hopBonus, playbackAt, type DraftRun } from '../../core';
 import { readSafeArea, type Insets } from '../../platform/safeArea';
-import { logCrashTime, publishState } from '../debugState';
+import { logRagdollTime, logRagdollWorkerError, logRideTime, publishState } from '../debugState';
 import { drawRider, drawWorld } from '../draw';
 import { drawButtons, drawCard, drawPanel, drawStrips } from '../drawHud';
 import { createHudTexts, type HudTexts } from '../hudTexts';
 import { STRINGS } from '../strings';
 import { hudText } from '../utils/hud';
+import { simulateRagdollInWorker } from '../utils/ragdollWorker';
 import {
   initialFlow,
   isEnabled,
@@ -17,6 +18,7 @@ import {
   type FlowState,
 } from '../utils/flow';
 import { buttonLayout, cardLayout, hitButton, hudLayout, hudStrips, worldInsets, type Button } from '../utils/layout';
+import { prepareRide } from '../utils/prepareRide';
 import { isTap } from '../utils/tap';
 import { buildView, focusOf, playbackCamera, poseOf, type Size } from '../utils/view';
 
@@ -30,7 +32,10 @@ export const HINT_EVENT = 'hint';
 export class RideScene extends Phaser.Scene {
   private state: FlowState = initialFlow;
   private rides = 0;
-  private crashMs: number | undefined;
+  private rideMs: number | undefined;
+  private ragdollMs: number | undefined;
+  private runToken = 0;
+  private ragdollAbortController: AbortController | undefined;
   private pressed: ButtonId | undefined;
   private rideTappedAt: number | undefined;
   private safeArea: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -46,9 +51,13 @@ export class RideScene extends Phaser.Scene {
   }
 
   create(): void {
+    this.ragdollAbortController?.abort();
+    this.ragdollAbortController = undefined;
     this.state = initialFlow;
     this.rides = 0;
-    this.crashMs = undefined;
+    this.rideMs = undefined;
+    this.ragdollMs = undefined;
+    this.runToken += 1;
     this.pressed = undefined;
     this.rideTappedAt = undefined;
     this.gfx = this.add.graphics();
@@ -61,6 +70,9 @@ export class RideScene extends Phaser.Scene {
     this.scale.on('resize', this.handleResize);
     this.game.events.on(HINT_EVENT, this.showHint);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.runToken += 1;
+      this.ragdollAbortController?.abort();
+      this.ragdollAbortController = undefined;
       this.input.off('pointerdown', this.handlePress);
       this.input.off('pointerup', this.handleTap);
       this.input.off('pointerupoutside', this.release);
@@ -90,22 +102,52 @@ export class RideScene extends Phaser.Scene {
 
   private dispatch(event: FlowEvent): void {
     const previous = this.state;
-    const started = previous.screen === 'build' ? performance.now() : undefined;
-    const next = reduceFlow(previous, event);
+    const startsRide =
+      previous.screen === 'build' && event.type === 'tap' && event.button === 'ride' ? performance.now() : undefined;
+    const preparedRun = startsRide === undefined ? undefined : prepareRide(previous.draft);
+    const next = reduceFlow(previous, event, preparedRun);
     if (next === previous) return;
     if (next.screen === 'playing' && previous.screen !== 'playing') this.lastHopCueAt = Number.NEGATIVE_INFINITY;
-    // only leaving the build screen computes a run, a replay reuses it
-    if (started !== undefined && next.screen === 'playing') this.timeCrash(next.run, performance.now() - started);
+    if (startsRide !== undefined || (previous.screen !== 'build' && next.screen === 'build')) {
+      this.ragdollAbortController?.abort();
+      this.ragdollAbortController = undefined;
+    }
+    const runToken = startsRide === undefined ? undefined : ++this.runToken;
+    if (startsRide !== undefined && next.screen === 'playing') {
+      this.rideMs = performance.now() - startsRide;
+      this.ragdollMs = undefined;
+      logRideTime(this.rideMs);
+    }
     this.state = next;
     if (next.screen === 'playing' && previous.screen !== 'playing') this.rides += 1;
+    if (runToken !== undefined && preparedRun?.ride.outcome === 'flew-off' && next.screen === 'playing') {
+      this.startRagdoll(preparedRun, runToken);
+    }
     this.render();
     const changed = next.screen !== previous.screen || next.draft !== previous.draft;
     if (changed || isScoreReady(next) !== isScoreReady(previous)) this.publish();
   }
 
-  private timeCrash(run: DraftRun, ms: number): void {
-    this.crashMs = run.crash ? ms : undefined;
-    if (run.crash) logCrashTime(ms);
+  private startRagdoll(run: DraftRun, runToken: number): void {
+    const started = performance.now();
+    const controller = new AbortController();
+    this.ragdollAbortController = controller;
+    void simulateRagdollInWorker(run.nodes, run.ride, controller.signal).then(
+      (crash) => {
+        if (this.ragdollAbortController === controller) this.ragdollAbortController = undefined;
+        const state = this.state;
+        if (this.runToken !== runToken || state.screen === 'build' || state.run !== run) return;
+        this.ragdollMs = performance.now() - started;
+        logRagdollTime(this.ragdollMs);
+        this.state = { ...state, run: { ...run, crash } };
+        this.render();
+        this.publish();
+      },
+      (error: unknown) => {
+        if (this.ragdollAbortController === controller) this.ragdollAbortController = undefined;
+        if (this.runToken === runToken && !controller.signal.aborted) logRagdollWorkerError(error);
+      },
+    );
   }
 
   private get screenSize(): Size {
@@ -166,7 +208,8 @@ export class RideScene extends Phaser.Scene {
       scoreReady: isScoreReady(state),
       buttons: this.buttons,
       ...(run && { outcome: run.ride.outcome, score: run.score, ragdollFrames: run.crash?.frames.length ?? 0 }),
-      ...(run?.crash && this.crashMs !== undefined && { crashMs: this.crashMs }),
+      ...(run && this.rideMs !== undefined && { rideMs: this.rideMs }),
+      ...(run?.crash && this.ragdollMs !== undefined && { ragdollMs: this.ragdollMs }),
     });
   }
 

@@ -37,25 +37,28 @@ const showScore = (draft: TrackDraft, run: DraftRun): FlowState => ({ screen: 's
 
 export const isScoreReady = (state: FlowState): boolean => state.screen === 'score' && state.shown >= SCORE_DWELL;
 
-const edit = (state: FlowState, button: ButtonId | undefined): FlowState => {
+const edit = (state: FlowState, button: ButtonId | undefined, preparedRun?: DraftRun): FlowState => {
   const { draft } = state;
   if (button === undefined || button === 'build' || button === 'replay') return state;
   if (button === 'ride') {
-    const run = rideDraft(draft);
+    const run = preparedRun ?? rideDraft(draft);
     return run ? play(draft, run) : state;
   }
   const next = button === 'undo' ? undo(draft) : addPiece(draft, button);
   return next === draft ? state : { screen: 'build', draft: next };
 };
 
-export const reduceFlow = (state: FlowState, event: FlowEvent): FlowState => {
+export const reduceFlow = (state: FlowState, event: FlowEvent, preparedRun?: DraftRun): FlowState => {
   switch (state.screen) {
     case 'build':
-      return event.type === 'tap' ? edit(state, event.button) : state;
+      return event.type === 'tap' ? edit(state, event.button, preparedRun) : state;
     case 'playing': {
       const { draft, run } = state;
       if (event.type === 'tap') return showScore(draft, run);
       const elapsed = state.elapsed + event.dt;
+      if (run.ride.outcome === 'flew-off' && run.crash === undefined) {
+        return { ...state, elapsed: Math.min(elapsed, run.ride.time) };
+      }
       return playbackAt(run.ride, run.crash, elapsed).phase === 'done' ? showScore(draft, run) : { ...state, elapsed };
     }
     case 'score':
