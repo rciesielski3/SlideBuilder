@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Build a playground slide, send a rider down it, score the run. 2D mobile game: Vite + Phaser + Capacitor.",
-  "license": "MIT",
+  "license": "UNLICENSED",
   "type": "module",
   "packageManager": "pnpm@10.28.0",
   "engines": {
