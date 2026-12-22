@@ -312,10 +312,12 @@ export class RideScene extends Phaser.Scene {
   };
 
   private showLandingCue(previous: Extract<FlowState, { screen: 'playing' }>, nextElapsed: number): void {
-    const landed = previous.run.ride.hops.find(
+    const { hops } = previous.run.ride;
+    const landedIndex = hops.findIndex(
       ({ landingT }) =>
         landingT > previous.elapsed && landingT <= nextElapsed && landingT - this.lastHopCueAt >= HOP_CUE_COOLDOWN,
     );
+    const landed = hops[landedIndex];
     if (!landed) {
       const { ride } = previous.run;
       if (ride.dismount?.result === 'landed' && ride.time > previous.elapsed && ride.time <= nextElapsed) {
@@ -324,7 +326,7 @@ export class RideScene extends Phaser.Scene {
       return;
     }
     this.lastHopCueAt = landed.landingT;
-    this.showHint(STRINGS.hopCue(hopBonus(landed.airtime)), HOP_CUE_DURATION_MS);
+    this.showHint(STRINGS.hopCue(hopBonus(landed.airtime, landedIndex)), HOP_CUE_DURATION_MS);
   }
 
   private readonly handleTap = (pointer: Phaser.Input.Pointer): void => {
