@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { Worker } from 'node:worker_threads';
+import { targetShare } from '../src/content/difficulty';
 import { canAddPiece, rideDraft } from '../src/core/draft';
 import {
   evaluateStars,
@@ -16,7 +17,6 @@ import { PIECES, type PieceKind } from '../src/core/track';
 import { emptyResult, mergeResults, type LengthStats, type ShardResult, type ShardTask } from './levels-shard';
 
 const WORLDS_DIR = 'src/content/worlds';
-const TARGET_SHARES = [0.3, 0.25, 0.2, 0.15, 0.12, 0.1, 0.06, 0.04, 0.02, 0.01];
 const MARGIN_MIN = 20;
 const BUMP_CHECK_FROM_LEVEL = 4;
 const SPLIT_DEPTH = 3;
@@ -125,7 +125,7 @@ interface Row {
 
 const summarize = (world: WorldDef, row: Row): { lines: string[]; table51: string; table52: string } => {
   const { level, index, result, full } = row;
-  const target = TARGET_SHARES[index];
+  const target = targetShare(world.id, index);
   const threshold = minScoreOf(level);
   const suggested = target === undefined ? undefined : suggestThreshold(full, target);
   const three = full.three;
@@ -192,7 +192,7 @@ const main = async (): Promise<void> => {
       const full = result.byLength[level.budget];
       if (!full) continue;
       const summary = summarize(world, { level, index, result, full });
-      const target = TARGET_SHARES[index];
+      const target = targetShare(world.id, index);
       if (suggestOnly) {
         process.stdout.write(
           `${level.id} target ${String(target)} suggested ${String(target === undefined ? '-' : suggestThreshold(full, target))} current ${String(minScoreOf(level))}\n`,

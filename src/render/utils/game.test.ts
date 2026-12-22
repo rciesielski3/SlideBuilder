@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { freshProgress, type PieceKind, type Progress, type WorldDef } from '../../core';
 import { TEST_WORLD } from '../testFixtures';
 import type { ButtonId, FlowEvent } from './flow';
-import { reduceGame, resultButtons, startLevel, type GameState } from './game';
+import { leavesWorld, reduceGame, resultButtons, startLevel, type GameState } from './game';
 
 const worlds = [TEST_WORLD];
 const CRASH = ['curve-down', 'curve-down', 'curve-down', 'curve-down'] as const;
@@ -195,5 +195,38 @@ describe('Next', () => {
   it('ignores the button on the build screen', () => {
     const game = build(begin(), 'straight');
     expect(tap(game, 'next')).toBe(game);
+  });
+});
+
+describe('Next after the last level of a world', () => {
+  const second: WorldDef = { ...TEST_WORLD, id: 'tw2', order: 2, unlock: { minStars: 1 } };
+  const both = [TEST_WORLD, second];
+  const nextTap: FlowEvent = { type: 'tap', button: 'next' };
+  const lastResult = (...pieces: PieceKind[]): GameState => {
+    const built = pieces.reduce<GameState>((g, piece) => tap(g, piece, both), begin(2, freshProgress(), both));
+    return send(tap(tap(built, 'ride', both), undefined, both), { type: 'tick', dt: 1 }, both);
+  };
+
+  it('offers Next once the last level is passed and a later world exists', () => {
+    expect(resultButtons(both, lastResult('straight'))).toEqual(['levels', 'build', 'next']);
+  });
+
+  it('hands the tap to the menu instead of starting a level', () => {
+    const result = lastResult('straight');
+    expect(leavesWorld(both, result, nextTap)).toBe(true);
+    expect(tap(result, 'next', both)).toBe(result);
+  });
+
+  it('offers nothing after a result without stars', () => {
+    const result = lastResult(...CRASH);
+    expect(resultButtons(both, result)).toEqual(['levels', 'build']);
+    expect(leavesWorld(both, result, nextTap)).toBe(false);
+  });
+
+  it('offers nothing in the last world, before the result is ready, or for other buttons', () => {
+    expect(leavesWorld(worlds, ridden(begin(2), 'straight'), nextTap)).toBe(false);
+    const unready = tap(tap(build(begin(2, freshProgress(), both), 'straight'), 'ride', both), undefined, both);
+    expect(leavesWorld(both, unready, nextTap)).toBe(false);
+    expect(leavesWorld(both, lastResult('straight'), { type: 'tap', button: 'levels' })).toBe(false);
   });
 });

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import w1Json from '../src/content/worlds/w1.json' with { type: 'json' };
-import w2Json from '../src/content/e2eWorlds/w2.json' with { type: 'json' };
+import w2Json from '../src/content/worlds/w2.json' with { type: 'json' };
 import { MAX_PIECES } from '../src/core/draft';
 import { parseWorld, type WorldDef } from '../src/core/levels';
 import { freshProgress } from '../src/core/progress';

@@ -24,7 +24,7 @@ import type { DebugBanner } from '../debugTypes';
 import { hudText, resultBanners } from '../utils/hud';
 import { createRagdollWorker, type RagdollWorkerClient } from '../utils/ragdollWorker';
 import { isEnabled, isExit, isScoreReady, type ButtonId, type FlowEvent, type FlowState } from '../utils/flow';
-import { reduceGame, resultButtons, startLevel, type GameState } from '../utils/game';
+import { leavesWorld, reduceGame, resultButtons, startLevel, type GameState } from '../utils/game';
 import {
   buttonLayout,
   cardLayout,
@@ -56,6 +56,7 @@ export interface SceneDeps {
   readonly launch?: () => { readonly ref: LevelRef; readonly progress: Progress } | undefined;
   // without it Levels and Back keep the track on the build screen
   readonly onExitLevel?: () => void;
+  readonly onNextWorld?: () => void;
 }
 
 const defaultDeps: SceneDeps = { worlds: WORLDS, progress: freshProgress(), save: () => Promise.resolve() };
@@ -187,6 +188,10 @@ export class RideScene extends Phaser.Scene {
 
   private dispatch(event: FlowEvent): boolean {
     const previous = this.state;
+    if (this.deps.onNextWorld && leavesWorld(this.deps.worlds, this.app, event)) {
+      this.deps.onNextWorld();
+      return true;
+    }
     if (isExit(previous, event) && this.deps.onExitLevel) {
       this.deps.onExitLevel();
       return true;

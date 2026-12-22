@@ -391,10 +391,10 @@ const worldCard = async (page: Page, id: string): Promise<MenuDebugState['items'
 };
 
 test.describe('result banners', () => {
-  test('crossing 16 stars unlocks the mock world and grants the reward once', async ({ page }) => {
+  test('crossing 16 stars unlocks world 2 and grants the reward once', async ({ page }) => {
     await seedProgress(page, threeStars(FIRST_FIVE), ['skin:cap']);
     await playLevel(page, 5);
-    expect(await bannerTexts(page)).toEqual(['Nowa nagroda: bluza', 'Odblokowano świat: Testowy park']);
+    expect(await bannerTexts(page)).toEqual(['Nowa nagroda: bluza', 'Odblokowano świat: Park']);
 
     await tapButton(page, 'build');
     await expectState(page, { screen: 'build' });
@@ -410,7 +410,7 @@ test.describe('result banners', () => {
     await expectMenu(page, { screen: 'levelSelect', worldId: 'w2' });
   });
 
-  test('stopping at 15 stars shows no unlock banner and keeps the mock world locked', async ({ page }) => {
+  test('stopping at 15 stars shows no unlock banner and keeps world 2 locked', async ({ page }) => {
     await seedProgress(page, threeStars(['w1-l01', 'w1-l02', 'w1-l03', 'w1-l04']), ['skin:cap']);
     await playLevel(page, 4);
     expect(await bannerTexts(page)).toEqual([]);
@@ -443,5 +443,19 @@ test.describe('result banners', () => {
     await expectMenu(page, { scene: 'menu', screen: 'levelSelect', worldId: 'w1' });
     await page.waitForTimeout(300);
     await expectMenu(page, { scene: 'menu', screen: 'levelSelect', worldId: 'w1' });
+  });
+
+  test('Next after the last level opens the level select of the unlocked next world', async ({ page }) => {
+    await seedProgress(page, threeStars(levels.slice(0, 9).map((level) => level.id)), ['skin:cap']);
+    await playLevel(page, 9);
+    await tapButton(page, 'next');
+    await expectMenu(page, { scene: 'menu', screen: 'levelSelect', worldId: 'w2' });
+  });
+
+  test('Next after the last level returns to the world map while the next world is locked', async ({ page }) => {
+    await seedProgress(page, Object.fromEntries(levels.slice(0, 9).map((level) => [level.id, 1])), ['skin:cap']);
+    await playLevel(page, 9);
+    await tapButton(page, 'next');
+    await expectMenu(page, { scene: 'menu', screen: 'worldMap' });
   });
 });

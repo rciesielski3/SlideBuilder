@@ -1,5 +1,6 @@
 import {
   newlyUnlockedWorlds,
+  levelStars,
   nextLevel,
   recordResult,
   levelContext,
@@ -18,6 +19,7 @@ import {
   type FlowState,
   type LevelSession,
 } from './flow';
+import { worldAfter } from './menuFlow';
 
 export interface GameState {
   readonly flow: FlowState;
@@ -39,13 +41,33 @@ export const startLevel = (worlds: readonly WorldDef[], ref: LevelRef, progress:
   return session && { flow: startFlow(session), progress, newRewards: [], unlockedWorlds: [] };
 };
 
+// the last level of a world leads on to the next world once the level is passed
+const endsWorld = (worlds: readonly WorldDef[], flow: FlowState, progress: Progress): boolean => {
+  if (flow.screen !== 'score') return false;
+  const { ref, level } = flow.session;
+  const world = worlds.find((w) => w.id === ref.worldId);
+  return (
+    world !== undefined &&
+    ref.levelIndex === world.levels.length - 1 &&
+    levelStars(progress, level.id) >= 1 &&
+    worldAfter(worlds, world.id) !== undefined
+  );
+};
+
+export const leavesWorld = (worlds: readonly WorldDef[], game: GameState, event: FlowEvent): boolean =>
+  game.flow.screen === 'score' &&
+  isScoreReady(game.flow) &&
+  event.type === 'tap' &&
+  event.button === 'next' &&
+  endsWorld(worlds, game.flow, game.progress);
+
 // the main action goes last: Next after a clean finish, Fix track after any fall
 export const resultButtons = (
   worlds: readonly WorldDef[],
   { flow, progress }: GameState,
 ): readonly ResultButtonId[] => {
   if (flow.screen !== 'score') return [];
-  const hasNext = nextLevel(worlds, flow.session.ref, progress) !== undefined;
+  const hasNext = nextLevel(worlds, flow.session.ref, progress) !== undefined || endsWorld(worlds, flow, progress);
   const { ride } = flow.run;
   const fell = ride.outcome !== 'finished' || ride.dismount?.result === 'fell';
   if (!hasNext) return ['levels', 'build'];

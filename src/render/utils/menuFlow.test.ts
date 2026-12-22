@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { freshProgress, type Progress, type WorldDef } from '../../core';
 import { TEST_WORLD } from '../testFixtures';
-import { handlesBack, HOME, reduceMenu, type MenuEvent, type MenuState } from './menuFlow';
+import { handlesBack, HOME, reduceMenu, worldAfter, type MenuEvent, type MenuState } from './menuFlow';
 
 const world2: WorldDef = { ...TEST_WORLD, id: 'w2', order: 2, unlock: { minStars: 2 } };
 const worlds = [TEST_WORLD, world2];
@@ -127,5 +127,34 @@ describe('menu flow back table', () => {
       seen.push(state.screen);
     }
     expect(seen).toEqual(['levelSelect', 'worldMap', 'home']);
+  });
+});
+
+describe('menu flow after the last level of a world', () => {
+  const lastLevel: MenuState = { screen: 'level', ref: { worldId: 'tw', levelIndex: 2 } };
+
+  it('opens the level select of the next world when it is unlocked', () => {
+    expect(step(lastLevel, { type: 'nextWorld' }, withStars({ t1: 1, t2: 1 }))).toEqual({
+      screen: 'levelSelect',
+      worldId: 'w2',
+    });
+  });
+
+  it('returns to the world map when the next world is still locked', () => {
+    expect(step(lastLevel, { type: 'nextWorld' })).toEqual(worldMap);
+  });
+
+  it('returns to the world map when there is no next world', () => {
+    expect(step({ screen: 'level', ref: { worldId: 'w2', levelIndex: 0 } }, { type: 'nextWorld' })).toEqual(worldMap);
+  });
+
+  it('is ignored outside a level', () => {
+    expect(step(select, { type: 'nextWorld' })).toBe(select);
+  });
+
+  it('finds the world after a given one', () => {
+    expect(worldAfter(worlds, 'tw')?.id).toBe('w2');
+    expect(worldAfter(worlds, 'w2')).toBeUndefined();
+    expect(worldAfter(worlds, 'nope')).toBeUndefined();
   });
 });
