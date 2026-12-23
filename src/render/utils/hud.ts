@@ -6,9 +6,21 @@ import { toKmh } from './speed';
 
 export interface GoalView {
   readonly goal: Goal;
-  readonly short: string;
+  /** The number on the goal pill, empty when the icon says it all. */
+  readonly chip: string;
   readonly sentence: string;
   readonly met: boolean;
+  /** The star of this goal is held: the best result on the build screen, this ride on the result. */
+  readonly earned: boolean;
+}
+
+export interface ResultRow {
+  readonly label: string;
+  readonly met: boolean;
+  readonly starred: boolean;
+  /** The first goal that still holds back a star. */
+  readonly next: boolean;
+  readonly bar?: { readonly fraction: number; readonly near: boolean };
 }
 
 export interface Result {
@@ -16,6 +28,7 @@ export interface Result {
   readonly outcomeLabel: string;
   readonly score: string;
   readonly stars: 0 | 1 | 2 | 3;
+  readonly rows: readonly ResultRow[];
   readonly banners: readonly string[];
 }
 
@@ -23,19 +36,39 @@ export interface Hud {
   readonly speed: string;
   readonly count: string;
   readonly pieces: number;
+  /** All pieces of the budget are placed. */
+  readonly full: boolean;
   readonly goals: readonly GoalView[];
   readonly result: Result | undefined;
 }
 
+// a finished ride this close to the score goal says how many points are missing instead of the goal
+export const NEAR_SCORE = 0.9;
+
 const speedOf = (metresPerSecond: number): string => `${String(toKmh(metresPerSecond))} ${STRINGS.speedUnit}`;
 
-const goalViews = (state: FlowState): readonly GoalView[] =>
+const goalViews = (state: FlowState, bestStars: number): readonly GoalView[] =>
   state.session.level.stars.map((goal, i) => ({
     goal,
-    short: STRINGS.goalShort(goal),
+    chip: STRINGS.goalChip(goal),
     sentence: STRINGS.goalSentence(goal),
     met: state.screen === 'score' && state.evaluation.goals[i] === true,
+    earned: i < (state.screen === 'score' ? state.evaluation.stars : bestStars),
   }));
+
+const resultRows = (state: Extract<FlowState, { screen: 'score' }>): readonly ResultRow[] => {
+  const { evaluation, run } = state;
+  const finished = run.ride.outcome === 'finished';
+  return state.session.level.stars.map((goal, i) => {
+    const met = evaluation.goals[i] === true;
+    const row = { met, starred: i < evaluation.stars, next: i === evaluation.stars };
+    if (goal.type !== 'minScore' || met) return { ...row, label: STRINGS.goalSentence(goal) };
+    const fraction = Math.min(1, Math.max(0, run.score / goal.value));
+    const near = finished && fraction > NEAR_SCORE;
+    const label = near ? STRINGS.pointsMissing(goal.value - run.score) : STRINGS.scoreTarget(goal.value);
+    return { ...row, label, bar: { fraction, near } };
+  });
+};
 
 // a level has at most one reward; worlds opened by one result are rare, so one line names the first
 export const resultBanners = ({
@@ -46,14 +79,17 @@ export const resultBanners = ({
   ...(unlockedWorlds.length > 0 ? [STRINGS.unlockBanner(unlockedWorlds.map(STRINGS.worldName))] : []),
 ];
 
-export const hudText = (state: FlowState, banners: readonly string[] = []): Hud => {
+export const hudText = (state: FlowState, banners: readonly string[] = [], bestStars = 0): Hud => {
+  const pieces = state.draft.pieces.length;
+  const full = pieces >= state.session.context.budget;
   if (state.screen === 'build') {
     const { budget } = state.session.context;
     return {
       speed: '',
-      count: STRINGS.pieceCount(state.draft.pieces.length, budget),
-      pieces: state.draft.pieces.length,
-      goals: goalViews(state),
+      count: STRINGS.pieceCount(pieces, budget),
+      pieces,
+      full,
+      goals: goalViews(state, bestStars),
       result: undefined,
     };
   }
@@ -64,11 +100,12 @@ export const hudText = (state: FlowState, banners: readonly string[] = []): Hud 
       outcomeLabel: STRINGS.outcome(ride.outcome),
       score: String(score),
       stars: state.evaluation.stars,
+      rows: resultRows(state),
       banners,
     };
-    return { speed: '', count: '', pieces: state.draft.pieces.length, goals: goalViews(state), result };
+    return { speed: '', count: '', pieces, full, goals: goalViews(state, bestStars), result };
   }
   const playback = playbackAt(ride, crash, state.elapsed, params.gravity);
   const speed = playback.phase === 'ride' ? speedOf(Math.min(playback.rider.speed, ride.topSpeed)) : '';
-  return { speed, count: '', pieces: state.draft.pieces.length, goals: [], result: undefined };
+  return { speed, count: '', pieces, full, goals: [], result: undefined };
 };

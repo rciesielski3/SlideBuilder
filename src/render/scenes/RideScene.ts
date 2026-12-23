@@ -6,6 +6,7 @@ import {
   entryLevel,
   freshProgress,
   hopBonus,
+  levelStars,
   needsRagdoll,
   playbackAt,
   type DraftRun,
@@ -21,20 +22,30 @@ import { WORLDS } from '../../content/worlds';
 import { readSafeArea, type Insets } from '../../platform/safeArea';
 import { logRagdollTime, logRagdollWorkerError, logRideTime, publishState } from '../debugState';
 import { Backdrop } from '../backdrop';
-import { drawButtons, drawCard, drawConfirm, drawGoalIcon, drawPanel, drawStrips } from '../drawHud';
+import { drawButtons, drawCard, drawConfirm, drawCountPill, drawGoalPills, drawPanel, drawStrips } from '../drawHud';
 import { createHudTexts, type HudTexts } from '../hudTexts';
 import { dpSize, ratioOf, toDp } from '../utils/density';
 import { Rider } from '../rider';
+import { Sheet } from '../sheet';
 import { STRINGS } from '../strings';
 import type { DebugBanner } from '../debugTypes';
-import { hudText, resultBanners } from '../utils/hud';
+import { hudText, resultBanners, type Hud } from '../utils/hud';
 import { createRagdollWorker, type RagdollWorkerClient } from '../utils/ragdollWorker';
-import { isEnabled, isExit, isScoreReady, type ButtonId, type FlowEvent, type FlowState } from '../utils/flow';
+import {
+  buttonEvent,
+  isEnabled,
+  isExit,
+  isScoreReady,
+  type ButtonId,
+  type FlowEvent,
+  type FlowState,
+} from '../utils/flow';
 import { leavesWorld, reduceGame, resultButtons, startLevel, type GameState } from '../utils/game';
 import {
   buttonLayout,
   cardLayout,
   confirmLayout,
+  goalPills,
   hitButton,
   hudLayout,
   hudStrips,
@@ -51,6 +62,10 @@ const BUILD_MARGIN_PX = 24;
 const PLAY_MARGIN_PX = 24;
 const HOP_CUE_DURATION_MS = 600;
 const HOP_CUE_COOLDOWN = 0.5;
+const SHEET_DEPTH = { hud: 0, modal: 0.7 } as const;
+
+const sameKey = (a: readonly unknown[], b: readonly unknown[]): boolean =>
+  a.length === b.length && a.every((value, i) => value === b[i]);
 
 export const HINT_EVENT = 'hint';
 
@@ -92,6 +107,9 @@ export class RideScene extends Phaser.Scene {
   private drafted: { draft: TrackDraft; context: LevelContext; nodes: readonly TrackNode[] } | undefined;
   private gfx: Phaser.GameObjects.Graphics | undefined;
   private modal: Phaser.GameObjects.Graphics | undefined;
+  // WebGL tessellates a Graphics again on every frame, so the HUD is baked and drawn again only when its key changes
+  private sheets: { readonly hud: Sheet; readonly modal: Sheet } | undefined;
+  private hudKey: readonly unknown[] = [];
   private texts: HudTexts | undefined;
   private hintTimer: Phaser.Time.TimerEvent | undefined;
   private lastHopCueAt = Number.NEGATIVE_INFINITY;
@@ -139,8 +157,10 @@ export class RideScene extends Phaser.Scene {
     this.rideTappedAt = undefined;
     this.backdrop = new Backdrop(this);
     this.rider = new Rider(this);
-    this.gfx = this.add.graphics();
-    this.modal = this.add.graphics();
+    this.gfx = this.make.graphics({}, false);
+    this.modal = this.make.graphics({}, false);
+    this.sheets = { hud: new Sheet(this, 'hud', SHEET_DEPTH.hud), modal: new Sheet(this, 'modal', SHEET_DEPTH.modal) };
+    this.hudKey = [];
     this.cameras.main.setOrigin(0, 0).setZoom(ratioOf(this.scale));
     this.texts = createHudTexts(this.add, ratioOf(this.scale));
 
@@ -148,6 +168,8 @@ export class RideScene extends Phaser.Scene {
     this.input.on('pointerup', this.handleTap);
     this.input.on('pointerupoutside', this.release);
     this.scale.on('resize', this.handleResize);
+    // a lost WebGL context wipes the baked sheets; Phaser restores canvas textures but not dynamic ones
+    this.game.renderer.on(Phaser.Renderer.Events.RESTORE_WEBGL, this.handleRestore);
     this.game.events.on(HINT_EVENT, this.showHint);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.runToken += 1;
@@ -164,7 +186,15 @@ export class RideScene extends Phaser.Scene {
       this.hintTimer?.remove();
       this.rideTappedAt = undefined;
       this.scale.off('resize', this.handleResize);
+      this.game.renderer.off(Phaser.Renderer.Events.RESTORE_WEBGL, this.handleRestore);
       this.game.events.off(HINT_EVENT, this.showHint);
+      this.sheets?.hud.destroy();
+      this.sheets?.modal.destroy();
+      this.sheets = undefined;
+      this.gfx?.destroy();
+      this.modal?.destroy();
+      this.gfx = undefined;
+      this.modal = undefined;
     });
     this.handleResize();
   }
@@ -343,14 +373,12 @@ export class RideScene extends Phaser.Scene {
   }
 
   private render(): void {
-    const { gfx, modal, backdrop, rider, state, safeArea } = this;
-    if (!gfx || !modal || !backdrop || !rider) return;
+    const { backdrop, rider, state } = this;
+    if (!backdrop || !rider) return;
     const themeId = this.deps.worlds.find((w) => w.id === state.session.ref.worldId)?.theme;
     if (themeId === undefined) throw new Error(`unknown world ${state.session.ref.worldId}`);
     const screen = this.screenSize;
     const layout = this.hud;
-    gfx.clear();
-    modal.clear();
     if (state.screen === 'build') {
       const nodes = this.draftNodes(state.draft, state.session.context);
       const insets = worldInsets(state.screen, layout, BUILD_MARGIN_PX);
@@ -369,35 +397,60 @@ export class RideScene extends Phaser.Scene {
       const figure = { ride, crash, motion: this.motionOf(ride) };
       rider.draw(figureAt(figure, playback, elapsed, this.holdSeconds, view.scale), view);
     }
-    drawStrips(gfx, hudStrips(state.screen, layout));
+    const hud = hudText(state, this.banners, levelStars(this.app.progress, state.session.level.id));
+    this.texts?.setSpeed(hud.speed);
+    const key = [
+      state.screen,
+      state.session,
+      state.draft,
+      this.confirming,
+      this.pressed,
+      screen.width,
+      screen.height,
+      this.safeArea,
+      this.app.progress,
+      state.screen === 'score' ? state.evaluation : undefined,
+      hud.result?.banners.length,
+      hud.speed === '',
+    ];
+    if (sameKey(key, this.hudKey)) return;
+    this.hudKey = key;
+    this.drawHud(hud, layout, themeId);
+  }
 
-    const hud = hudText(state, this.banners);
+  private drawHud(hud: Hud, layout: HudLayout, themeId: WorldDef['theme']): void {
+    const { gfx, modal, sheets, state, safeArea } = this;
+    if (!gfx || !modal || !sheets) return;
+    const screen = this.screenSize;
+    gfx.clear();
+    modal.clear();
+    drawStrips(gfx, hudStrips(state.screen, layout));
     const card = cardLayout(screen, safeArea, resultButtons(this.deps.worlds, this.app), hud.result?.banners.length);
+    const pills = state.screen === 'build' ? goalPills(layout.goals, hud.goals) : [];
     const { context } = state.session;
     const isDimmed = (id: ButtonId): boolean => !isEnabled(id, state.draft, context);
     const pressed = this.pressed !== undefined && !isDimmed(this.pressed) ? this.pressed : undefined;
-    const look = { isDimmed, pressed, slide: themeOf(themeId).slide };
+    const { slide } = themeOf(themeId);
+    const look = { isDimmed, pressed, slide };
     if (state.screen === 'build') {
       drawPanel(gfx, layout.barPanel);
-      drawButtons(gfx, layout.barButtons, look);
-      hud.goals.forEach(({ goal }, i) => {
-        const slot = layout.goals[i];
-        if (slot) drawGoalIcon(gfx, goal, slot.icon);
-      });
+      drawButtons(gfx, [...layout.barButtons, layout.back], look);
+      drawGoalPills(gfx, pills, hud.goals);
+      drawCountPill(gfx, layout, hud.full, slide);
     }
     const confirm = this.confirming ? confirmLayout(screen, safeArea) : undefined;
     if (hud.speed) drawPanel(gfx, layout.speed);
-    if (hud.count) drawPanel(gfx, layout.count);
-    const outcomeIcon = this.texts?.update(hud, layout, card, confirm, pressed);
+    const icons = this.texts?.update(hud, layout, pills, card, confirm, pressed);
     if (confirm) {
       drawConfirm(modal, screen, confirm);
       drawButtons(modal, confirm.buttons, look);
     }
-    if (hud.result && outcomeIcon && state.screen === 'score') {
-      const result = { outcome: hud.result.outcome, stars: hud.result.stars, goals: state.evaluation.goals };
-      drawCard(modal, screen, card, result, outcomeIcon);
-      drawButtons(modal, card.buttons, look);
+    if (hud.result && state.screen === 'score') {
+      drawCard(modal, screen, card, hud.result, state.session.level.stars);
+      drawButtons(modal, card.buttons, { ...look, main: card.main }, icons);
     }
+    sheets.hud.bake([gfx]);
+    sheets.modal.bake([modal]);
   }
 
   private publish(): void {
@@ -476,13 +529,18 @@ export class RideScene extends Phaser.Scene {
       this.render();
       return;
     }
-    this.dispatch({ type: 'tap', button });
+    this.dispatch(buttonEvent(button));
   };
 
   private readonly showHint = (text: string, durationMs: number): void => {
     this.texts?.setHint(text);
     this.hintTimer?.remove();
     this.hintTimer = this.time.delayedCall(durationMs, () => this.texts?.setHint(''));
+  };
+
+  private readonly handleRestore = (): void => {
+    this.hudKey = [];
+    this.render();
   };
 
   private readonly handleResize = (): void => {

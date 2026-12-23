@@ -1,12 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { Goal, Outcome } from '../core';
-import { drawButtons, drawCard, drawGoalIcon } from './drawHud';
+import type { Goal } from '../core';
+import { drawButtons, drawCard, drawCountPill, drawGoalIcon, drawGoalPills } from './drawHud';
 import { recordCalls } from './testFixtures';
 import { PALETTE, UI } from './theme';
 import { faded } from './ui/face';
 import { darken } from './utils/colour';
 import type { ButtonId } from './utils/flow';
-import { cardLayout } from './utils/layout';
+import type { GoalView, Result, ResultRow } from './utils/hud';
+import { cardLayout, goalPills, hudLayout } from './utils/layout';
 
 vi.mock('phaser', () => ({
   Math: {
@@ -23,29 +24,33 @@ const screen = { width: 844, height: 390 };
 
 const record = recordCalls;
 
-const cardCalls = (outcome: Outcome): unknown[][] =>
-  record((gfx) => {
-    const card = cardLayout(screen, { top: 0, right: 0, bottom: 0, left: 0 });
-    drawCard(gfx, screen, card, { outcome, stars: 0, goals: [false, false, false] }, { x: 100, y: 50 });
-  });
-
-const uses = (outcome: Outcome, colour: number): boolean => cardCalls(outcome).some((call) => call.includes(colour));
-
-const OUTCOMES: readonly Outcome[] = ['finished', 'flew-off', 'stalled', 'timeout'];
-
-describe('outcome icon', () => {
-  it('gives the reward star to a finished ride only', () => {
-    expect(OUTCOMES.filter((outcome) => uses(outcome, PALETTE.star))).toEqual(['finished']);
-  });
-
-  it('marks a fly-off as a failure', () => {
-    expect(OUTCOMES.filter((outcome) => uses(outcome, PALETTE.fail))).toEqual(['flew-off']);
-  });
-
-  it('draws a different icon for every outcome', () => {
-    expect(new Set(OUTCOMES.map((outcome) => JSON.stringify(cardCalls(outcome)))).size).toBe(OUTCOMES.length);
-  });
+const NONE = { top: 0, right: 0, bottom: 0, left: 0 };
+const GOALS: readonly Goal[] = [
+  { type: 'finish' },
+  { type: 'minTopSpeed', value: 8 },
+  { type: 'minScore', value: 400 },
+];
+const row = (overrides: Partial<ResultRow> = {}): ResultRow => ({
+  label: '',
+  met: false,
+  starred: false,
+  next: false,
+  ...overrides,
 });
+const result = (stars: Result['stars'], rows: readonly ResultRow[]): Result => ({
+  outcome: 'finished',
+  outcomeLabel: '',
+  score: '0',
+  stars,
+  rows,
+  banners: [],
+});
+const cardCalls = (stars: Result['stars'], rows: readonly ResultRow[]): unknown[][] =>
+  record((gfx) => {
+    drawCard(gfx, screen, cardLayout(screen, NONE), result(stars, rows), GOALS);
+  });
+const fillsOf = (calls: readonly unknown[][], colour: number): number =>
+  calls.filter(([name, c]) => name === 'fillStyle' && c === colour).length;
 
 describe('button look', () => {
   const IDS: readonly ButtonId[] = [
@@ -61,11 +66,12 @@ describe('button look', () => {
     'build',
     'levels',
     'next',
+    'back',
   ];
-  const draw = (id: ButtonId, dimmed: boolean, pressed?: ButtonId): unknown[][] =>
+  const draw = (id: ButtonId, dimmed: boolean, pressed?: ButtonId, main?: ButtonId): unknown[][] =>
     record((gfx) => {
       const button = { id, x: 0, y: 0, width: 64, height: 64 };
-      drawButtons(gfx, [button], { isDimmed: () => dimmed, pressed, slide });
+      drawButtons(gfx, [button], { isDimmed: () => dimmed, pressed, slide, main });
     });
   const styles = (id: ButtonId, dimmed: boolean, pressed?: ButtonId): unknown[][] =>
     draw(id, dimmed, pressed).filter(([name]) => name === 'fillStyle' || name === 'lineStyle');
@@ -187,39 +193,93 @@ describe('button look', () => {
     expect(calls[bin - 1]).toEqual(['fillStyle', PALETTE.ink, 1]);
   });
 
-  it('draws the result buttons without an icon', () => {
-    for (const id of ['build', 'levels', 'next'] as const) {
+  it('draws an icon on every result button and on Back', () => {
+    for (const id of ['build', 'levels', 'next', 'back'] as const) {
       const names = draw(id, false).map(([name]) => name);
-      expect(names).not.toContain('strokePoints');
-      expect(names).not.toContain('fillPoints');
+      expect(names.some((name) => name === 'strokePoints' || name === 'fillPoints' || name === 'lineBetween')).toBe(
+        true,
+      );
     }
+  });
+
+  it('draws no icon on a result button whose label fills it alone', () => {
+    const names = record((gfx) => {
+      drawButtons(
+        gfx,
+        [{ id: 'build', x: 0, y: 0, width: 100, height: 60 }],
+        { isDimmed: () => false, pressed: undefined, slide },
+        { build: null },
+      );
+    }).map(([name]) => name);
+    expect(names).not.toContain('strokePoints');
+    expect(names).toContain('fillRoundedRect');
+  });
+
+  it('fills the main result action green, whichever button it is', () => {
+    const face = (id: ButtonId, main?: ButtonId): unknown[] =>
+      draw(id, false, undefined, main)
+        .filter(([name]) => name === 'fillStyle')
+        .map((call) => call[1]);
+    expect(face('build', 'build')).toContain(PALETTE.go);
+    expect(face('build', 'next')).not.toContain(PALETTE.go);
+    expect(face('next', 'next')).toContain(PALETTE.go);
   });
 });
 
-describe('result card marks', () => {
-  const marks = (stars: number, goals: readonly boolean[]): { filled: number; ringed: number } => {
-    const calls = record((gfx) => {
-      const card = cardLayout(screen, { top: 0, right: 0, bottom: 0, left: 0 });
-      drawCard(gfx, screen, card, { outcome: 'flew-off', stars, goals }, { x: 100, y: 50 });
-    });
-    return {
-      filled: calls.filter(([name, colour]) => (name === 'fillCircle' && colour !== undefined) || false).length,
-      ringed: calls.filter(([name]) => name === 'strokeCircle').length,
-    };
-  };
-
-  it('fills the circle of a met goal and leaves an empty ring for an unmet one, never a cross', () => {
-    expect(marks(2, [true, true, false])).toEqual({ filled: 2, ringed: 1 });
-    expect(marks(0, [false, false, false])).toEqual({ filled: 0, ringed: 3 });
+describe('result card', () => {
+  it('lights one star of the single group per earned star and draws no outcome icon', () => {
+    expect([0, 1, 3].map((stars) => fillsOf(cardCalls(stars as Result['stars'], []), PALETTE.star))).toEqual([0, 1, 3]);
+    expect(fillsOf(cardCalls(0, []), PALETTE.fail)).toBe(0);
   });
 
-  it('lights one star per earned star', () => {
-    const lit = (stars: number): number =>
+  it('gives each goal row its own star, gold only for a goal that brought one', () => {
+    const rows = [row({ met: true, starred: true }), row(), row()];
+    expect(fillsOf(cardCalls(1, rows), PALETTE.star)).toBe(2);
+  });
+
+  it('ticks a met goal in green and leaves an empty ring for an unmet one, never a cross', () => {
+    const calls = cardCalls(1, [row({ met: true, starred: true }), row(), row({ met: true })]);
+    expect(calls.filter(([name]) => name === 'strokeCircle')).toHaveLength(1);
+    expect(calls.filter(([name, , colour]) => name === 'lineStyle' && colour === PALETTE.check)).toHaveLength(2);
+    expect(calls.some((call) => call.includes(PALETTE.fail))).toBe(false);
+  });
+
+  it('highlights only the next goal row', () => {
+    expect(
+      fillsOf(cardCalls(1, [row({ met: true, starred: true }), row({ next: true }), row()]), PALETTE.goalEarned),
+    ).toBe(1);
+    expect(fillsOf(cardCalls(1, [row(), row(), row()]), PALETTE.goalEarned)).toBe(0);
+  });
+
+  it('draws a progress bar instead of a mark for an unmet score goal, orange only when it is close', () => {
+    const bar = (near: boolean): unknown[][] => cardCalls(0, [row(), row(), row({ bar: { fraction: 0.95, near } })]);
+    expect(fillsOf(bar(true), PALETTE.near)).toBe(1);
+    expect(fillsOf(bar(false), PALETTE.near)).toBe(0);
+    expect(bar(true).filter(([name]) => name === 'strokeCircle')).toHaveLength(2);
+  });
+});
+
+describe('build top bar', () => {
+  const area = { x: 80, y: 12, width: 400, height: 42 };
+  const view = (goal: Goal, earned: boolean): GoalView => ({ goal, chip: '', sentence: '', met: false, earned });
+
+  it('paints an earned goal as a yellow pill with a gold star and the others white', () => {
+    const goals = [view({ type: 'finish' }, true), view({ type: 'landOnFeet' }, false)];
+    const calls = record((gfx) => {
+      drawGoalPills(gfx, goalPills(area, goals), goals);
+    });
+    expect(fillsOf(calls, PALETTE.goalEarned)).toBe(1);
+    expect(fillsOf(calls, PALETTE.star)).toBe(1);
+  });
+
+  it('turns the piece counter orange once the budget is used up', () => {
+    const layout = hudLayout({ width: 640, height: 360 }, NONE);
+    const fill = (full: boolean): unknown[][] =>
       record((gfx) => {
-        const card = cardLayout(screen, { top: 0, right: 0, bottom: 0, left: 0 });
-        drawCard(gfx, screen, card, { outcome: 'flew-off', stars, goals: [] }, { x: 100, y: 50 });
-      }).filter((call) => call[0] === 'fillStyle' && call[1] === PALETTE.star).length;
-    expect([0, 1, 3].map(lit)).toEqual([0, 1, 3]);
+        drawCountPill(gfx, layout, full, 0x2f7fe0);
+      });
+    expect(fillsOf(fill(true), PALETTE.full)).toBe(1);
+    expect(fillsOf(fill(false), PALETTE.full)).toBe(0);
   });
 });
 

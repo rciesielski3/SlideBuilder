@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import type { Goal } from '../../core';
-import { GOAL_ICON_SCALE, GOAL_SHAPES, PLAY_SHAPE, TRASH_SHAPE, UNDO_SHAPE, type Shape } from './iconShapes';
-import { hudLayout } from './layout';
+import {
+  CHECK_SHAPE,
+  EDIT_SHAPE,
+  GOAL_ICON_SCALE,
+  GOAL_SHAPES,
+  GRID_SHAPE,
+  PLAY_SHAPE,
+  TRASH_SHAPE,
+  UNDO_SHAPE,
+  type Shape,
+} from './iconShapes';
+import { goalPills, hudLayout, type GoalPill } from './layout';
 
 const xs = (shape: Shape): number[] =>
   shape.flatMap((part) => (part.kind === 'dot' ? [part.at.x] : part.points.map((p) => p.x)));
@@ -20,6 +30,13 @@ describe('icon shapes', () => {
   it('draws the bin as one solid body with a lid and two slats', () => {
     expect(TRASH_SHAPE.filter((part) => part.kind === 'fill')).toHaveLength(1);
     expect(TRASH_SHAPE.filter((part) => part.cutout === true)).toHaveLength(2);
+  });
+
+  it('draws Levels as four squares, Fix track as a pencil outline and a met goal as a tick', () => {
+    expect(GRID_SHAPE.filter((part) => part.kind === 'fill')).toHaveLength(4);
+    expect(EDIT_SHAPE.some((part) => part.kind === 'line' && part.closed === true)).toBe(true);
+    const [tick] = CHECK_SHAPE;
+    expect(tick?.kind === 'line' && tick.points.length === 3 && tick.closed !== true).toBe(true);
   });
 });
 
@@ -50,28 +67,32 @@ describe('goal icon shapes', () => {
       ...shape.flatMap((part) => (part.kind === 'dot' ? [part.at.x + part.radius] : part.points.map((p) => p.x))),
     );
 
-  const slotOf = (): ReturnType<typeof hudLayout>['goals'][number] => {
+  // the score goal has no icon on its pill, its star is its icon
+  const iconed = types.filter((type) => type !== 'minScore');
+  const STAR_RADIUS = 11;
+
+  const pillOf = (type: Goal['type']): GoalPill & { readonly icon: NonNullable<GoalPill['icon']> } => {
     const { goals } = hudLayout({ width: 844, height: 390 }, { top: 0, right: 0, bottom: 0, left: 0 });
-    const slot = goals[0];
-    if (!slot) throw new Error('no goal slot');
-    return slot;
+    const [pill] = goalPills(goals, [{ goal: { type }, chip: '28' }]);
+    if (!pill?.icon) throw new Error('no goal pill icon');
+    return { ...pill, icon: pill.icon };
   };
 
   const gap = (type: Goal['type']): number => {
-    const slot = slotOf();
-    return slot.text.x - slot.icon.x - right(GOAL_SHAPES[type]) * GOAL_ICON_SCALE;
+    const pill = pillOf(type);
+    return pill.text.x - pill.icon.x - right(GOAL_SHAPES[type]) * GOAL_ICON_SCALE;
   };
 
-  it.each(types)('keeps the %s icon between the left edge of the slot and its text', (type) => {
-    const slot = slotOf();
+  it.each(iconed)('keeps the %s icon between the star of its pill and its number', (type) => {
+    const pill = pillOf(type);
     const { halfWidth, halfHeight } = extent(GOAL_SHAPES[type]);
-    expect(halfWidth * GOAL_ICON_SCALE).toBeLessThanOrEqual(slot.icon.x - slot.cell.x);
-    expect(halfHeight * GOAL_ICON_SCALE).toBeLessThanOrEqual(slot.cell.height / 2);
+    expect(pill.icon.x - halfWidth * GOAL_ICON_SCALE).toBeGreaterThanOrEqual(pill.star.x + STAR_RADIUS);
+    expect(halfHeight * GOAL_ICON_SCALE).toBeLessThanOrEqual(pill.rect.height / 2);
     expect(gap(type)).toBeGreaterThanOrEqual(MIN_GAP);
   });
 
-  it('leaves the hop icon the same gap to its text as the tightest of the other icons, within 1 dp', () => {
-    const others = types.filter((type) => type !== 'minHops').map(gap);
+  it('leaves the hop icon the same gap to its number as the tightest of the other icons, within 1 dp', () => {
+    const others = iconed.filter((type) => type !== 'minHops').map(gap);
     expect(Math.abs(gap('minHops') - Math.min(...others))).toBeLessThanOrEqual(1);
   });
 

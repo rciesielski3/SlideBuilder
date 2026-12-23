@@ -31,6 +31,11 @@ export const PALETTE = {
   lockedLine: 0x6f7f9b,
   lockedBar: 0x8c9ab3,
   starShade: 0xb87900,
+  // an earned goal, the next goal on the result and a near score
+  goalEarned: 0xfff3c4,
+  near: 0xff9d1a,
+  full: 0xffd9b8,
+  check: 0x17854a,
   // painted with the saturation blend it takes the colour out of whatever is under it
   neutral: 0x808080,
 } as const;

@@ -9,44 +9,69 @@ afterEach(() => {
 
 describe('goal wording', () => {
   const cases: readonly [Goal, string, string][] = [
-    [{ type: 'finish' }, 'Dojedź do mety', 'Meta'],
-    [{ type: 'minHops', value: 1 }, 'Zrób 1 hop', '1 hop'],
-    [{ type: 'minHops', value: 2 }, 'Zrób 2 hopy', '2 hopy'],
-    [{ type: 'minHops', value: 5 }, 'Zrób 5 hopów', '5 hopów'],
-    [{ type: 'minTopSpeed', value: 8 }, 'Rozpędź się do 29 km/h', '29 km/h'],
-    [{ type: 'landOnFeet' }, 'Stań na nogach', 'Na nogi'],
-    [{ type: 'maxTime', value: 5.3 }, 'Zmieść się w 5,3 s', '5,3 s'],
-    [{ type: 'maxTime', value: 6 }, 'Zmieść się w 6 s', '6 s'],
-    [{ type: 'minScore', value: 430 }, 'Zdobądź 430 punktów', '430 pkt'],
+    [{ type: 'finish' }, 'Dojedź do mety', ''],
+    [{ type: 'minHops', value: 1 }, 'Zrób 1 hop', '×1'],
+    [{ type: 'minHops', value: 2 }, 'Zrób 2 hopy', '×2'],
+    [{ type: 'minHops', value: 5 }, 'Zrób 5 hopów', '×5'],
+    [{ type: 'minTopSpeed', value: 8 }, 'Rozpędź się do 29 km/h', '29'],
+    [{ type: 'landOnFeet' }, 'Stań na nogach', ''],
+    [{ type: 'maxTime', value: 5.3 }, 'Zmieść się w 5,3 s', '5,3'],
+    [{ type: 'maxTime', value: 6 }, 'Zmieść się w 6 s', '6'],
+    [{ type: 'minScore', value: 430 }, 'Zdobądź 430 punktów', '430'],
   ];
 
-  it.each(cases)('words %j', (goal, sentence, short) => {
+  it.each(cases)('words %j and puts only its number on the pill', (goal, sentence, chip) => {
     expect(STRINGS.goalSentence(goal)).toBe(sentence);
-    expect(STRINGS.goalShort(goal)).toBe(short);
+    expect(STRINGS.goalChip(goal)).toBe(chip);
   });
 
   it('declines the noun like Polish does at the teens and after twenty', () => {
-    const hops = (value: number): string => STRINGS.goalShort({ type: 'minHops', value });
-    expect([hops(12), hops(22), hops(15), hops(24)]).toEqual(['12 hopów', '22 hopy', '15 hopów', '24 hopy']);
+    const hops = (value: number): string => STRINGS.goalSentence({ type: 'minHops', value });
+    expect([hops(12), hops(22), hops(15), hops(24)]).toEqual([
+      'Zrób 12 hopów',
+      'Zrób 22 hopy',
+      'Zrób 15 hopów',
+      'Zrób 24 hopy',
+    ]);
     expect(STRINGS.goalSentence({ type: 'minScore', value: 22 })).toBe('Zdobądź 22 punkty');
+  });
+
+  it('says how many points are missing, in the genitive after one', () => {
+    expect([1, 2, 5, 18, 22].map(STRINGS.pointsMissing)).toEqual([
+      'Brakuje 1 punktu',
+      'Brakuje 2 punktów',
+      'Brakuje 5 punktów',
+      'Brakuje 18 punktów',
+      'Brakuje 22 punktów',
+    ]);
+  });
+
+  it('names the score to reach without the noun above a progress bar', () => {
+    expect(STRINGS.scoreTarget(430)).toBe('Zdobądź 430');
   });
 });
 
 describe('English goal wording', () => {
   const cases: readonly [Goal, string, string][] = [
-    [{ type: 'finish' }, 'Reach the finish', 'Finish'],
-    [{ type: 'minHops', value: 1 }, 'Hop once', '1 hop'],
-    [{ type: 'minHops', value: 2 }, 'Hop 2 times', '2 hops'],
-    [{ type: 'minTopSpeed', value: 8 }, 'Hit 29 km/h', '29 km/h'],
-    [{ type: 'landOnFeet' }, 'Land on your feet', 'Land it'],
-    [{ type: 'maxTime', value: 5.3 }, 'Finish in 5.3 s', '5.3 s'],
-    [{ type: 'minScore', value: 430 }, 'Score 430 points', '430 pts'],
-    [{ type: 'minScore', value: 1 }, 'Score 1 point', '1 pts'],
+    [{ type: 'finish' }, 'Reach the finish', ''],
+    [{ type: 'minHops', value: 1 }, 'Hop once', '×1'],
+    [{ type: 'minHops', value: 2 }, 'Hop 2 times', '×2'],
+    [{ type: 'minTopSpeed', value: 8 }, 'Hit 29 km/h', '29'],
+    [{ type: 'landOnFeet' }, 'Land on your feet', ''],
+    [{ type: 'maxTime', value: 5.3 }, 'Finish in 5.3 s', '5.3'],
+    [{ type: 'minScore', value: 430 }, 'Score 430 points', '430'],
+    [{ type: 'minScore', value: 1 }, 'Score 1 point', '1'],
   ];
 
-  it.each(cases)('words %j', (goal, sentence, short) => {
+  it.each(cases)('words %j and puts only its number on the pill', (goal, sentence, chip) => {
     setLocale('en');
     expect(STRINGS.goalSentence(goal)).toBe(sentence);
-    expect(STRINGS.goalShort(goal)).toBe(short);
+    expect(STRINGS.goalChip(goal)).toBe(chip);
+  });
+
+  it('says how many points are missing', () => {
+    setLocale('en');
+    expect([1, 18].map(STRINGS.pointsMissing)).toEqual(['1 point to go', '18 points to go']);
+    expect(STRINGS.scoreTarget(430)).toBe('Score 430');
   });
 });

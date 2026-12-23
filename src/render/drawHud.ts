@@ -1,31 +1,34 @@
-import type { Goal, Outcome, PieceKind, Point } from '../core';
+import type { Goal, PieceKind, Point } from '../core';
 import { vectors, type Gfx } from './draw';
 import { PALETTE, UI } from './theme';
 import { drawDialog } from './ui/dialog';
 import { drawFace, faceColour, faded } from './ui/face';
+import { drawBack, drawBar, drawPill, drawStar } from './ui/marks';
 import { mix } from './utils/colour';
 import type { ButtonId } from './utils/flow';
+import type { GoalView, Result, ResultRow } from './utils/hud';
 import { BUTTON_ICONS, type IconId } from './utils/icons';
-import { GOAL_ICON_SCALE, GOAL_SHAPES, PLAY_SHAPE, TRASH_SHAPE, UNDO_SHAPE, type Shape } from './utils/iconShapes';
-import type { Button, CardLayout, ConfirmLayout, Rect } from './utils/layout';
+import {
+  CHECK_SHAPE,
+  EDIT_SHAPE,
+  GOAL_ICON_SCALE,
+  GOAL_SHAPES,
+  GRID_SHAPE,
+  PLAY_SHAPE,
+  TRASH_SHAPE,
+  UNDO_SHAPE,
+  type Shape,
+} from './utils/iconShapes';
+import type { Button, CardLayout, ConfirmLayout, GoalPill, HudLayout, Rect, ResultRowLayout } from './utils/layout';
 import { pieceIcon } from './utils/pieceIcon';
 import type { Size } from './utils/view';
 
-const STAR: [number, number][] = [
-  [0, -20],
-  [5, -7],
-  [19, -6],
-  [8, 3],
-  [12, 17],
-  [0, 9],
-  [-12, 17],
-  [-8, 3],
-  [-19, -6],
-  [-5, -7],
-];
-const STAR_SCALE = 0.75;
-const RING_RADIUS = 7;
 const ICON_SIZE = 48;
+// the Next button carries the Ride triangle at the size of its label
+const ICON_SCALE: Partial<Record<ButtonId, number>> = { next: 0.6 };
+const PILL_STAR = 11;
+const COUNT_PIECE = 26;
+const ROW = { radius: 14, line: 2, star: 10, ring: 9, ringLine: 3 } as const;
 
 const FILLS: Partial<Record<ButtonId, number>> = {
   ride: PALETTE.go,
@@ -40,6 +43,8 @@ export interface ButtonLook {
   readonly pressed: ButtonId | undefined;
   // the slide colour of the world, for the piece icons
   readonly slide: number;
+  // the main action of a result is green whichever button it is
+  readonly main?: ButtonId | undefined;
 }
 
 export const drawPanel = (gfx: Gfx, { x, y, width, height }: Rect): void => {
@@ -51,18 +56,20 @@ export const drawStrips = (gfx: Gfx, strips: readonly Rect[]): void => {
   for (const { x, y, width, height } of strips) gfx.fillRect(x, y, width, height);
 };
 
-const polygon = (gfx: Gfx, { x, y }: Point, colour: number, alpha: number, offsets: [number, number][]): void => {
-  const points = offsets.map(([dx, dy]) => ({ x: x + dx, y: y + dy }));
-  gfx.fillStyle(colour, alpha).fillPoints(vectors(points), true);
-};
-
 const PIECE_OUTLINE = 12;
 const PIECE_WIDTH = 7.5;
 const PIECE_SHEEN = { width: 1.8, lift: 1.6, mix: 0.5 };
 
 // a disabled piece is blended into the bar like the button behind it, because its outline would show through a translucent line
-const drawPiece = (gfx: Gfx, kind: PieceKind, { x, y }: Point, colour: number, dimmed: boolean): void => {
-  const at = pieceIcon(kind, ICON_SIZE).map((p) => ({ x: x + p.x - ICON_SIZE / 2, y: y + p.y - ICON_SIZE / 2 }));
+const drawPiece = (
+  gfx: Gfx,
+  kind: PieceKind,
+  { x, y }: Point,
+  colour: number,
+  dimmed: boolean,
+  size = ICON_SIZE,
+): void => {
+  const at = pieceIcon(kind, size).map((p) => ({ x: x + p.x - size / 2, y: y + p.y - size / 2 }));
   const points = vectors(at);
   const tone = (c: number): number => (dimmed ? faded(c) : c);
   gfx.lineStyle(PIECE_OUTLINE, tone(PALETTE.ink), 1).strokePoints(points);
@@ -106,12 +113,11 @@ export const drawIcon = (
   dimmed = false,
   slide: number = PALETTE.track,
   background: number = PALETTE.surface,
+  scale = 1,
 ): void => {
-  const { x, y } = centre;
-  const tone = (colour: number): number => (dimmed ? faded(colour) : colour);
   switch (icon) {
     case 'play':
-      drawShape(gfx, PLAY_SHAPE, centre, PALETTE.goIcon, 1, dimmed);
+      drawShape(gfx, PLAY_SHAPE, centre, PALETTE.goIcon, scale, dimmed);
       return;
     case 'undo':
       drawShape(gfx, UNDO_SHAPE, centre, PALETTE.ink, 1, dimmed);
@@ -119,94 +125,95 @@ export const drawIcon = (
     case 'trash':
       drawShape(gfx, TRASH_SHAPE, centre, PALETTE.ink, 1, dimmed, background);
       return;
+    case 'grid':
+      drawShape(gfx, GRID_SHAPE, centre, PALETTE.ink, scale, dimmed);
+      return;
+    case 'edit':
+      drawShape(gfx, EDIT_SHAPE, centre, PALETTE.ink, scale, dimmed);
+      return;
     case 'check':
-      gfx.lineStyle(8, tone(PALETTE.go), 1).lineBetween(x - 14, y + 2, x - 4, y + 12);
-      gfx.lineBetween(x - 4, y + 12, x + 16, y - 12);
+      drawShape(gfx, CHECK_SHAPE, centre, PALETTE.check, scale, dimmed);
+      return;
+    case 'back':
+      drawBack(gfx, centre);
       return;
     default:
       drawPiece(gfx, icon, centre, slide, dimmed);
   }
 };
 
-export const drawButtons = (gfx: Gfx, buttons: readonly Button[], { isDimmed, pressed, slide }: ButtonLook): void => {
+// a button whose icon sits beside its label gets the icon centre from the label it was laid out with; null leaves the label alone
+export const drawButtons = (
+  gfx: Gfx,
+  buttons: readonly Button[],
+  { isDimmed, pressed, slide, main }: ButtonLook,
+  icons: Partial<Record<ButtonId, Point | null>> = {},
+): void => {
   for (const { id, x, y, width, height } of buttons) {
     const dimmed = isDimmed(id);
     const state = dimmed ? 'disabled' : id === pressed ? 'pressed' : 'active';
-    const fill = FILLS[id] ?? PALETTE.surface;
+    const fill = id === main ? PALETTE.go : (FILLS[id] ?? PALETTE.surface);
     drawFace(gfx, { x, y, width, height }, fill, state);
     const icon = BUTTON_ICONS[id];
-    if (!icon) continue;
-    const centre = { x: x + width / 2, y: y + height / 2 };
+    const placed = icons[id];
+    if (!icon || placed === null) continue;
+    const centre = placed ?? { x: x + width / 2, y: y + height / 2 };
     const at = state === 'pressed' ? { x: centre.x, y: centre.y + UI.press.shift } : centre;
-    drawIcon(gfx, icon, at, dimmed, slide, faceColour(fill, state));
+    drawIcon(gfx, icon, at, dimmed, slide, faceColour(fill, state), ICON_SCALE[id]);
   }
 };
 
-const drawOutcome = (gfx: Gfx, outcome: Outcome, centre: Point): void => {
-  const { x, y } = centre;
-  switch (outcome) {
-    case 'finished':
-      polygon(gfx, centre, PALETTE.star, 1, STAR);
-      return;
-    case 'flew-off':
-      gfx.lineStyle(8, PALETTE.fail, 1);
-      gfx.lineBetween(x - 14, y - 14, x + 14, y + 14).lineBetween(x - 14, y + 14, x + 14, y - 14);
-      return;
-    case 'stalled':
-      gfx.fillStyle(PALETTE.ink, 1);
-      for (const dx of [-12, 4]) gfx.fillRect(x + dx, y - 15, 8, 30);
-      return;
-    case 'timeout':
-      gfx.lineStyle(4, PALETTE.ink, 1).strokeCircle(x, y, 17);
-      gfx.lineBetween(x, y, x, y - 11).lineBetween(x, y, x + 9, y);
-  }
+export const drawGoalIcon = (gfx: Gfx, goal: Goal, centre: Point): void => {
+  drawShape(gfx, GOAL_SHAPES[goal.type], centre, PALETTE.ink, GOAL_ICON_SCALE);
 };
 
-export interface CardResult {
-  readonly outcome: Outcome;
-  readonly stars: number;
-  readonly goals: readonly boolean[];
-}
+// B4-build: an earned goal is a yellow pill with a full star; the score goal has no icon besides its star
+export const drawGoalPills = (gfx: Gfx, pills: readonly GoalPill[], goals: readonly GoalView[]): void => {
+  pills.forEach((pill, i) => {
+    const view = goals[i];
+    if (!view) return;
+    drawPill(gfx, pill.rect, view.earned ? PALETTE.goalEarned : PALETTE.surface);
+    drawStar(gfx, pill.star, view.earned, PILL_STAR);
+    if (pill.icon) drawGoalIcon(gfx, view.goal, pill.icon);
+  });
+};
 
-export const drawStar = (gfx: Gfx, { x, y }: Point, earned: boolean): void => {
-  const offsets = STAR.map(([dx, dy]): [number, number] => [dx * STAR_SCALE, dy * STAR_SCALE]);
-  if (earned) {
-    polygon(gfx, { x, y }, PALETTE.star, 1, offsets);
+// orange once the budget is used up, as in B4-build-full
+export const drawCountPill = (gfx: Gfx, { count, countIcon }: HudLayout, full: boolean, slide: number): void => {
+  drawPill(gfx, count, full ? PALETTE.full : PALETTE.surface);
+  drawPiece(gfx, 'straight', countIcon, slide, false, COUNT_PIECE);
+};
+
+const drawRow = (gfx: Gfx, row: ResultRowLayout, goal: Goal, view: ResultRow): void => {
+  const { x, y, width, height } = row.rect;
+  gfx.fillStyle(view.next ? PALETTE.goalEarned : PALETTE.strip, 1).fillRoundedRect(x, y, width, height, ROW.radius);
+  if (view.next) gfx.lineStyle(ROW.line, PALETTE.ink, 1).strokeRoundedRect(x, y, width, height, ROW.radius);
+  drawStar(gfx, row.star, view.starred, ROW.star);
+  if (goal.type !== 'minScore') drawGoalIcon(gfx, goal, row.icon);
+  if (view.bar) {
+    drawBar(gfx, row.bar, view.bar.fraction, view.bar.near ? PALETTE.near : PALETTE.lockedBar, PALETTE.ink);
     return;
   }
-  const points = offsets.map(([dx, dy]) => ({ x: x + dx, y: y + dy }));
-  gfx.lineStyle(3, PALETTE.muted, 1).strokePoints(vectors(points), true);
+  if (view.met) drawIcon(gfx, 'check', row.mark);
+  else gfx.lineStyle(ROW.ringLine, PALETTE.lockedBar, 1).strokeCircle(row.mark.x, row.mark.y, ROW.ring);
 };
 
-const drawCheck = (gfx: Gfx, { x, y }: Point, met: boolean): void => {
-  if (met) gfx.fillStyle(PALETTE.go, 1).fillCircle(x, y, RING_RADIUS);
-  else gfx.lineStyle(3, PALETTE.muted, 1).strokeCircle(x, y, RING_RADIUS);
-};
-
-export const drawCard = (
-  gfx: Gfx,
-  screen: Size,
-  { card, stars, checklist, banners }: CardLayout,
-  result: CardResult,
-  icon: Point,
-): void => {
-  drawDialog(gfx, screen, card);
-  drawOutcome(gfx, result.outcome, icon);
-  stars.forEach((centre, i) => {
-    drawStar(gfx, centre, i < result.stars);
+// one group of stars, then a row per goal with the star it gives and a check or an empty ring
+export const drawCard = (gfx: Gfx, screen: Size, layout: CardLayout, result: Result, goals: readonly Goal[]): void => {
+  drawDialog(gfx, screen, layout.card);
+  layout.stars.forEach((star, i) => {
+    drawStar(gfx, star, i < result.stars, star.radius);
   });
-  checklist.forEach(({ mark }, i) => {
-    drawCheck(gfx, mark, result.goals[i] === true);
+  layout.rows.forEach((row, i) => {
+    const goal = goals[i];
+    const view = result.rows[i];
+    if (goal && view) drawRow(gfx, row, goal, view);
   });
-  for (const { x, y, width, height } of banners) {
+  for (const { x, y, width, height } of layout.banners) {
     gfx.fillStyle(PALETTE.star, 1).fillRoundedRect(x, y, width, height, height / 2);
   }
 };
 
 export const drawConfirm = (gfx: Gfx, screen: Size, { card }: ConfirmLayout): void => {
   drawDialog(gfx, screen, card);
-};
-
-export const drawGoalIcon = (gfx: Gfx, goal: Goal, centre: Point): void => {
-  drawShape(gfx, GOAL_SHAPES[goal.type], centre, PALETTE.ink, GOAL_ICON_SCALE);
 };

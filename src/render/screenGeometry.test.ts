@@ -69,18 +69,18 @@ const PINNED: Readonly<Record<string, readonly string[]>> = {
     'cancel 328,199 196x60',
   ],
   '640 result': [
-    'card 92,40 456x280',
-    'levels 108,240 136x64',
-    'build 252,240 136x64',
-    'next 396,240 136x64',
-    'outcome 320,68',
-    'score 320,148',
-    'star 272,110',
-    'star 320,110',
-    'star 368,110',
-    'check 132,184 148',
-    'check 132,205 148',
-    'check 132,226 148',
+    'card 20,22 600x316',
+    'levels 36,254 178.67x60',
+    'build 230.67,254 178.67x60',
+    'next 425.33,254 178.67x60',
+    'title 154,52',
+    'score 154,180 50',
+    'star 86,112 r27',
+    'star 154,104 r35',
+    'star 222,112 r27',
+    'row 288,40 316x54 mark 580,67',
+    'row 288,102 316x54 mark 580,129',
+    'row 288,164 316x54 mark 580,191',
   ],
   '844 home': [
     'item play selected 81.76,220 232x80',
@@ -142,18 +142,18 @@ const PINNED: Readonly<Record<string, readonly string[]>> = {
     'cancel 450,218 196x60',
   ],
   '844 result': [
-    'card 214,59 456x280',
-    'levels 230,259 136x64',
-    'build 374,259 136x64',
-    'next 518,259 136x64',
-    'outcome 442,87',
-    'score 442,167',
-    'star 394,129',
-    'star 442,129',
-    'star 490,129',
-    'check 254,203 270',
-    'check 254,224 270',
-    'check 254,245 270',
+    'card 142,41 600x316',
+    'levels 158,273 178.67x60',
+    'build 352.67,273 178.67x60',
+    'next 547.33,273 178.67x60',
+    'title 276,71',
+    'score 276,199 50',
+    'star 208,131 r27',
+    'star 276,123 r35',
+    'star 344,131 r27',
+    'row 410,59 316x54 mark 702,86',
+    'row 410,121 316x54 mark 702,148',
+    'row 410,183 316x54 mark 702,210',
   ],
 };
 
@@ -213,14 +213,14 @@ describe.each(SCREENS)('screen geometry on $name dp', ({ name, size, safe }) => 
   });
 
   it('keeps the result card where it was', () => {
-    const { card, buttons, outcome, score, stars, checklist } = cardLayout(size, safe);
+    const { card, buttons, title, score, scoreSize, stars, rows } = cardLayout(size, safe);
     expect([
       `card ${rect(card)}`,
       ...buttons.map((b) => `${b.id} ${rect(b)}`),
-      `outcome ${round(outcome.x)},${round(outcome.y)}`,
-      `score ${round(score.x)},${round(score.y)}`,
-      ...stars.map((s) => `star ${round(s.x)},${round(s.y)}`),
-      ...checklist.map((row) => `check ${round(row.mark.x)},${round(row.mark.y)} ${round(row.text.x)}`),
+      `title ${round(title.x)},${round(title.y)}`,
+      `score ${round(score.x)},${round(score.y)} ${String(scoreSize)}`,
+      ...stars.map((s) => `star ${round(s.x)},${round(s.y)} r${round(s.radius)}`),
+      ...rows.map((row) => `row ${rect(row.rect)} mark ${round(row.mark.x)},${round(row.mark.y)}`),
     ]).toEqual(pinned('result'));
   });
 });

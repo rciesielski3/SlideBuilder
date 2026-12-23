@@ -47,7 +47,9 @@ const draw = vi.hoisted(() => ({
       (gfx: unknown, buttons: unknown, look: { pressed: string | undefined; isDimmed: (id: string) => boolean }) => void
     >(),
   drawCard: vi.fn(),
-  drawGoalIcon: vi.fn(),
+  drawConfirm: vi.fn(),
+  drawCountPill: vi.fn(),
+  drawGoalPills: vi.fn(),
   drawPanel: vi.fn(),
   drawStrips: vi.fn(),
 }));
@@ -92,6 +94,21 @@ vi.mock('../backdrop', () => ({
   },
 }));
 vi.mock('../drawHud', () => draw);
+const sheets = vi.hoisted(
+  () => [] as { name: string; bake: ReturnType<typeof vi.fn>; destroy: ReturnType<typeof vi.fn> }[],
+);
+vi.mock('../sheet', () => ({
+  Sheet: class {
+    bake = vi.fn();
+    destroy = vi.fn();
+    constructor(
+      _scene: unknown,
+      readonly name: string,
+    ) {
+      sheets.push(this);
+    }
+  },
+}));
 vi.mock('../../platform/safeArea', () => ({
   readSafeArea: (): object => ({ ...insets }),
 }));
@@ -129,6 +146,9 @@ vi.mock('phaser', () => {
         return text;
       },
       setWordWrapWidth: (): object => text,
+      setFontSize: (): object => text,
+      setDepth: (): object => text,
+      setColor: (): object => text,
       setPosition: (): object => text,
     };
     written.add(text);
@@ -152,12 +172,17 @@ vi.mock('phaser', () => {
         },
       },
     };
-    readonly game = { events: new EventEmitter(), loop: { frame: 0 } };
-    readonly add = { graphics: (): object => ({ clear: vi.fn() }), text: createText };
+    readonly game = { events: new EventEmitter(), renderer: new EventEmitter(), loop: { frame: 0 } };
+    readonly add = { text: createText };
+    readonly make = { graphics: (): object => ({ clear: vi.fn(), destroy: vi.fn() }) };
     readonly time = { delayedCall: (): typeof timer => timer };
     readonly timer = timer;
   }
-  return { Scene, Scenes: { Events: { SHUTDOWN: 'shutdown' } } };
+  return {
+    Scene,
+    Scenes: { Events: { SHUTDOWN: 'shutdown' } },
+    Renderer: { Events: { RESTORE_WEBGL: 'restorewebgl' } },
+  };
 });
 
 class TestWorker {
@@ -211,7 +236,7 @@ interface FakeScene {
   input: Emitter;
   scale: Emitter & { width: number; height: number; zoom: number };
   cameraCalls: unknown[][];
-  game: { events: Emitter; loop: { frame: number } };
+  game: { events: Emitter; renderer: Emitter; loop: { frame: number } };
   timer: { remove: () => void };
 }
 
@@ -285,12 +310,54 @@ describe('RideScene', () => {
       scene.input.listenerCount('pointerupoutside'),
       scene.scale.listenerCount('resize'),
       scene.game.events.listenerCount(HINT_EVENT),
+      scene.game.renderer.listenerCount('restorewebgl'),
     ];
     scene.game.events.emit(HINT_EVENT, 'hint', 100);
-    expect(listeners()).toEqual([1, 1, 1, 1, 1]);
+    expect(listeners()).toEqual([1, 1, 1, 1, 1, 1]);
     scene.events.emit('shutdown');
-    expect(listeners()).toEqual([0, 0, 0, 0, 0]);
+    expect(listeners()).toEqual([0, 0, 0, 0, 0, 0]);
     expect(scene.timer.remove).toHaveBeenCalled();
+    expect(sheets.slice(-2).map((sheet) => sheet.destroy.mock.calls.length)).toEqual([1, 1]);
+  });
+
+  const hudBakes = (): number => sheets.filter((sheet) => sheet.name === 'hud').at(-1)?.bake.mock.calls.length ?? 0;
+
+  it('bakes the HUD once per change and not on the frames of a ride, while the speed still counts', () => {
+    const scene = start();
+    tap(scene, 'straight', 'ride');
+    frame(scene);
+    const before = hudBakes();
+    const speeds = new Set<string>();
+    for (let i = 0; i < 10; i += 1) {
+      frame(scene);
+      speeds.add(onScreen().join());
+    }
+    expect(hudBakes()).toBe(before);
+    expect(speeds.size).toBeGreaterThan(1);
+  });
+
+  it('bakes the HUD again after a lost WebGL context', () => {
+    const scene = start();
+    const before = hudBakes();
+    scene.game.renderer.emit('restorewebgl');
+    expect(hudBakes()).toBe(before + 1);
+  });
+
+  it('draws the goal pills, the piece counter and Back while building', () => {
+    start();
+    expect(draw.drawGoalPills).toHaveBeenCalled();
+    expect(draw.drawCountPill).toHaveBeenCalled();
+    expect(draw.drawButtons.mock.lastCall?.[1]).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: 'back' })]),
+    );
+  });
+
+  it('leaves the level from the Back button exactly like Android back', () => {
+    const onExitLevel = vi.fn();
+    const scene = start({ onExitLevel });
+    tap(scene, 'straight', 'back');
+    expect(onExitLevel).toHaveBeenCalledTimes(1);
+    expect(save).not.toHaveBeenCalled();
   });
 
   it('hands the backdrop the same node list on repeated renders until the piece list changes', () => {
@@ -662,6 +729,8 @@ describe('RideScene', () => {
     expect(draw.drawCard).not.toHaveBeenCalled();
     scene.input.emit('pointerup', { x: 1, y: 1, wasCanceled: false, getDistance: () => 0 });
     expect(draw.drawCard).toHaveBeenCalled();
+    expect(draw.drawCard.mock.lastCall?.[4]).toEqual(TEST_WORLD.levels[0]?.stars);
+    expect((draw.drawButtons.mock.lastCall?.[2] as { main?: string } | undefined)?.main).toBe('next');
     expect(onScreen()).toEqual(
       expect.arrayContaining([
         STRINGS.outcome('finished'),
@@ -669,7 +738,7 @@ describe('RideScene', () => {
         STRINGS.levels,
         'Dojedź do mety',
         'Zrób 1 hop',
-        'Zdobądź 300 punktów',
+        'Zdobądź 300',
       ]),
     );
   });
@@ -679,7 +748,8 @@ describe('RideScene', () => {
 
     it('lays out in dp, so the buttons keep their dp size and margins', () => {
       start({}, dense);
-      expect(published()).toEqual(hudLayout({ width: 844, height: 390 }, insets).barButtons);
+      const hud = hudLayout({ width: 844, height: 390 }, insets);
+      expect(published()).toEqual([...hud.barButtons, hud.back]);
     });
 
     it('presses a button where a canvas-pixel pointer lands on its dp rectangle', () => {
@@ -733,8 +803,10 @@ describe('RideScene', () => {
   it('moves the buttons with the safe area and the screen size, and can release a press afterwards', () => {
     Object.assign(insets, { left: 48, bottom: 16 });
     const scene = start();
-    const barFor = (width: number, height: number): readonly Button[] =>
-      hudLayout({ width, height }, insets).barButtons;
+    const barFor = (width: number, height: number): readonly Button[] => {
+      const hud = hudLayout({ width, height }, insets);
+      return [...hud.barButtons, hud.back];
+    };
     expect(published()).toEqual(barFor(844, 390));
 
     scene.input.emit('pointerdown', pointer('straight'));
@@ -810,7 +882,7 @@ describe('RideScene', () => {
     expect(publishState).toHaveBeenLastCalledWith(
       expect.objectContaining({ levelId: 't2', budget: 4, screen: 'build' }),
     );
-    expect(published().map((b) => b.id)).toEqual(['straight', 'curve-down', 'undo', 'clear', 'ride']);
+    expect(published().map((b) => b.id)).toEqual(['straight', 'curve-down', 'undo', 'clear', 'ride', 'back']);
     expect(onScreen()).toContain('0/4');
   });
 

@@ -27,22 +27,22 @@ describe('ui string table', () => {
 
 describe('plural forms', () => {
   it('uses one, few and many in Polish', () => {
-    const hops = (n: number): string => t('goal.minHops.short', { n });
+    const hops = (n: number): string => t('goal.minHops', { n });
     expect([1, 2, 5, 12, 22, 0, 112].map(hops)).toEqual([
-      '1 hop',
-      '2 hopy',
-      '5 hopów',
-      '12 hopów',
-      '22 hopy',
-      '0 hopów',
-      '112 hopów',
+      'Zrób 1 hop',
+      'Zrób 2 hopy',
+      'Zrób 5 hopów',
+      'Zrób 12 hopów',
+      'Zrób 22 hopy',
+      'Zrób 0 hopów',
+      'Zrób 112 hopów',
     ]);
   });
 
   it('uses one and other in English', () => {
     setLocale('en');
-    const hops = (n: number): string => t('goal.minHops.short', { n });
-    expect([1, 2, 5, 12, 22, 0].map(hops)).toEqual(['1 hop', '2 hops', '5 hops', '12 hops', '22 hops', '0 hops']);
+    const points = (n: number): string => t('goal.minScore', { n });
+    expect([1, 2, 5, 0].map(points)).toEqual(['Score 1 point', 'Score 2 points', 'Score 5 points', 'Score 0 points']);
   });
 });
 

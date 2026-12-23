@@ -155,6 +155,7 @@ test('plays level 1 with its reference track, earns three stars and keeps them a
     'undo',
     'clear',
     'ride',
+    'back',
   ]);
 
   for (const id of reference) await tapButton(page, id);
@@ -341,6 +342,13 @@ test.describe('menus', () => {
     await expectMenu(page, { screen: 'worldMap' });
     await tapMenu(page, 'back');
     await expectMenu(page, { screen: 'home' });
+  });
+
+  test('leaves a level with the Back button of the build screen, like Android back', async ({ page }) => {
+    await openApp(page);
+    await tapButton(page, 'straight');
+    await tapButton(page, 'back');
+    await expectMenu(page, { scene: 'menu', screen: 'levelSelect', worldId: 'w1' });
   });
 });
 

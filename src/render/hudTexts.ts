@@ -1,76 +1,88 @@
 import type * as Phaser from 'phaser';
+import type { Point } from '../core';
 import { STRINGS } from './strings';
 import { css, PALETTE, TEXT_SIZE, textStyle, UI } from './theme';
 import type { ButtonId } from './utils/flow';
 import type { Hud } from './utils/hud';
-import { outcomeRow, type CardLayout, type ConfirmLayout, type HudLayout } from './utils/layout';
-import type { Point } from '../core';
+import { iconLabel, type CardLayout, type ConfirmLayout, type GoalPill, type HudLayout } from './utils/layout';
 
 const SPEED_PADDING = 16;
 const HINT_STROKE = 4;
+const RESULT_IDS = ['levels', 'build', 'next'] as const;
+
+// the bar texts sit above the bar art, the window texts above the window; the hint above everything
+export const TEXT_DEPTH = { hud: 0.5, modal: 1, hint: 2 } as const;
 
 export interface HudTexts {
-  /** Returns where the outcome icon goes, next to the label just set. */
+  /** Returns where the icons of the result buttons go beside their labels, null where only the label fits. */
   readonly update: (
     hud: Hud,
     layout: HudLayout,
+    pills: readonly GoalPill[],
     card: CardLayout,
     confirm: ConfirmLayout | undefined,
     pressed?: ButtonId,
-  ) => Point;
+  ) => Partial<Record<ButtonId, Point | null>>;
+  /** The only text that changes every frame of a ride. */
+  readonly setSpeed: (text: string) => void;
   readonly setHint: (text: string) => void;
   readonly placeHint: (layout: HudLayout) => void;
 }
 
-// call after the card graphics exist: texts draw in creation order, above it
 export const createHudTexts = (add: Phaser.GameObjects.GameObjectFactory, resolution = 1): HudTexts => {
   const style = (size: number, colour?: number): ReturnType<typeof textStyle> => textStyle(size, colour, resolution);
-  const centred = (size: number): Phaser.GameObjects.Text => add.text(0, 0, '', style(size)).setOrigin(0.5);
-  const speed = add.text(0, 0, '', style(TEXT_SIZE.speed)).setOrigin(1, 0.5);
-  const count = centred(TEXT_SIZE.body);
+  const make = (size: number, depth: number, originX = 0.5, colour?: number): Phaser.GameObjects.Text =>
+    add.text(0, 0, '', style(size, colour)).setOrigin(originX, 0.5).setDepth(depth);
+  const speed = make(TEXT_SIZE.speed, TEXT_DEPTH.hud, 1);
+  const count = make(TEXT_SIZE.label, TEXT_DEPTH.hud);
+  const chips = [0, 1, 2].map(() => make(TEXT_SIZE.note, TEXT_DEPTH.hud, 0));
   const hint = add
     .text(0, 0, '', { ...style(TEXT_SIZE.label, PALETTE.star), align: 'center' })
     .setStroke(css(PALETTE.surface), HINT_STROKE)
-    .setOrigin(0.5);
-  const leftAligned = (): Phaser.GameObjects.Text => add.text(0, 0, '', style(TEXT_SIZE.label)).setOrigin(0, 0.5);
-  const goals = [leftAligned(), leftAligned(), leftAligned()];
-  const checklist = [leftAligned(), leftAligned(), leftAligned()];
-  const outcome = centred(TEXT_SIZE.body);
-  const score = centred(TEXT_SIZE.speed);
-  const banners = [centred(TEXT_SIZE.label), centred(TEXT_SIZE.label)];
-  const labels = { levels: centred(TEXT_SIZE.label), build: centred(TEXT_SIZE.label), next: centred(TEXT_SIZE.label) };
-  const prompt = centred(TEXT_SIZE.heading);
-  const pieces = add.text(0, 0, '', style(TEXT_SIZE.note, PALETTE.muted)).setOrigin(0.5);
-  const confirmLabels = { cancel: centred(TEXT_SIZE.label), confirm: centred(TEXT_SIZE.label) };
+    .setOrigin(0.5)
+    .setDepth(TEXT_DEPTH.hint);
+  const title = make(TEXT_SIZE.heading, TEXT_DEPTH.modal);
+  const score = make(TEXT_SIZE.score, TEXT_DEPTH.modal);
+  const rows = [0, 1, 2].map(() => make(TEXT_SIZE.note, TEXT_DEPTH.modal, 0));
+  const banners = [0, 1].map(() => make(TEXT_SIZE.label, TEXT_DEPTH.modal));
+  const labels = Object.fromEntries(RESULT_IDS.map((id) => [id, make(TEXT_SIZE.label, TEXT_DEPTH.modal)])) as Record<
+    (typeof RESULT_IDS)[number],
+    Phaser.GameObjects.Text
+  >;
+  const prompt = make(TEXT_SIZE.heading, TEXT_DEPTH.modal);
+  const pieces = make(TEXT_SIZE.note, TEXT_DEPTH.modal, 0.5, PALETTE.muted);
+  const confirmLabels = {
+    cancel: make(TEXT_SIZE.label, TEXT_DEPTH.modal),
+    confirm: make(TEXT_SIZE.label, TEXT_DEPTH.modal),
+  };
 
   return {
-    update: (
-      { speed: current, count: pieceCount, pieces: pieceTotal, goals: views, result }: Hud,
-      layout: HudLayout,
-      card: CardLayout,
-      confirm: ConfirmLayout | undefined,
-      pressed?: ButtonId,
-    ): Point => {
+    update: (hud, layout, pills, card, confirm, pressed): Partial<Record<ButtonId, Point | null>> => {
+      const { result } = hud;
       const pushed = (id: ButtonId): number => (id === pressed ? UI.press.shift : 0);
       const { x, y, width, height } = layout.speed;
-      speed.setPosition(x + width - SPEED_PADDING, y + height / 2).setText(current);
-      count
-        .setPosition(layout.count.x + layout.count.width / 2, layout.count.y + layout.count.height / 2)
-        .setText(pieceCount);
-      goals.forEach((text, i) => {
-        const slot = layout.goals[i];
-        const view = result ? undefined : views[i];
-        text.setPosition(slot?.text.x ?? 0, slot?.text.y ?? 0).setText(view?.short ?? '');
+      speed.setPosition(x + width - SPEED_PADDING, y + height / 2).setText(hud.speed);
+      count.setPosition(layout.countText.x, layout.countText.y).setText(hud.count);
+      chips.forEach((text, i) => {
+        const pill = pills[i];
+        const view = result ? undefined : hud.goals[i];
+        text.setPosition(pill?.text.x ?? 0, pill?.text.y ?? 0).setText(view?.chip ?? '');
       });
-      checklist.forEach((text, i) => {
-        const at = card.checklist[i]?.text;
-        const sentence = result ? views[i]?.sentence : undefined;
-        text.setPosition(at?.x ?? 0, at?.y ?? 0).setText(sentence ?? '');
+
+      title.setPosition(card.title.x, card.title.y).setText(result?.outcomeLabel ?? '');
+      score
+        .setFontSize(card.scoreSize)
+        .setPosition(card.score.x, card.score.y)
+        .setText(result?.score ?? '');
+      rows.forEach((text, i) => {
+        const row = card.rows[i];
+        const view = result?.rows[i];
+        const at = view?.bar ? row?.barText : row?.text;
+        text
+          .setWordWrapWidth((view?.bar ? row?.barWrap : row?.wrap) ?? 0, true)
+          .setPosition(at?.x ?? 0, at?.y ?? 0)
+          .setText(view?.label ?? '');
       });
-      outcome.setText(result?.outcomeLabel ?? '');
-      const row = outcomeRow(card.outcome, outcome.width);
-      outcome.setPosition(row.label.x, row.label.y);
-      score.setPosition(card.score.x, card.score.y).setText(result?.score ?? '');
       banners.forEach((text, i) => {
         const rect = card.banners[i];
         const line = rect ? result?.banners[i] : undefined;
@@ -78,19 +90,21 @@ export const createHudTexts = (add: Phaser.GameObjects.GameObjectFactory, resolu
           .setPosition((rect?.x ?? 0) + (rect?.width ?? 0) / 2, (rect?.y ?? 0) + (rect?.height ?? 0) / 2)
           .setText(line ?? '');
       });
-      for (const id of ['levels', 'build', 'next'] as const) {
+      const icons: Partial<Record<ButtonId, Point | null>> = {};
+      for (const id of RESULT_IDS) {
         const button = card.buttons.find((b) => b.id === id);
-        labels[id]
-          .setPosition(
-            (button?.x ?? 0) + (button?.width ?? 0) / 2,
-            (button?.y ?? 0) + (button?.height ?? 0) / 2 + pushed(id),
-          )
-          .setText(result && button ? STRINGS[id] : '');
+        const label = labels[id].setText(result && button ? STRINGS[id] : '');
+        if (!button) continue;
+        label.setColor(css(id === card.main ? PALETTE.goIcon : PALETTE.ink));
+        const placed = iconLabel({ ...button, y: button.y + button.height / 2 }, label.width);
+        label.setPosition(placed.label.x, placed.label.y + pushed(id));
+        icons[id] = placed.icon ?? null;
       }
+
       prompt.setPosition(confirm?.title.x ?? 0, confirm?.title.y ?? 0).setText(confirm ? STRINGS.clearPrompt : '');
       pieces
         .setPosition(confirm?.body.x ?? 0, confirm?.body.y ?? 0)
-        .setText(confirm ? STRINGS.clearPieces(pieceTotal) : '');
+        .setText(confirm ? STRINGS.clearPieces(hud.pieces) : '');
       for (const id of ['cancel', 'confirm'] as const) {
         const button = confirm?.buttons.find((b) => b.id === id);
         confirmLabels[id]
@@ -100,7 +114,10 @@ export const createHudTexts = (add: Phaser.GameObjects.GameObjectFactory, resolu
           )
           .setText(button ? STRINGS[id] : '');
       }
-      return row.icon;
+      return icons;
+    },
+    setSpeed: (text: string): void => {
+      speed.setText(text);
     },
     setHint: (text: string): void => {
       hint.setText(text);

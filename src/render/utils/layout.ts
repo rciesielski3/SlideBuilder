@@ -16,26 +16,8 @@ const MAX_GAP = 16;
 const PADDING = 8;
 const TOP_ROW_HEIGHT = 48;
 const SPEED_WIDTH = 232;
-const COUNT_WIDTH = 84;
-const CARD_WIDTH = 456;
-const BUTTON_GAP = 8;
-const CARD_HEIGHT = 280;
-const CARD_PADDING = 16;
-const BANNER_CARD_BOTTOM = 8;
-const BANNER_HEIGHT = 20;
-const BANNER_PITCH = 22;
-const BANNER_FIRST_Y = 166;
-const MAX_BANNERS = 2;
-const OUTCOME_ICON_WIDTH = 40;
-const OUTCOME_GAP = 12;
-const GOAL_COUNT = 3;
-const GOAL_ICON_X = 12;
-const GOAL_TEXT_X = 26;
-const STAR_SPACING = 48;
-const CHECK_MARK_X = 40;
-const CHECK_TEXT_X = 56;
-const CHECK_ROW_HEIGHT = 21;
 const MENU_GAP = 8;
+const MAX_BANNERS = 2;
 
 export interface Rect extends Point, Size {}
 
@@ -43,9 +25,11 @@ export interface Button extends Rect {
   readonly id: ButtonId;
 }
 
-export interface GoalSlot {
-  readonly cell: Rect;
-  readonly icon: Point;
+export interface GoalPill {
+  readonly rect: Rect;
+  readonly star: Point;
+  /** None on the score goal: its star is its icon. */
+  readonly icon?: Point;
   readonly text: Point;
 }
 
@@ -54,9 +38,13 @@ export interface HudLayout {
   readonly topBar: Rect;
   readonly bottomBar: Rect;
   readonly speed: Rect;
+  readonly back: Button;
+  /** Where the goal pills line up, between the back button and the piece counter. */
+  readonly goals: Rect;
   readonly count: Rect;
+  readonly countIcon: Point;
+  readonly countText: Point;
   readonly hint: Rect;
-  readonly goals: readonly GoalSlot[];
   readonly barPanel: Rect;
   readonly barButtons: readonly Button[];
 }
@@ -70,14 +58,31 @@ export interface ConfirmLayout {
   readonly buttons: readonly (Button & { readonly id: ConfirmButtonId })[];
 }
 
+export interface ResultRowLayout {
+  readonly rect: Rect;
+  readonly star: Point;
+  readonly icon: Point;
+  readonly text: Point;
+  readonly wrap: number;
+  /** Only the score goal gets a bar; it has no icon, so its label starts where the icon would be, above the bar. */
+  readonly barText: Point;
+  /** No mark sits beside a bar, so its label may run past the end of the bar. */
+  readonly barWrap: number;
+  readonly mark: Point;
+  readonly bar: Rect;
+}
+
 export interface CardLayout {
   readonly card: Rect;
-  readonly outcome: Point;
-  readonly stars: readonly Point[];
+  readonly title: Point;
+  readonly stars: readonly (Point & { readonly radius: number })[];
   readonly score: Point;
-  readonly checklist: readonly { readonly mark: Point; readonly text: Point }[];
+  readonly scoreSize: number;
+  readonly rows: readonly ResultRowLayout[];
   readonly banners: readonly Rect[];
   readonly buttons: readonly Button[];
+  /** The main action, drawn green: the last button. */
+  readonly main: ButtonId | undefined;
 }
 
 export const ALL_PIECES = Object.keys(PIECES) as readonly PieceKind[];
@@ -142,24 +147,19 @@ export const hudLayout = (screen: Size, safeArea: Insets, pieces: readonly Piece
     width: SPEED_WIDTH,
     height: TOP_ROW_HEIGHT,
   };
-  const count = { ...speed, x: speed.x + SPEED_WIDTH - COUNT_WIDTH, width: COUNT_WIDTH };
-  const goalWidth = Math.floor((count.x - safe.left) / GOAL_COUNT);
+  const header = headerLayout(screen, safe);
+  const count = { ...header.total, x: screen.width - safe.right - COUNT_PILL.width, width: COUNT_PILL.width };
+  const middle = count.y + count.height / 2;
   return {
     safe,
     topBar: { x: 0, y: 0, width: screen.width, height: safe.top + TOP_ROW_HEIGHT },
     bottomBar: { x: 0, y: barTop - PADDING, width: screen.width, height: screen.height - barTop + PADDING },
     speed,
-    // shares the slot of the speed panel: one shows while building, the other while riding
+    back: { id: 'back', ...header.back },
+    goals: { ...header.title, width: count.x - MENU_GAP - header.title.x },
     count,
-    goals: Array.from({ length: GOAL_COUNT }, (_, i) => {
-      const cell = { x: safe.left + i * goalWidth, y: safe.top, width: goalWidth, height: TOP_ROW_HEIGHT };
-      const middle = cell.y + cell.height / 2;
-      return {
-        cell,
-        icon: { x: cell.x + GOAL_ICON_X, y: middle },
-        text: { x: cell.x + GOAL_TEXT_X, y: middle },
-      };
-    }),
+    countIcon: { x: count.x + COUNT_PILL.icon, y: middle },
+    countText: { x: count.x + COUNT_PILL.text, y: middle },
     hint: { x: safe.left, y: safe.top, width: speed.x - PADDING - safe.left, height: TOP_ROW_HEIGHT },
     barPanel: {
       x: gridX - PADDING / 2,
@@ -181,62 +181,145 @@ export const hudLayout = (screen: Size, safeArea: Insets, pieces: readonly Piece
   };
 };
 
-const modalRect = (screen: Size, safeArea: Insets, height: number): Rect => {
-  const safe = floored(safeArea);
-  const width = Math.min(CARD_WIDTH, screen.width - safe.left - safe.right);
-  return {
-    x: safe.left + (screen.width - safe.left - safe.right - width) / 2,
-    y: safe.top + (screen.height - safe.top - safe.bottom - height) / 2,
-    width,
-    height,
-  };
+// B4-build: a pill per goal sized to its number, the star first and the goal icon after it
+const GOAL_PILL = { star: 16, icon: 44, text: 60, scoreText: 34, padding: 10, iconOnly: 64, gap: 6 } as const;
+// the mockup's estimate for a 16 dp digit; the layout spec measures the real text against it
+export const PILL_CHAR = 9;
+// B4-build puts the piece at 22; the number is centred in the room right of it, so 12/12 fits too
+const COUNT_PILL = { width: 96, icon: 22, text: 66 } as const;
+
+export const goalPills = (
+  area: Rect,
+  goals: readonly { readonly goal: { readonly type: string }; readonly chip: string }[],
+): readonly GoalPill[] => {
+  let x = area.x;
+  const y = area.y + area.height / 2;
+  return goals.map(({ goal, chip }) => {
+    const scored = goal.type === 'minScore';
+    const textX = scored ? GOAL_PILL.scoreText : GOAL_PILL.text;
+    const width = chip === '' ? GOAL_PILL.iconOnly : textX + chip.length * PILL_CHAR + GOAL_PILL.padding;
+    const pill: GoalPill = {
+      rect: { x, y: area.y, width, height: area.height },
+      star: { x: x + GOAL_PILL.star, y },
+      ...(!scored && { icon: { x: x + GOAL_PILL.icon, y } }),
+      text: { x: x + textX, y },
+    };
+    x += width + GOAL_PILL.gap;
+    return pill;
+  });
 };
 
-const modalButton = (card: Rect, id: ButtonId, column: number, columns = 2, bottom = CARD_PADDING): Button => {
-  const width = (card.width - 2 * CARD_PADDING - (columns - 1) * BUTTON_GAP) / columns;
-  return {
-    id,
-    x: card.x + CARD_PADDING + column * (width + BUTTON_GAP),
-    y: card.y + card.height - bottom - BUTTON_SIZE,
-    width,
-    height: BUTTON_SIZE,
-  };
-};
+// B4-result: title, stars and score on the left, a row per goal on the right, the actions below
+const RESULT = {
+  width: 600,
+  height: 316,
+  padding: 16,
+  left: 0.42,
+  button: { height: 60, compactHeight: 52, bottom: 24, compactBottom: 20, compactBelow: 300 },
+  gap: 12,
+  rows: {
+    top: 18,
+    height: 54,
+    gap: 8,
+    star: 20,
+    icon: 46,
+    text: 66,
+    markRoom: 40,
+    mark: 24,
+    barLeft: 48,
+    barRight: 18,
+    barTextRight: 8,
+  },
+  bar: { height: 9, at: 0.66, text: 0.33 },
+  banner: { height: 20, pitch: 22 },
+  // mockup positions in a content area this tall and a column this wide; smaller cards scale them down
+  content: { height: 220, width: 252, title: 30, stars: [90, 82, 90], dx: 68, radii: [27, 35, 27], score: 158 },
+  scoreSize: 50,
+} as const;
 
-// banners need the room of the card's own rows, so with any banner the score shares the stars' row,
-// the checklist moves up and the buttons sit closer to the card's bottom edge
+// a reward or a new world each take a line across the card above the buttons
 export const cardLayout = (
   screen: Size,
   safeArea: Insets,
   result: readonly ResultButtonId[] = RESULT_BUTTONS,
   bannerCount = 0,
 ): CardLayout => {
-  const card = modalRect(screen, safeArea, CARD_HEIGHT);
-  const centre = card.x + card.width / 2;
-  const at = (dy: number): Point => ({ x: centre, y: card.y + dy });
-  const banners = bannerCount > 0;
-  const rows = (first: number, pitch: number): CardLayout['checklist'] =>
-    [0, 1, 2].map((i) => {
-      const y = card.y + first + i * pitch;
-      return { mark: { x: card.x + CHECK_MARK_X, y }, text: { x: card.x + CHECK_TEXT_X, y } };
-    });
-  const starsRow = at(banners ? 68 : 70);
-  const shift = banners ? -card.width / 4 : 0;
+  const safe = floored(safeArea);
+  const width = Math.min(RESULT.width, screen.width - safe.left - safe.right);
+  const height = Math.min(RESULT.height, screen.height - safe.top - safe.bottom);
+  const card = {
+    x: safe.left + (screen.width - safe.left - safe.right - width) / 2,
+    y: safe.top + (screen.height - safe.top - safe.bottom - height) / 2,
+    width,
+    height,
+  };
+  const { padding } = RESULT;
+  const compact = height < RESULT.button.compactBelow;
+  const buttonHeight = compact ? RESULT.button.compactHeight : RESULT.button.height;
+  const buttonY = card.y + height - (compact ? RESULT.button.compactBottom : RESULT.button.bottom) - buttonHeight;
+  const banners = Math.min(bannerCount, MAX_BANNERS);
+  const bannersTop = buttonY - RESULT.gap - banners * RESULT.banner.pitch;
+  const contentBottom = banners > 0 ? bannersTop : buttonY - RESULT.gap;
+
+  const leftWidth = width * RESULT.left;
+  const middle = card.x + leftWidth / 2 + padding / 2;
+  const { content } = RESULT;
+  const k = Math.min(1, (contentBottom - card.y) / content.height, leftWidth / content.width);
+  const rowsX = card.x + leftWidth + padding;
+  const rowsWidth = width - leftWidth - 2 * padding;
+  const { rows: R } = RESULT;
+  const rowsTop = card.y + R.top;
+  const rowHeight = Math.min(R.height, Math.floor((contentBottom - rowsTop - 2 * R.gap) / 3));
+
+  const unit = (width - 2 * padding - 2 * padding) / 3;
+  const span = 4 - result.length;
+  let x = card.x + padding;
+  const buttons = result.map((id, i) => {
+    const columns = i === result.length - 1 ? span : 1;
+    const buttonWidth = unit * columns + padding * (columns - 1);
+    const button = { id, x, y: buttonY, width: buttonWidth, height: buttonHeight };
+    x += buttonWidth + padding;
+    return button;
+  });
+
   return {
     card,
-    outcome: at(banners ? 24 : 28),
-    stars: [-1, 0, 1].map((i) => ({ x: centre + shift + i * STAR_SPACING, y: starsRow.y })),
-    score: banners ? { x: centre + card.width / 4, y: starsRow.y } : at(108),
-    checklist: banners ? rows(100, CHECK_ROW_HEIGHT) : rows(144, CHECK_ROW_HEIGHT),
-    banners: Array.from({ length: Math.min(bannerCount, MAX_BANNERS) }, (_, i) => ({
-      x: card.x + CARD_PADDING,
-      y: card.y + BANNER_FIRST_Y + i * BANNER_PITCH - BANNER_HEIGHT / 2,
-      width: card.width - 2 * CARD_PADDING,
-      height: BANNER_HEIGHT,
+    title: { x: middle, y: card.y + content.title * k },
+    stars: content.stars.map((dy, i) => ({
+      x: middle + (i - 1) * content.dx * k,
+      y: card.y + dy * k,
+      radius: (content.radii[i] ?? 0) * k,
     })),
-    buttons: result.map((id, column) =>
-      modalButton(card, id, column, result.length, banners ? BANNER_CARD_BOTTOM : CARD_PADDING),
-    ),
+    score: { x: middle, y: card.y + content.score * k },
+    scoreSize: Math.round(RESULT.scoreSize * k),
+    rows: [0, 1, 2].map((i) => {
+      const rect = { x: rowsX, y: rowsTop + i * (rowHeight + R.gap), width: rowsWidth, height: rowHeight };
+      const centre = rect.y + rowHeight / 2;
+      return {
+        rect,
+        star: { x: rect.x + R.star, y: centre },
+        icon: { x: rect.x + R.icon, y: centre },
+        text: { x: rect.x + R.text, y: centre },
+        barText: { x: rect.x + R.barLeft, y: rect.y + rowHeight * RESULT.bar.text },
+        barWrap: rowsWidth - R.barLeft - R.barTextRight,
+        wrap: rowsWidth - R.text - R.markRoom,
+        mark: { x: rect.x + rowsWidth - R.mark, y: centre },
+        bar: {
+          x: rect.x + R.barLeft,
+          y: rect.y + rowHeight * RESULT.bar.at - RESULT.bar.height / 2,
+          width: rowsWidth - R.barLeft - R.barRight,
+          height: RESULT.bar.height,
+        },
+      };
+    }),
+    banners: Array.from({ length: banners }, (_, i) => ({
+      x: card.x + padding,
+      y: bannersTop + i * RESULT.banner.pitch,
+      width: width - 2 * padding,
+      height: RESULT.banner.height,
+    })),
+    buttons,
+    main: result.at(-1),
   };
 };
 
@@ -267,12 +350,21 @@ export const confirmLayout = (screen: Size, safeArea: Insets): ConfirmLayout => 
   };
 };
 
-// the label width is only known once the text is set, so the scene passes it in
-export const outcomeRow = ({ x, y }: Point, labelWidth: number): { readonly icon: Point; readonly label: Point } => {
-  const left = x - (OUTCOME_ICON_WIDTH + OUTCOME_GAP + labelWidth) / 2;
+export const LABEL_ICON = { width: 24, gap: 10, margin: 8 } as const;
+
+// an icon and its label centred together on a button; the label width is only known once the text is set.
+// On a button too narrow for both, as on the smallest phones, the label goes alone so it stays readable
+export const iconLabel = (
+  { x, y, width }: Rect,
+  labelWidth: number,
+): { readonly icon: Point | undefined; readonly label: Point } => {
+  const centre = { x: x + width / 2, y };
+  const group = LABEL_ICON.width + LABEL_ICON.gap + labelWidth;
+  if (group + 2 * LABEL_ICON.margin > width) return { icon: undefined, label: centre };
+  const left = centre.x - group / 2;
   return {
-    icon: { x: left + OUTCOME_ICON_WIDTH / 2, y },
-    label: { x: left + OUTCOME_ICON_WIDTH + OUTCOME_GAP + labelWidth / 2, y },
+    icon: { x: left + LABEL_ICON.width / 2, y },
+    label: { x: left + LABEL_ICON.width + LABEL_ICON.gap + labelWidth / 2, y },
   };
 };
 
@@ -284,12 +376,14 @@ export const buttonLayout = (
 ): readonly Button[] => {
   if (screen === 'playing') return [];
   if (screen === 'score') return cardLayout(size, safeArea, result, banners).buttons;
-  return confirming ? confirmLayout(size, safeArea).buttons : hudLayout(size, safeArea, pieces).barButtons;
+  if (confirming) return confirmLayout(size, safeArea).buttons;
+  const hud = hudLayout(size, safeArea, pieces);
+  return [...hud.barButtons, hud.back];
 };
 
-// only the build screen has buttons to put on a bottom bar
+// B4-build shows the world behind the goal pills, so building keeps only the bottom bar
 export const hudStrips = (screen: FlowState['screen'], { topBar, bottomBar }: HudLayout): readonly Rect[] =>
-  screen === 'build' ? [topBar, bottomBar] : [topBar];
+  screen === 'build' ? [bottomBar] : [topBar];
 
 // the strips are opaque, so the world is fitted between them; the margin is breathing room inside that area
 export const worldInsets = (

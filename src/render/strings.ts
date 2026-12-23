@@ -24,20 +24,20 @@ const goalSentence = (goal: Goal): string => {
   }
 };
 
-const goalShort = (goal: Goal): string => {
+// B4-goals: the pill shows the goal icon and only the number; finish and landing need no number
+const goalChip = (goal: Goal): string => {
   switch (goal.type) {
     case 'finish':
-      return t('goal.finish.short');
-    case 'minHops':
-      return t('goal.minHops.short', { n: goal.value });
-    case 'minTopSpeed':
-      return t('goal.minTopSpeed.short', { value: toKmh(goal.value) });
     case 'landOnFeet':
-      return t('goal.landOnFeet.short');
+      return '';
+    case 'minHops':
+      return t('goal.minHops.chip', { n: goal.value });
+    case 'minTopSpeed':
+      return t('goal.minTopSpeed.chip', { value: toKmh(goal.value) });
     case 'maxTime':
-      return t('goal.maxTime.short', { value: goal.value });
+      return t('goal.maxTime.chip', { value: goal.value });
     case 'minScore':
-      return t('goal.minScore.short', { n: goal.value });
+      return t('goal.minScore.chip', { n: goal.value });
   }
 };
 
@@ -88,7 +88,9 @@ export const STRINGS = {
   clearPieces: (n: number): string => t('clearPieces', { n }),
   pieceCount: (count: number, max: number): string => `${String(count)}/${String(max)}`,
   goalSentence,
-  goalShort,
+  goalChip,
+  pointsMissing: (n: number): string => t('pointsMissing', { n }),
+  scoreTarget: (n: number): string => t('scoreTarget', { n }),
   worldName: ({ id, name }: { readonly id: string; readonly name: string }): string => named(WORLD_NAMES, id, name),
   rewardBanner: ({ id }: Reward): string => t('banner.reward', { name: named(REWARD_NAMES, id, id) }),
   unlockBanner: (names: readonly string[]): string => {
