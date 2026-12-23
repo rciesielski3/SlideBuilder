@@ -235,6 +235,32 @@ describe('world card look', () => {
   const map = (size: { width: number; height: number }, progress = freshProgress()): readonly MenuItem[] =>
     menuView({ screen: 'worldMap' }, worlds, progress, size, safe, TEASER).base.items;
 
+  // the star's mitred tip and its drop shade reach about 3 dp below its radius
+  const STAR_BELOW = 3;
+  const BAR_CLEARANCE = 4;
+  describe.each(['pl', 'en'] as const)('in %s', (locale) => {
+    it.each([
+      { size: { width: 568, height: 320 }, insets: safe },
+      { size: { width: 568, height: 320 }, insets: { top: 0, right: 59, bottom: 21, left: 59 } },
+      { size: { width: 640, height: 360 }, insets: safe },
+      { size: { width: 844, height: 390 }, insets: safe },
+    ])('keeps the star counter clear above the progress bar on $size.width dp', ({ size, insets }) => {
+      setLocale(locale);
+      const cards = menuView({ screen: 'worldMap' }, worlds, freshProgress(), size, insets, TEASER).base.items.filter(
+        (i) => i.id.startsWith('world:'),
+      );
+      expect(cards).toHaveLength(2);
+      for (const card of cards) {
+        const star = card.icons.find((icon) => icon.kind === 'star');
+        const count = card.texts.at(-1);
+        const bar = card.bar?.rect;
+        if (!star || !count || !bar) throw new Error(`expected a counter and a bar on ${card.id}`);
+        expect(star.at.y + star.radius + STAR_BELOW + BAR_CLEARANCE).toBeLessThanOrEqual(bar.y);
+        expect(count.box.y + count.box.height).toBeLessThanOrEqual(bar.y);
+      }
+    });
+  });
+
   it.each([
     { width: 568, height: 320 },
     { width: 640, height: 360 },

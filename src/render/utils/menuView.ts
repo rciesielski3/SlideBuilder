@@ -13,7 +13,7 @@ import type { MenuEvent, MenuState } from './menuFlow';
 import type { Size } from './view';
 
 const PREVIEW_INSET = 10;
-const BODY_HEIGHT = 72;
+const BODY_HEIGHT = { roomy: 72, narrow: 80 } as const;
 const BAR = { inset: 16, height: 10 } as const;
 // a name and its counter share one row on a card this wide; narrower cards stack them
 const ROOMY_CARD = 220;
@@ -22,7 +22,7 @@ const FULL_NAME_CARD = 160;
 const NAME_SIZE = { full: 20, small: 15 } as const;
 const COUNT_SIZE = 15;
 const COUNT = { star: 9, roomyStar: 72, narrowStar: 24, roomyWidth: 84 } as const;
-const BODY_ROWS = { roomy: { name: 22, bar: 45 }, narrow: { name: 18, count: 41, bar: 56 }, soon: 50 } as const;
+const BODY_ROWS = { roomy: { name: 22, bar: 45 }, narrow: { name: 19, count: 44, bar: 66 }, soon: 50 } as const;
 const TEXT_SLACK = 4;
 const LINE_HEIGHT = 1.35;
 // three stars at `pitch` radii apart take `fit` radii of the cell's width, with a margin
@@ -43,6 +43,9 @@ const TITLE_OUTLINE = { width: 10, shadow: 5 } as const;
 const EMPTY: MenuLayer = { items: [], texts: [], icons: [] };
 
 // a box tall enough for one line of text centred at `y`, with the slack the e2e text check asks for
+// a narrow card stacks the counter under the name, so its body is taller to keep the star off the bar
+const bodyHeight = (rect: Rect): number => (rect.width >= ROOMY_CARD ? BODY_HEIGHT.roomy : BODY_HEIGHT.narrow);
+
 const rowBox = (x: number, width: number, y: number, size: number): Rect => {
   const half = (size * LINE_HEIGHT) / 2 + TEXT_SLACK;
   return { x, y: y - half, width, height: 2 * half };
@@ -93,7 +96,7 @@ interface CardBody {
 
 // name and star counter under the preview: on one row on a roomy card, stacked on a narrow one
 const cardBody = (rect: Rect, name: string, count: string, colour: number, filledStar: boolean): CardBody => {
-  const top = rect.y + rect.height - BODY_HEIGHT;
+  const top = rect.y + rect.height - bodyHeight(rect);
   const right = rect.x + rect.width;
   const nameX = rect.x + BAR.inset;
   const barRect = (row: number): Rect => ({
@@ -146,7 +149,7 @@ const previewRect = (rect: Rect): Rect => ({
   x: rect.x + PREVIEW_INSET,
   y: rect.y + PREVIEW_INSET,
   width: rect.width - 2 * PREVIEW_INSET,
-  height: rect.height - BODY_HEIGHT - PREVIEW_INSET,
+  height: rect.height - bodyHeight(rect) - PREVIEW_INSET,
 });
 
 const centreOf = ({ x, y, width, height }: Rect): Point => ({ x: x + width / 2, y: y + height / 2 });
@@ -184,7 +187,7 @@ const worldCard = (world: WorldDef, rect: Rect, worlds: readonly WorldDef[], pro
 };
 
 const teaserCard = (teaser: Teaser, rect: Rect): MenuItem => {
-  const top = rect.y + rect.height - BODY_HEIGHT;
+  const top = rect.y + rect.height - bodyHeight(rect);
   const nameY = top + (rect.width >= ROOMY_CARD ? BODY_ROWS.roomy.name : BODY_ROWS.narrow.name);
   const soonY = top + BODY_ROWS.soon;
   const x = rect.x + BAR.inset;
