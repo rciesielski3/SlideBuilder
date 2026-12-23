@@ -6,6 +6,7 @@ import { PALETTE, TEXT_SIZE } from '../theme';
 import { TEST_WORLD } from '../testFixtures';
 import { TEASER } from '../../content/teaser';
 import { HOME } from './menuFlow';
+import { STAR_TEXT_GAP } from '../ui/items';
 import type { MenuItem } from '../ui/types';
 import { hitItem, layerTexts, menuView, tapEvent } from './menuView';
 
@@ -233,6 +234,23 @@ describe('level select look', () => {
 describe('world card look', () => {
   const map = (size: { width: number; height: number }, progress = freshProgress()): readonly MenuItem[] =>
     menuView({ screen: 'worldMap' }, worlds, progress, size, safe, TEASER).base.items;
+
+  it.each([
+    { width: 568, height: 320 },
+    { width: 640, height: 360 },
+    { width: 844, height: 390 },
+  ])('keeps the counters on the cards and in the header 6 dp clear of their stars on $width dp', (size) => {
+    const view = menuView({ screen: 'worldMap' }, worlds, freshProgress(), size, safe, TEASER);
+    const counted = [...view.base.items].filter((i) => i.id.startsWith('world:') || i.id === 'total');
+    expect(counted.length).toBeGreaterThan(1);
+    for (const item of counted) {
+      const star = item.icons.find((icon) => icon.kind === 'star');
+      const count = item.texts.at(-1);
+      if (!star || !count) throw new Error(`expected a star counter on ${item.id}`);
+      expect(STAR_TEXT_GAP).toBeGreaterThanOrEqual(6);
+      expect(count.at.x - (star.at.x + star.radius)).toBeGreaterThanOrEqual(STAR_TEXT_GAP);
+    }
+  });
 
   it('writes the name in 20 px and the star counter in 15 px, as in B4-map', () => {
     const card = byId(map({ width: 844, height: 390 }), 'world:tw');

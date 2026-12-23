@@ -5,7 +5,7 @@ import type { Insets } from '../../platform/safeArea';
 import { STRINGS } from '../strings';
 import { PALETTE, TEXT_SIZE, UI } from '../theme';
 import { cardItem } from '../ui/card';
-import { centred } from '../ui/items';
+import { afterStar, centred } from '../ui/items';
 import { screenHeader } from '../ui/screen';
 import type { IconSpec, MenuItem, MenuLayer, MenuView, TextSpec } from '../ui/types';
 import { homeLayout, levelSelectLayout, worldMapLayout, type MenuGridLayout, type Rect } from './layout';
@@ -21,7 +21,7 @@ const ROOMY_CARD = 220;
 const FULL_NAME_CARD = 160;
 const NAME_SIZE = { full: 20, small: 15 } as const;
 const COUNT_SIZE = 15;
-const COUNT = { star: 9, roomyStar: 72, roomyText: 60, narrowStar: 24, narrowText: 38, roomyWidth: 84 } as const;
+const COUNT = { star: 9, roomyStar: 72, narrowStar: 24, roomyWidth: 84 } as const;
 const BODY_ROWS = { roomy: { name: 22, bar: 45 }, narrow: { name: 18, count: 41, bar: 56 }, soon: 50 } as const;
 const TEXT_SLACK = 4;
 const LINE_HEIGHT = 1.35;
@@ -30,7 +30,7 @@ const CELL = {
   number: 0.39,
   stars: 0.775,
   digit: 42,
-  digitShare: 0.34,
+  digitShare: 0.35,
   star: 13,
   starShare: 0.105,
   pitch: 2.3,
@@ -115,7 +115,7 @@ const cardBody = (rect: Rect, name: string, count: string, colour: number, fille
     return {
       texts: [
         leftText(name, NAME_SIZE.full, nameBox, nameX, y, colour),
-        leftText(count, COUNT_SIZE, countBox, right - COUNT.roomyText, y, colour),
+        leftText(count, COUNT_SIZE, countBox, afterStar(right - COUNT.roomyStar, COUNT.star), y, colour),
       ],
       icons: [star(right - COUNT.roomyStar, y)],
       bar: barRect(BODY_ROWS.roomy.bar),
@@ -128,7 +128,14 @@ const cardBody = (rect: Rect, name: string, count: string, colour: number, fille
   return {
     texts: [
       leftText(name, size, box(nameY, size), nameX, top + nameY, colour),
-      leftText(count, COUNT_SIZE, box(countY, COUNT_SIZE), rect.x + COUNT.narrowText, top + countY, colour),
+      leftText(
+        count,
+        COUNT_SIZE,
+        box(countY, COUNT_SIZE),
+        afterStar(rect.x + COUNT.narrowStar, COUNT.star),
+        top + countY,
+        colour,
+      ),
     ],
     icons: [star(rect.x + COUNT.narrowStar, top + countY)],
     bar: barRect(bar),

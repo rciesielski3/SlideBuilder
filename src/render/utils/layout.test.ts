@@ -7,6 +7,7 @@ import {
   barButtonSize,
   BUTTON_SIZE,
   CLEAR_GAP,
+  HEADER_GAP,
   confirmLayout,
   hitButton,
   homeLayout,
@@ -421,23 +422,24 @@ describe('every interactive rectangle', () => {
 });
 
 describe('menu layouts at the mockup size', () => {
-  it('matches B4-levels on an 844 dp screen: 128 x 124 cards, 18 dp apart, centred, 66 dp from the top', () => {
+  // B4 put the cards 66 dp from the top, under the lip of the back button; they now start 12 dp below it
+  it('matches B4-levels on an 844 dp screen: 128 dp wide cards, 18 dp apart, centred, below the header', () => {
     const { slots, gap } = levelSelectLayout({ width: 844, height: 390 }, none, 10);
     expect(gap).toBe(18);
     expect(slots.slice(0, 2)).toEqual([
-      { x: 66, y: 66, width: 128, height: 124 },
-      { x: 212, y: 66, width: 128, height: 124 },
+      { x: 66, y: 74, width: 128, height: 120 },
+      { x: 212, y: 74, width: 128, height: 120 },
     ]);
-    expect(slots[5]).toEqual({ x: 66, y: 214, width: 128, height: 124 });
+    expect(slots[5]).toEqual({ x: 66, y: 218, width: 128, height: 120 });
   });
 
   it('matches B4-map on an 844 dp screen: 236 dp wide cards, 26 dp apart', () => {
     const { slots, gap } = worldMapLayout({ width: 844, height: 390 }, none, 3);
     expect(gap).toBe(26);
     expect(slots.map((r) => [r.x, r.y, r.width])).toEqual([
-      [42, 66, 236],
-      [304, 66, 236],
-      [566, 66, 236],
+      [42, 74, 236],
+      [304, 74, 236],
+      [566, 74, 236],
     ]);
   });
 
@@ -460,6 +462,7 @@ describe('menu layouts', () => {
       size: { width: 568, height: 320 },
       insets: { top: 0, right: 59, bottom: 21, left: 59 },
     },
+    { name: '568x320', size: { width: 568, height: 320 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } },
     { name: '844x390', size: { width: 844, height: 390 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } },
     { name: '844x390 notched', size: { width: 844, height: 390 }, insets: { top: 24, right: 0, bottom: 16, left: 48 } },
   ];
@@ -501,6 +504,17 @@ describe('menu layouts', () => {
         for (const other of slots.slice(i + 1)) expect(apart(slot, other)).toBe(true);
       });
       expect(new Set(slots.map((s) => s.y)).size).toBe(2);
+    });
+
+    it.each([
+      ['level', (): ReturnType<typeof levelSelectLayout> => levelSelectLayout(size, insets, 10)],
+      ['world', (): ReturnType<typeof worldMapLayout> => worldMapLayout(size, insets, 3)],
+    ])('starts the %s cards at least 12 dp below the lip of the back button', (_, layoutOf) => {
+      const { header, slots } = layoutOf();
+      const lipBottom = header.back.y + header.back.height + UI.lip;
+      expect(HEADER_GAP).toBeGreaterThanOrEqual(12);
+      for (const slot of slots) expect(slot.y - lipBottom).toBeGreaterThanOrEqual(HEADER_GAP);
+      for (const pill of [header.title, header.total]) expect(pill.y + pill.height).toBeLessThanOrEqual(lipBottom);
     });
 
     it('spaces the level cards by the same gap of at least 12 dp across and down, counted from under the lip', () => {

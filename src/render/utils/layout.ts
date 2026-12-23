@@ -334,7 +334,8 @@ export interface MenuGridLayout {
 export const MENU_HORIZON_DP = 40;
 const PILL_HEIGHT = 40;
 const TOTAL_WIDTH = 112;
-const CONTENT_GAP = 10;
+// the cards keep this far below the lip of the back button
+export const HEADER_GAP = 12;
 const WORLD_CARD_MAX = { width: 236, height: 260 };
 const WORLD_GAP = { roomy: 26, tight: 16 } as const;
 const LEVEL_CARD_MAX = { width: 128, height: 124 };
@@ -410,7 +411,7 @@ const gridLayout = (
   const header = headerLayout(screen, safe);
   const rows = Math.ceil(count / columns);
   const shown = Math.max(1, Math.min(count, columns));
-  const top = safe.top + TOP_ROW_HEIGHT + CONTENT_GAP;
+  const top = header.back.y + header.back.height + UI.lip + HEADER_GAP;
   const bottom = Math.min(screen.height - MENU_HORIZON_DP - clearance, screen.height - safe.bottom);
   const side = Math.max(safe.left, safe.right);
   const usable = screen.width - 2 * side;

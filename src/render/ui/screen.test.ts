@@ -30,6 +30,6 @@ describe('screen template', () => {
     const [star] = total?.icons ?? [];
     const [count] = total?.texts ?? [];
     expect(star).toMatchObject({ kind: 'star', filled: true, at: { x: 540, y: 32 } });
-    expect(count).toMatchObject({ text: '12', originX: 0, at: { x: 556, y: 32 } });
+    expect(count).toMatchObject({ text: '12', originX: 0, at: { x: 560, y: 32 } });
   });
 });

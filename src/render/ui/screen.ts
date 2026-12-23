@@ -1,12 +1,11 @@
 import { PALETTE, TEXT_SIZE } from '../theme';
 import type { HeaderLayout, Rect } from '../utils/layout';
-import { buttonItem, centre, withinCentre } from './items';
+import { afterStar, buttonItem, centre, withinCentre } from './items';
 import type { MenuItem, MenuLayer } from './types';
 
 // a pill grows with its title the way the mockups size it; the text check in e2e keeps the estimate honest
 const PILL = { charWidth: 11, padding: 40 } as const;
 export const HEADER_STAR = { x: 20, radius: 11 } as const;
-const COUNT_X = 36;
 
 const pill = (id: string, rect: Rect): MenuItem => ({ id, rect, look: 'pill', texts: [], icons: [] });
 
@@ -29,7 +28,7 @@ export const screenHeader = (layout: HeaderLayout, title: string, counter: strin
             text: counter,
             size: TEXT_SIZE.label,
             colour: PALETTE.ink,
-            at: { x: total.x + COUNT_X, y: middle },
+            at: { x: afterStar(total.x + HEADER_STAR.x, HEADER_STAR.radius), y: middle },
             originX: 0,
             box: total,
             maxLines: 1,
