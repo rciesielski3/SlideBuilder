@@ -4,6 +4,7 @@ import {
   DEMO_TRACK,
   PIECES,
   groundYOf,
+  levelContext,
   MAX_PIECES,
   playbackAt,
   rideDraft,
@@ -15,7 +16,9 @@ import {
   type PieceKind,
   type Point,
 } from '../../core';
+import { WORLDS } from '../../content/worlds';
 import type { Insets } from '../../platform/safeArea';
+import { sceneExtent } from './stageProps';
 import { buildView, fitBounds, focusOf, MAX_BUILD_SCALE, MIN_PLAYBACK_SCALE, playbackCamera, poseOf } from './view';
 
 const uniform = (size: number): Insets => ({ top: size, right: size, bottom: size, left: size });
@@ -96,24 +99,50 @@ describe('buildView', () => {
     ['one piece', nodesOf('straight')],
     ['demo', buildTrack(DEMO_TRACK)],
     ['full draft', nodesOf(...straights(MAX_PIECES))],
-  ])('shows the whole %s track and tower above the bar', (_name, nodes) => {
-    for (const screen of [phone, { width: 390, height: 844 }]) {
-      const view = buildView(nodes, screen, barred(16));
-      for (const point of [...nodes, { x: 0, y: groundYOf(nodes) }]) {
-        const { x, y } = view.toScreen(point);
-        expect(x).toBeGreaterThanOrEqual(16 - 1e-6);
-        expect(x).toBeLessThanOrEqual(screen.width - 16 + 1e-6);
-        expect(y).toBeGreaterThanOrEqual(16 - 1e-6);
-        expect(y).toBeLessThanOrEqual(screen.height - 80 - 16 + 1e-6);
+  ])(
+    'shows the whole %s track, the tower with its ladder and rail, and the sandbox with its flag above the bar',
+    (_name, nodes) => {
+      for (const screen of [phone, { width: 390, height: 844 }]) {
+        const view = buildView(nodes, screen, barred(16));
+        for (const point of [...sceneExtent(nodes), { x: 0, y: groundYOf(nodes) }]) {
+          const { x, y } = view.toScreen(point);
+          expect(x).toBeGreaterThanOrEqual(16 - 1e-6);
+          expect(x).toBeLessThanOrEqual(screen.width - 16 + 1e-6);
+          expect(y).toBeGreaterThanOrEqual(16 - 1e-6);
+          expect(y).toBeLessThanOrEqual(screen.height - 80 - 16 + 1e-6);
+        }
       }
-    }
-  });
+    },
+  );
+
+  it.each(['w1-l01', 'w1-l08', 'w2-l09'])(
+    'fits the tower, ladder, rail, track end and sandbox of %s inside the margin at 640 and 844 dp wide',
+    (id) => {
+      const world = WORLDS.find((w) => w.levels.some((l) => l.id === id));
+      const level = world?.levels.find((l) => l.id === id);
+      if (!world || !level) throw new Error(`no level ${id}`);
+      const { start } = levelContext(world, level);
+      const nodes = buildTrack({ ...start, pieces: level.reference });
+      for (const width of [640, 844]) {
+        const screen = { width, height: 360 };
+        const view = buildView(nodes, screen, barred(16));
+        for (const point of sceneExtent(nodes)) {
+          const { x, y } = view.toScreen(point);
+          expect(x).toBeGreaterThanOrEqual(16 - 1e-6);
+          expect(x).toBeLessThanOrEqual(width - 16 + 1e-6);
+          expect(y).toBeGreaterThanOrEqual(16 - 1e-6);
+          expect(y).toBeLessThanOrEqual(screen.height - 80 - 16 + 1e-6);
+        }
+      }
+    },
+  );
 
   it('does not zoom in wildly on a short track and keeps it centred', () => {
     const view = buildView(nodesOf(), phone, barred(16));
     expect(view.scale).toBe(MAX_BUILD_SCALE);
     expect(buildView(nodesOf('straight'), phone, barred(16)).scale).toBe(MAX_BUILD_SCALE);
-    expect(view.toScreen({ x: 0, y: 9.5 })).toEqual({ x: 422, y: 155 });
+    const xs = sceneExtent(nodesOf()).map((p) => view.toScreen(p).x);
+    expect((Math.min(...xs) + Math.max(...xs)) / 2).toBeCloseTo(phone.width / 2);
   });
 });
 

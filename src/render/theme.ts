@@ -11,6 +11,7 @@ export const PALETTE = {
   go: 0x2fbf71,
   goIcon: 0x10233f,
   star: 0xffc21a,
+  wood: 0xc98f5a,
   danger: 0xf98d85,
   undo: 0xd5e3f5,
   fail: 0xd62828,
