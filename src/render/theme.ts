@@ -1,18 +1,24 @@
 export const PALETTE = {
-  sky: 0xf1faee,
-  ink: 0x1d3557,
+  sky: 0xbfe6ff,
+  hills: 0xa5d8b0,
+  ground: 0x57b65a,
+  track: 0xff7a1a,
+  tower: 0x3f7fd6,
+  ink: 0x1b2a4a,
+  muted: 0x55617a,
   surface: 0xffffff,
-  strip: 0xd8e8e4,
-  track: 0x457b9d,
-  ground: 0x2a9d8f,
-  tower: 0x8d99ae,
-  go: 0x2a9d8f,
-  torso: 0xff6b35,
-  head: 0xf4a261,
-  arm: 0xc44d24,
-  star: 0xf4b400,
+  strip: 0xe3eefb,
+  go: 0x2fbf71,
+  goIcon: 0x10233f,
+  star: 0xffc21a,
+  danger: 0xf98d85,
+  undo: 0xd5e3f5,
   fail: 0xd62828,
-  muted: 0x8f6f7e,
+  helmet: 0xe0392f,
+  torso: 0xffd23f,
+  arm: 0xe08a00,
+  legs: 0x2b3f73,
+  head: 0xffc59b,
 } as const;
 
 export const css = (colour: number): string => `#${colour.toString(16).padStart(6, '0')}`;
@@ -25,9 +31,11 @@ export const TEXT_SIZE = { label: 18, body: 22, speed: 36, score: 56 } as const;
 export const textStyle = (
   size: number,
   colour: number = PALETTE.ink,
-): { fontFamily: string; fontSize: number; fontStyle: string; color: string } => ({
+  resolution = 1,
+): { fontFamily: string; fontSize: number; fontStyle: string; color: string; resolution: number } => ({
   fontFamily: FONT_FAMILY,
   fontSize: size,
   fontStyle: 'bold',
   color: css(colour),
+  resolution,
 });

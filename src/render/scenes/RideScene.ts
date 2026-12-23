@@ -19,6 +19,7 @@ import { logRagdollTime, logRagdollWorkerError, logRideTime, publishState } from
 import { drawRider, drawWorld } from '../draw';
 import { drawButtons, drawCard, drawConfirm, drawGoalIcon, drawPanel, drawStrips } from '../drawHud';
 import { createHudTexts, type HudTexts } from '../hudTexts';
+import { dpSize, ratioOf, toDp } from '../utils/density';
 import { STRINGS } from '../strings';
 import type { DebugBanner } from '../debugTypes';
 import { hudText, resultBanners } from '../utils/hud';
@@ -126,7 +127,8 @@ export class RideScene extends Phaser.Scene {
     this.rideTappedAt = undefined;
     this.gfx = this.add.graphics();
     this.modal = this.add.graphics();
-    this.texts = createHudTexts(this.add);
+    this.cameras.main.setOrigin(0, 0).setZoom(ratioOf(this.scale));
+    this.texts = createHudTexts(this.add, ratioOf(this.scale));
 
     this.input.on('pointerdown', this.handlePress);
     this.input.on('pointerup', this.handleTap);
@@ -273,7 +275,7 @@ export class RideScene extends Phaser.Scene {
   }
 
   private get screenSize(): Size {
-    return { width: this.scale.width, height: this.scale.height };
+    return dpSize(this.scale);
   }
 
   private get confirming(): boolean {
@@ -395,7 +397,7 @@ export class RideScene extends Phaser.Scene {
 
   private readonly handlePress = (pointer: Phaser.Input.Pointer): void => {
     if (this.rideTappedAt !== undefined) return;
-    this.pressed = hitButton(this.buttons, pointer);
+    this.pressed = hitButton(this.buttons, toDp(pointer, this.scale));
     if (this.pressed !== undefined && isEnabled(this.pressed, this.state.draft, this.state.session.context))
       this.render();
   };
@@ -429,8 +431,8 @@ export class RideScene extends Phaser.Scene {
     const startedOn = this.pressed;
     this.release();
     // Phaser reports a touch taken over by a system gesture as a pointerup too
-    if (!isTap(pointer)) return;
-    const button = hitButton(this.buttons, pointer);
+    if (!isTap(pointer, this.scale.zoom)) return;
+    const button = hitButton(this.buttons, toDp(pointer, this.scale));
     // the slop is wider than the gap between buttons, so a tap can slide onto a neighbour
     if (startedOn !== undefined && button !== startedOn) return;
     if (button === 'ride' && isEnabled(button, this.state.draft, this.state.session.context)) {

@@ -13,6 +13,7 @@ import {
 import { STRINGS } from '../strings';
 import { TEST_WORLD } from '../testFixtures';
 import { hudLayout, type Button } from '../utils/layout';
+import { TAP_SLOP_PX } from '../utils/tap';
 import { runRagdollTask, type RagdollWorkerRequest, type RagdollWorkerResponse } from '../workers/ragdollTask';
 import { HINT_EVENT, RideScene, type SceneDeps } from './RideScene';
 
@@ -49,7 +50,7 @@ const draw = vi.hoisted(() => ({
   drawPanel: vi.fn(),
   drawStrips: vi.fn(),
 }));
-const written = vi.hoisted(() => new Set<{ text: string }>());
+const written = vi.hoisted(() => new Set<{ text: string; resolution?: number }>());
 const CRASH_PIECES = ['curve-down', 'curve-down', 'curve-down', 'curve-down'] as const;
 const FELL_PIECES = ['straight', 'straight', 'straight', 'straight', 'curve-down', 'straight'] as const;
 
@@ -86,9 +87,10 @@ vi.mock('phaser', () => {
       return this.listeners.get(name)?.size ?? 0;
     }
   }
-  const createText = (): object => {
+  const createText = (_x: number, _y: number, _text: string, style?: { resolution?: number }): object => {
     const text = {
       text: '',
+      resolution: style?.resolution,
       width: 80,
       setOrigin: (): object => text,
       setStroke: (): object => text,
@@ -106,7 +108,20 @@ vi.mock('phaser', () => {
   class Scene {
     readonly events = new EventEmitter();
     readonly input = new EventEmitter();
-    readonly scale = Object.assign(new EventEmitter(), { width: 844, height: 390 });
+    readonly scale = Object.assign(new EventEmitter(), { width: 844, height: 390, zoom: 1 });
+    readonly cameraCalls: unknown[][] = [];
+    readonly cameras = {
+      main: {
+        setOrigin: (...args: unknown[]): object => {
+          this.cameraCalls.push(['origin', ...args]);
+          return this.cameras.main;
+        },
+        setZoom: (...args: unknown[]): object => {
+          this.cameraCalls.push(['zoom', ...args]);
+          return this.cameras.main;
+        },
+      },
+    };
     readonly game = { events: new EventEmitter(), loop: { frame: 0 } };
     readonly add = { graphics: (): object => ({ clear: vi.fn() }), text: createText };
     readonly time = { delayedCall: (): typeof timer => timer };
@@ -164,20 +179,22 @@ interface FakeScene {
   update: (time: number, deltaMs: number) => void;
   events: Emitter;
   input: Emitter;
-  scale: Emitter & { width: number; height: number };
+  scale: Emitter & { width: number; height: number; zoom: number };
+  cameraCalls: unknown[][];
   game: { events: Emitter; loop: { frame: number } };
   timer: { remove: () => void };
 }
 
 const save = vi.fn<(progress: Progress) => Promise<void>>(() => Promise.resolve());
 
-const start = (deps: Partial<SceneDeps> = {}): FakeScene => {
+const start = (deps: Partial<SceneDeps> = {}, scale: Partial<FakeScene['scale']> = {}): FakeScene => {
   const scene = new RideScene({
     worlds: [TEST_WORLD],
     progress: freshProgress(),
     save,
     ...deps,
   }) as unknown as FakeScene;
+  Object.assign(scene.scale, scale);
   scene.create();
   return scene;
 };
@@ -604,6 +621,55 @@ describe('RideScene', () => {
         'Zdobądź 300 punktów',
       ]),
     );
+  });
+
+  describe('on a dense screen', () => {
+    const dense = { width: 1688, height: 780, zoom: 0.5 };
+
+    it('lays out in dp, so the buttons keep their dp size and margins', () => {
+      start({}, dense);
+      expect(published()).toEqual(hudLayout({ width: 844, height: 390 }, insets).barButtons);
+    });
+
+    it('presses a button where a canvas-pixel pointer lands on its dp rectangle', () => {
+      const scene = start({}, dense);
+      const button = publishState.mock.lastCall?.[0].buttons.find((b) => b.id === 'straight');
+      if (!button) throw new Error('no straight button');
+      const centre = { x: (button.x + button.width / 2) * 2, y: (button.y + button.height / 2) * 2 };
+      scene.input.emit('pointerdown', { ...centre, wasCanceled: false, getDistance: () => 0 });
+      expect(pressed()).toBe('straight');
+    });
+
+    it('measures the tap slop in dp, not in canvas pixels', () => {
+      const scene = start({}, dense);
+      const button = publishState.mock.lastCall?.[0].buttons.find((b) => b.id === 'straight');
+      if (!button) throw new Error('no straight button');
+      const centre = { x: (button.x + button.width / 2) * 2, y: (button.y + button.height / 2) * 2 };
+      scene.input.emit('pointerdown', { ...centre, wasCanceled: false, getDistance: () => 0 });
+      scene.input.emit('pointerup', { ...centre, wasCanceled: false, getDistance: () => (TAP_SLOP_PX + 1) * 2 });
+      expect(dimmed()).toEqual([true, true]);
+      scene.input.emit('pointerdown', { ...centre, wasCanceled: false, getDistance: () => 0 });
+      scene.input.emit('pointerup', { ...centre, wasCanceled: false, getDistance: () => TAP_SLOP_PX * 2 });
+      expect(dimmed()).toEqual([false, false]);
+    });
+
+    it('zooms the camera to canvas pixels per dp from the top-left corner', () => {
+      expect(start({}, dense).cameraCalls).toEqual([
+        ['origin', 0, 0],
+        ['zoom', 2],
+      ]);
+    });
+
+    it('leaves a plain screen at zoom 1 and text resolution 1', () => {
+      expect(start().cameraCalls).toContainEqual(['zoom', 1]);
+      expect([...written].every((t) => t.resolution === 1)).toBe(true);
+    });
+
+    it('rasterises text at the canvas density', () => {
+      start({}, dense);
+      expect(written.size).toBeGreaterThan(0);
+      expect([...written].every((t) => t.resolution === 2)).toBe(true);
+    });
   });
 
   it('dims Ride and Undo until there is a piece', () => {

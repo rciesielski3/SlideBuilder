@@ -5,5 +5,6 @@ interface ReleasedPointer {
   getDistance: () => number;
 }
 
-export const isTap = (pointer: ReleasedPointer): boolean =>
-  !pointer.wasCanceled && pointer.getDistance() <= TAP_SLOP_PX;
+/** The slop is in dp; `zoom` converts the pointer's canvas pixels to dp. */
+export const isTap = (pointer: ReleasedPointer, zoom = 1): boolean =>
+  !pointer.wasCanceled && pointer.getDistance() * zoom <= TAP_SLOP_PX;

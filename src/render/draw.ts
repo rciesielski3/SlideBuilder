@@ -20,7 +20,7 @@ const PART_COLOURS: Readonly<Record<RiderPart, number>> = {
   torso: PALETTE.torso,
   head: PALETTE.head,
   arm: PALETTE.arm,
-  leg: PALETTE.ink,
+  leg: PALETTE.legs,
 };
 
 export type Gfx = Phaser.GameObjects.Graphics;

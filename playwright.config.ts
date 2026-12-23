@@ -7,6 +7,8 @@ export default defineConfig({
   use: {
     baseURL: `http://localhost:${String(PORT)}`,
     ...devices['Pixel 7 landscape'],
+    // the dense-screen spec opts in; a 2.625 canvas makes every other spec ride too slowly on CI
+    deviceScaleFactor: 1,
     trace: 'retain-on-failure',
   },
   webServer: {

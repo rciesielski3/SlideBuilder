@@ -17,15 +17,20 @@ const mocks = vi.hoisted(() => ({
   loadStoredProgress: vi.fn<() => Promise<{ progress: Progress; status: string }>>(),
   save: vi.fn<(progress: Progress) => Promise<void>>(),
   loadUiFonts: vi.fn<(fonts: unknown) => Promise<void>>(),
+  resizeCanvas: vi.fn<(width: number, height: number) => void>(),
+  observe: vi.fn<(target: unknown) => void>(),
 }));
 const fakeFonts = { load: vi.fn(), ready: Promise.resolve() };
+const host = { clientWidth: 862.857, clientHeight: 360 };
+let resizeCallback: (() => void) | undefined;
 
 vi.mock('phaser', () => ({
   AUTO: 0,
-  Scale: { RESIZE: 'resize', CENTER_BOTH: 'center-both' },
+  Scale: { NONE: 'none' },
   Scene: Object,
   Game: class {
     readonly events = { emit: mocks.emit };
+    readonly scale = { resize: mocks.resizeCanvas };
     readonly scene = {
       getScene: (key: string): { handleBack: () => boolean } => ({
         handleBack: (): boolean => mocks.handleBack(key),
@@ -65,7 +70,21 @@ const backOptions = (): BackToExitOptions => {
 beforeEach(async () => {
   vi.resetAllMocks();
   vi.resetModules();
-  vi.stubGlobal('document', { fonts: fakeFonts });
+  resizeCallback = undefined;
+  vi.stubGlobal('document', {
+    fonts: fakeFonts,
+    getElementById: (id: string): unknown => (id === 'game' ? host : null),
+  });
+  vi.stubGlobal('window', { devicePixelRatio: 2.625, screen: { width: 914, height: 412 } });
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: () => void) {
+        resizeCallback = callback;
+      }
+      observe = mocks.observe;
+    },
+  );
   mocks.loadUiFonts.mockResolvedValue();
   mocks.lockLandscape.mockResolvedValue();
   mocks.loadStoredProgress.mockResolvedValue({ progress: stored, status: 'ok' });
@@ -86,10 +105,20 @@ describe('app bootstrap', () => {
     expect(mocks.loadUiFonts).toHaveBeenCalledWith(fakeFonts);
   });
 
-  it('resizes the game with the screen so any aspect ratio is filled', () => {
+  it('draws the canvas in device pixels and shows it at its dp size', () => {
     expect(mocks.createGame).toHaveBeenCalledWith(
-      expect.objectContaining({ scale: { mode: 'resize', autoCenter: 'center-both' } }),
+      expect.objectContaining({
+        parent: host,
+        scale: { mode: 'none', width: 2265, height: 945, zoom: 1 / 2.625 },
+      }),
     );
+  });
+
+  it('keeps the canvas matched to its host, in device pixels, when the host resizes', () => {
+    expect(mocks.observe).toHaveBeenCalledWith(host);
+    Object.assign(host, { clientWidth: 360, clientHeight: 862.857 });
+    resizeCallback?.();
+    expect(mocks.resizeCanvas).toHaveBeenCalledWith(945, 2265);
   });
 
   it('paints the canvas with the theme background', () => {

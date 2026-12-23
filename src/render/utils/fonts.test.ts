@@ -21,7 +21,8 @@ describe('loadUiFonts', () => {
   it('asks for the bundled family first and covers every Polish letter', () => {
     expect(UI_FONT).toContain(FONT_FAMILY);
     expect(FONT_FAMILY.startsWith('Nunito,')).toBe(true);
-    for (const letter of 'ąćęłńóśźż') expect(FONT_SAMPLE).toContain(letter);
+    expect(FONT_SAMPLE).toContain('Zażółć gęślą jaźń');
+    for (const letter of 'ąćęłńóśźżĄĆĘŁŃÓŚŹŻ') expect(FONT_SAMPLE).toContain(letter);
   });
 
   it('still resolves when a font fails to load so the game can start with the fallback', async () => {

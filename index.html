@@ -16,7 +16,12 @@
         height: 100%;
         overflow: hidden;
         touch-action: none;
-        background: #f1faee;
+        background: #bfe6ff;
+      }
+      /* the canvas has whole device pixels; this keeps it flush with the host instead of a fraction of a dp short */
+      #game canvas {
+        width: 100% !important;
+        height: 100% !important;
       }
     </style>
   </head>

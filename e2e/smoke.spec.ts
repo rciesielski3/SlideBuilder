@@ -459,3 +459,34 @@ test.describe('result banners', () => {
     await expectMenu(page, { scene: 'menu', screen: 'worldMap' });
   });
 });
+
+test.describe('on a dense screen', () => {
+  test.use({ deviceScaleFactor: 2.625 });
+
+  test('draws the canvas in device pixels while layout and touch stay in dp', async ({ page }) => {
+    await page.goto('/');
+    await expectMenu(page, { scene: 'menu', screen: 'home' });
+    const sizes = await page.evaluate(() => {
+      const canvas = document.querySelector('canvas');
+      if (!canvas) throw new Error('no canvas');
+      const box = canvas.getBoundingClientRect();
+      return {
+        ratio: window.devicePixelRatio,
+        pixels: { width: canvas.width, height: canvas.height },
+        shown: { width: box.width, height: box.height },
+        viewport: { width: window.innerWidth, height: window.innerHeight },
+      };
+    });
+    expect(sizes.ratio).toBeGreaterThan(1);
+    expect(sizes.shown.width).toBeCloseTo(sizes.viewport.width, 0);
+    expect(sizes.shown.height).toBeCloseTo(sizes.viewport.height, 0);
+    expect(sizes.pixels.width).toBeCloseTo(sizes.viewport.width * sizes.ratio, -1);
+    expect(sizes.pixels.height).toBeCloseTo(sizes.viewport.height * sizes.ratio, -1);
+
+    const play = (await menuState(page))?.items.find((i) => i.id === 'play');
+    expect(play).toBeDefined();
+    expect((play?.x ?? 0) + (play?.width ?? 0)).toBeLessThanOrEqual(sizes.viewport.width);
+    await tapMenu(page, 'play');
+    await expectMenu(page, { screen: 'worldMap' });
+  });
+});

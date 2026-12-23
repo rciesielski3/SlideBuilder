@@ -3,6 +3,7 @@ import type { Progress, WorldDef } from '../../core';
 import { readSafeArea, type Insets } from '../../platform/safeArea';
 import { publishState } from '../debugState';
 import { drawLayer } from '../drawMenu';
+import { dpSize, ratioOf, toDp } from '../utils/density';
 import { css, PALETTE, TEXT_SIZE, textStyle } from '../theme';
 import { HINT_EVENT } from './RideScene';
 import { handlesBack, type MenuEvent } from '../utils/menuFlow';
@@ -37,10 +38,11 @@ export class MenuScene extends Phaser.Scene {
     this.pools.base = [];
     this.pools.overlay = [];
     this.pressed = undefined;
+    this.cameras.main.setOrigin(0, 0).setZoom(ratioOf(this.scale));
     this.base = this.add.graphics().setDepth(DEPTH.base);
     this.overlay = this.add.graphics().setDepth(DEPTH.overlay);
     this.hint = this.add
-      .text(0, 0, '', { ...textStyle(TEXT_SIZE.label, PALETTE.star), align: 'center' })
+      .text(0, 0, '', { ...textStyle(TEXT_SIZE.label, PALETTE.star, ratioOf(this.scale)), align: 'center' })
       .setStroke(css(PALETTE.surface), HINT_STROKE)
       .setOrigin(0.5)
       .setDepth(DEPTH.overlayText);
@@ -65,7 +67,7 @@ export class MenuScene extends Phaser.Scene {
   }
 
   private get screenSize(): Size {
-    return { width: this.scale.width, height: this.scale.height };
+    return dpSize(this.scale);
   }
 
   private get progress(): Progress {
@@ -87,7 +89,7 @@ export class MenuScene extends Phaser.Scene {
       const text = pool[i] ?? this.add.text(0, 0, '').setDepth(depth);
       pool[i] = text;
       text
-        .setStyle({ ...textStyle(spec.size, spec.colour), align: 'center' })
+        .setStyle({ ...textStyle(spec.size, spec.colour, ratioOf(this.scale)), align: 'center' })
         .setOrigin(spec.originX, 0.5)
         .setPosition(spec.at.x, spec.at.y)
         .setText(spec.text)
@@ -135,12 +137,9 @@ export class MenuScene extends Phaser.Scene {
   }
 
   private readonly handlePress = (pointer: Phaser.Input.Pointer): void => {
+    const { x, y } = toDp(pointer, this.scale);
     const hit = (this.view.overlay ?? this.view.base).items.find(
-      ({ rect }) =>
-        pointer.x >= rect.x &&
-        pointer.x < rect.x + rect.width &&
-        pointer.y >= rect.y &&
-        pointer.y < rect.y + rect.height,
+      ({ rect }) => x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height,
     );
     this.pressed = hit?.event ? hit.id : undefined;
     if (this.pressed) this.render();
@@ -151,11 +150,11 @@ export class MenuScene extends Phaser.Scene {
     this.pressed = undefined;
     // a release whose press went to another scene (the Levels button of a result) must not act here
     if (!pressed) return;
-    if (!isTap(pointer)) {
+    if (!isTap(pointer, this.scale.zoom)) {
       this.render();
       return;
     }
-    const event = tapEvent(this.view, pointer);
+    const event = tapEvent(this.view, toDp(pointer, this.scale));
     if (event) this.apply(event);
     else this.render();
   };
