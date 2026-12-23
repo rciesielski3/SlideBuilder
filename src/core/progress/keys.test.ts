@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { rewardKey } from './recordResult';
-import { isOwned, keysAvailable, resetProgress, unlockWithKey } from './keys';
+import { addPack, isOwned, keysAvailable, replaceKnownPacks, resetProgress, unlockWithKey } from './keys';
 import { freshProgress, type Progress } from './schema';
 
 const keyable = ['skin:cap', 'skin:scarf'];
@@ -141,5 +141,29 @@ describe('resetProgress', () => {
     const copy = JSON.parse(JSON.stringify(p)) as typeof p;
     resetProgress(p);
     expect(p).toEqual(copy);
+  });
+});
+
+describe('addPack', () => {
+  it('adds a bought pack once and touches nothing else', () => {
+    const p = withState({ rewards: ['skin:cap'], keyUnlocked: ['skin:scarf'] });
+    const once = addPack(p, 'keys_3');
+    expect(once).toEqual({ ...p, packs: ['keys_3'] });
+    expect(addPack(once, 'keys_3')).toEqual(once);
+    expect(p.packs).toEqual([]);
+  });
+});
+
+describe('replaceKnownPacks', () => {
+  it('replaces the known packs with the owned ones and keeps ids it does not know', () => {
+    const p = withState({ packs: ['keys_1', 'keys_99', 'keys_all'], keyUnlocked: ['skin:cap'] });
+    expect(replaceKnownPacks(p, ['keys_3', 'keys_3', 'other'])).toEqual({ ...p, packs: ['keys_99', 'keys_3'] });
+  });
+
+  it('keeps a key-unlocked item owned and leaves no keys after a refund', () => {
+    const p = replaceKnownPacks(withState({ packs: ['keys_3'], keyUnlocked: ['skin:cap'] }), []);
+    expect(p.packs).toEqual([]);
+    expect(keysAvailable(p)).toBe(0);
+    expect(isOwned(p, 'skin:cap', keyable)).toBe(true);
   });
 });
