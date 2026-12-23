@@ -15,7 +15,7 @@ const COUNT_TEXT_OFFSET = 10;
 const BAR_HEIGHT = 12;
 const BAR_INSET = 16;
 // smaller than label so the longest English world name fits three cards across a 568 dp screen
-const CARD_NAME_SIZE = 16;
+const CARD_NAME_SIZE = 15;
 const CARD_ROWS = { name: 0.25, icon: 0.5, count: 0.68 } as const;
 const CELL_ROWS = { number: 0.3, stars: 0.7 } as const;
 
