@@ -28,7 +28,7 @@ export type Motion = (t: number) => Springs;
 
 export const DECK_SPRINGS: Springs = { torso: -0.02, arm: 0.7, arm2: 1.15 };
 const SPRING_STEP = 1 / 120;
-// springs keep moving past the end while the ragdoll is not ready; after this they are at rest
+// springs keep moving past the end while the ragdoll is not ready; a longer wait holds the last pose
 const HOLD_TAIL = 3;
 
 const RIDER_SCALE = 1.6;

@@ -174,7 +174,6 @@ const standing: Art = {
   },
 };
 
-/** The default look. */
 export const RIDER_ART: Readonly<Record<ArtName, Art>> = {
   arm2: capsule(0.1, 0.36, mix(PALETTE.arm, PALETTE.shade, 0.25)),
   leg: capsule(0.15, 0.44, PALETTE.legs),

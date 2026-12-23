@@ -16,6 +16,8 @@ interface Images {
   readonly ratio: number;
   readonly parts: Readonly<Record<PartName, Phaser.GameObjects.Image>>;
   readonly standing: Phaser.GameObjects.Image;
+  // setDepth queues a sort of the display list, so it runs only when this changes
+  layered?: 'seated' | 'ragdoll';
 }
 
 const keyOf = (name: ArtName): string => `rider:${name}`;
@@ -26,7 +28,8 @@ export class Rider {
   constructor(private readonly scene: Phaser.Scene) {}
 
   draw(figure: Figure, view: ViewTransform): void {
-    const { parts, standing, ratio } = this.prepare();
+    const images = this.prepare();
+    const { parts, standing, ratio } = images;
     const radius = riderRadius(view.scale);
     const scale = radius / (BAKE_RADIUS_DP * ratio);
     standing.setVisible(figure.kind === 'standing');
@@ -40,7 +43,11 @@ export class Rider {
     for (const name of DRAW_ORDER) {
       const pose = figure.parts[name];
       const at = view.toScreen(pose);
-      parts[name].setPosition(at.x, at.y).setRotation(-pose.angle).setScale(scale).setDepth(RIDER_DEPTH[figure.kind]);
+      parts[name].setPosition(at.x, at.y).setRotation(-pose.angle).setScale(scale);
+    }
+    if (images.layered !== figure.kind) {
+      for (const name of DRAW_ORDER) parts[name].setDepth(RIDER_DEPTH[figure.kind]);
+      images.layered = figure.kind;
     }
   }
 

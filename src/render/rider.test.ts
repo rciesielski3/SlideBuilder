@@ -16,19 +16,38 @@ interface FakeImage {
   position: [number, number];
   rotation: number;
   scale: number;
+  destroyed: boolean;
+  depthCalls: number;
 }
 
-const setup = (): { rider: Rider; images: FakeImage[]; keys: Set<string> } => {
+interface Setup {
+  rider: Rider;
+  images: FakeImage[];
+  keys: Set<string>;
+  screen: { zoom: number };
+}
+
+const setup = (): Setup => {
   const images: FakeImage[] = [];
   const keys = new Set<string>();
   const image = (_x: number, _y: number, key: string): object => {
-    const fake: FakeImage = { key, depth: 0, visible: true, position: [0, 0], rotation: 0, scale: 1 };
+    const fake: FakeImage = {
+      key,
+      depth: 0,
+      visible: true,
+      position: [0, 0],
+      rotation: 0,
+      scale: 1,
+      destroyed: false,
+      depthCalls: 0,
+    };
     images.push(fake);
     const self: object = new Proxy(fake, {
       get: (target, prop: string): unknown => {
         if (prop === 'setDepth')
           return (depth: number): object => {
             target.depth = depth;
+            target.depthCalls += 1;
             return self;
           };
         if (prop === 'setVisible')
@@ -56,20 +75,25 @@ const setup = (): { rider: Rider; images: FakeImage[]; keys: Set<string> } => {
             target.key = next;
             return self;
           };
+        if (prop === 'destroy')
+          return (): void => {
+            target.destroyed = true;
+          };
         return (): object => self;
       },
     });
     return self;
   };
+  const screen = { zoom: 0.5 };
   const scene = {
-    scale: { zoom: 0.5 },
+    scale: screen,
     textures: {
       addCanvas: (key: string): void => void keys.add(key),
       remove: (key: string): void => void keys.delete(key),
     },
     add: { image },
   };
-  return { rider: new Rider(scene as never), images, keys };
+  return { rider: new Rider(scene as never), images, keys, screen };
 };
 
 const [start] = buildTrack({ ...TRACK_START, pieces: [] });
@@ -163,5 +187,30 @@ describe('Rider', () => {
     expect(keys.size).toBe(7);
     rider.destroy();
     expect(keys.size).toBe(0);
+  });
+
+  it('sets the part depths only when the figure kind changes', () => {
+    const { rider, images } = setup();
+    const calls = (): number[] => images.slice(0, DRAW_ORDER.length).map((i) => i.depthCalls);
+    rider.draw(seated, view);
+    rider.draw(seated, view);
+    expect(calls()).toEqual(DRAW_ORDER.map(() => 1));
+    rider.draw({ kind: 'ragdoll', parts }, view);
+    rider.draw({ kind: 'ragdoll', parts }, view);
+    expect(calls()).toEqual(DRAW_ORDER.map(() => 2));
+  });
+
+  it('bakes again for a new pixel ratio and destroys the old images', () => {
+    const { rider, images, keys, screen } = setup();
+    rider.draw(seated, view);
+    const old = [...images];
+    screen.zoom = 0.25;
+    rider.draw(seated, view);
+    const fresh = images.slice(old.length);
+    expect(keys.size).toBe(7);
+    expect(old.every((i) => i.destroyed)).toBe(true);
+    expect(fresh).toHaveLength(old.length);
+    expect(fresh.some((i) => i.destroyed)).toBe(false);
+    expect(shown(fresh.slice(0, DRAW_ORDER.length))).toEqual(DRAW_ORDER.map((n) => [`rider:${n}`, RIDER_DEPTH.seated]));
   });
 });
