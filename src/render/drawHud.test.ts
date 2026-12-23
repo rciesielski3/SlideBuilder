@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { Outcome } from '../core';
+import type { Goal, Outcome } from '../core';
 import type { Gfx } from './draw';
-import { drawButtons, drawCard } from './drawHud';
+import { drawButtons, drawCard, drawGoalIcon } from './drawHud';
 import { PALETTE, UI } from './theme';
 import { faded } from './ui/face';
 import type { ButtonId } from './utils/flow';
@@ -213,5 +213,39 @@ describe('piece icons', () => {
   it('blends a disabled piece into the bar instead of drawing it see-through', () => {
     expect(strokes('bump', 0x2f7fe0, true)).toContain(faded(0x2f7fe0));
     expect(strokes('bump', 0x2f7fe0, true)).not.toContain(0x2f7fe0);
+  });
+});
+
+describe('goal icons', () => {
+  const calls = (type: Goal['type']): unknown[][] =>
+    record((gfx) => {
+      const goals = {
+        finish: { type: 'finish' },
+        minHops: { type: 'minHops', value: 2 },
+        minTopSpeed: { type: 'minTopSpeed', value: 8 },
+        landOnFeet: { type: 'landOnFeet' },
+        maxTime: { type: 'maxTime', value: 5 },
+        minScore: { type: 'minScore', value: 400 },
+      } satisfies Record<Goal['type'], Goal>;
+      drawGoalIcon(gfx, goals[type], { x: 12, y: 24 });
+    });
+  const TYPES: readonly Goal['type'][] = ['finish', 'minHops', 'minTopSpeed', 'landOnFeet', 'maxTime', 'minScore'];
+
+  it('draws a different icon for every goal type', () => {
+    expect(new Set(TYPES.map((type) => JSON.stringify(calls(type)))).size).toBe(TYPES.length);
+  });
+
+  it('draws every goal icon in navy ink', () => {
+    for (const type of TYPES) {
+      const colours = calls(type)
+        .filter(([name]) => name === 'lineStyle' || name === 'fillStyle')
+        .map(([name, ...args]) => (name === 'lineStyle' ? args[1] : args[0]));
+      expect(new Set(colours)).toEqual(new Set([PALETTE.ink]));
+    }
+  });
+
+  it('draws the score goal as an outline, so it is not mistaken for an earned star', () => {
+    expect(calls('minScore').filter(([name]) => name === 'fillPoints')).toEqual([]);
+    expect(calls('minScore').some(([name]) => name === 'strokePoints')).toBe(true);
   });
 });

@@ -1,4 +1,4 @@
-import type { Point } from '../../core';
+import type { Goal, Point } from '../../core';
 import { PALETTE } from '../theme';
 
 // a part without a colour takes the colour the icon is drawn in
@@ -21,6 +21,25 @@ const arc = (cx: number, cy: number, radius: number, from: number, to: number, s
   Array.from({ length: steps + 1 }, (_, i) => {
     const angle = (from + ((to - from) * i) / steps) * DEGREES;
     return pt(cx + Math.cos(angle) * radius, cy + Math.sin(angle) * radius);
+  });
+
+const quadratic = (from: Point, control: Point, to: Point): Point[] =>
+  Array.from({ length: STEPS + 1 }, (_, i) => {
+    const t = i / STEPS;
+    const u = 1 - t;
+    return pt(
+      u * u * from.x + 2 * u * t * control.x + t * t * to.x,
+      u * u * from.y + 2 * u * t * control.y + t * t * to.y,
+    );
+  });
+
+const STAR_INNER = 0.48;
+
+export const starPoints = (radius: number): Point[] =>
+  Array.from({ length: 10 }, (_, i) => {
+    const angle = -Math.PI / 2 + (i * Math.PI) / 5;
+    const r = i % 2 === 0 ? radius : radius * STAR_INNER;
+    return pt(Math.cos(angle) * r, Math.sin(angle) * r);
   });
 
 const line = (points: readonly Point[], width: number, closed = false): ShapePart => ({
@@ -101,3 +120,118 @@ export const TRASH_SHAPE: Shape = [
     colour: PALETTE.danger,
   },
 ];
+
+const flag: Shape = [
+  line(
+    polyline([
+      [-7, 10],
+      [-7, -10],
+    ]),
+    3,
+  ),
+  {
+    kind: 'fill',
+    points: polyline([
+      [-7, -10],
+      [8, -10],
+      [4, -5],
+      [8, 0],
+      [-7, 0],
+    ]),
+  },
+  line(
+    polyline([
+      [-7, -10],
+      [8, -10],
+      [4, -5],
+      [8, 0],
+      [-7, 0],
+    ]),
+    3,
+    true,
+  ),
+];
+
+const hops: Shape = [
+  line([...quadratic(pt(-15, 11), pt(-9, -13), pt(-2, 11)), ...quadratic(pt(-2, 11), pt(3, -5), pt(8, 3)).slice(1)], 4),
+  { kind: 'dot', at: pt(11, -6), radius: 5.5 },
+];
+
+const speed: Shape = [
+  line(arc(0, 4.9, 13.5, 157.8, 382.2), 4),
+  line(
+    polyline([
+      [0, 5],
+      [7, -3],
+    ]),
+    4,
+  ),
+  { kind: 'dot', at: pt(0, 5), radius: 2.4 },
+];
+
+const time: Shape = [
+  line(arc(0, 2, 10.5, 0, 360, 24), 4, true),
+  line(
+    polyline([
+      [0, -3],
+      [0, 2],
+      [4, 4.5],
+    ]),
+    3.2,
+  ),
+  line(
+    polyline([
+      [0, -11],
+      [0, -13],
+    ]),
+    3.6,
+  ),
+  line(
+    polyline([
+      [-4.5, -14],
+      [4.5, -14],
+    ]),
+    3.6,
+  ),
+];
+
+const feet: Shape = [
+  { kind: 'dot', at: pt(0, -8), radius: 4 },
+  {
+    kind: 'fill',
+    points: polyline([
+      [-2, -3],
+      [2, -3],
+      [2, 3],
+      [7, 10],
+      [3, 10],
+      [0, 5],
+      [-3, 10],
+      [-7, 10],
+      [-2, 3],
+    ]),
+  },
+  {
+    kind: 'fill',
+    points: polyline([
+      [-9, 10],
+      [9, 10],
+      [9, 12.5],
+      [-9, 12.5],
+    ]),
+  },
+];
+
+const score: Shape = [line(starPoints(12), 3, true)];
+
+// the goal slot is 14 dp wide between the icon centre and the text, so the 30 dp art is drawn smaller
+export const GOAL_ICON_SCALE = 0.7;
+
+export const GOAL_SHAPES: Readonly<Record<Goal['type'], Shape>> = {
+  finish: flag,
+  minHops: hops,
+  minTopSpeed: speed,
+  landOnFeet: feet,
+  maxTime: time,
+  minScore: score,
+};

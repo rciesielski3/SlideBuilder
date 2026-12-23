@@ -5,7 +5,7 @@ import { drawFace, faded } from './ui/face';
 import { mix } from './utils/colour';
 import type { ButtonId } from './utils/flow';
 import { BUTTON_ICONS, type IconId } from './utils/icons';
-import { PLAY_SHAPE, TRASH_SHAPE, UNDO_SHAPE, type Shape } from './utils/iconShapes';
+import { GOAL_ICON_SCALE, GOAL_SHAPES, PLAY_SHAPE, TRASH_SHAPE, UNDO_SHAPE, type Shape } from './utils/iconShapes';
 import type { Button, CardLayout, ConfirmLayout, Rect } from './utils/layout';
 import { pieceIcon } from './utils/pieceIcon';
 import type { Size } from './utils/view';
@@ -73,19 +73,19 @@ const drawPiece = (gfx: Gfx, kind: PieceKind, { x, y }: Point, colour: number, d
     .strokePoints(vectors(at.map((p) => ({ x: p.x, y: p.y - PIECE_SHEEN.lift }))));
 };
 
-const drawShape = (gfx: Gfx, shape: Shape, { x, y }: Point, colour: number, alpha: number): void => {
+const drawShape = (gfx: Gfx, shape: Shape, { x, y }: Point, colour: number, alpha: number, scale = 1): void => {
   for (const part of shape) {
     const tone = part.colour ?? colour;
-    const at = (p: Point): Point => ({ x: x + p.x, y: y + p.y });
+    const at = (p: Point): Point => ({ x: x + p.x * scale, y: y + p.y * scale });
     switch (part.kind) {
       case 'line':
-        gfx.lineStyle(part.width, tone, alpha).strokePoints(vectors(part.points.map(at)), part.closed);
+        gfx.lineStyle(part.width * scale, tone, alpha).strokePoints(vectors(part.points.map(at)), part.closed);
         break;
       case 'fill':
         gfx.fillStyle(tone, alpha).fillPoints(vectors(part.points.map(at)), true);
         break;
       case 'dot':
-        gfx.fillStyle(tone, alpha).fillCircle(x + part.at.x, y + part.at.y, part.radius);
+        gfx.fillStyle(tone, alpha).fillCircle(x + part.at.x * scale, y + part.at.y * scale, part.radius * scale);
     }
   }
 };
@@ -214,40 +214,5 @@ export const drawConfirm = (gfx: Gfx, screen: Size, { card }: ConfirmLayout): vo
 };
 
 export const drawGoalIcon = (gfx: Gfx, goal: Goal, centre: Point): void => {
-  const { x, y } = centre;
-  gfx.lineStyle(3, PALETTE.ink, 1);
-  switch (goal.type) {
-    case 'finish':
-      gfx.lineBetween(x - 6, y - 10, x - 6, y + 10);
-      polygon(gfx, centre, PALETTE.ink, 1, [
-        [-6, -10],
-        [10, -5],
-        [-6, 0],
-      ]);
-      return;
-    case 'minHops':
-      gfx.beginPath();
-      gfx.arc(x, y + 6, 10, Math.PI, 0).strokePath();
-      return;
-    case 'minTopSpeed':
-      gfx.lineBetween(x - 10, y - 7, x - 2, y).lineBetween(x - 2, y, x - 10, y + 7);
-      gfx.lineBetween(x + 1, y - 7, x + 9, y).lineBetween(x + 9, y, x + 1, y + 7);
-      return;
-    case 'landOnFeet':
-      gfx.fillStyle(PALETTE.ink, 1);
-      for (const dx of [-8, 2]) gfx.fillRect(x + dx, y - 3, 6, 12);
-      return;
-    case 'maxTime':
-      gfx.strokeCircle(x, y, 10);
-      gfx.lineBetween(x, y, x, y - 6).lineBetween(x, y, x + 5, y);
-      return;
-    case 'minScore':
-      polygon(
-        gfx,
-        centre,
-        PALETTE.star,
-        1,
-        STAR.map(([dx, dy]): [number, number] => [dx * 0.55, dy * 0.55]),
-      );
-  }
+  drawShape(gfx, GOAL_SHAPES[goal.type], centre, PALETTE.ink, 1, GOAL_ICON_SCALE);
 };
