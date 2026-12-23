@@ -1,6 +1,7 @@
 import type * as Phaser from 'phaser';
 import { STRINGS } from './strings';
-import { css, PALETTE, TEXT_SIZE, textStyle } from './theme';
+import { css, PALETTE, TEXT_SIZE, textStyle, UI } from './theme';
+import type { ButtonId } from './utils/flow';
 import type { Hud } from './utils/hud';
 import { outcomeRow, type CardLayout, type ConfirmLayout, type HudLayout } from './utils/layout';
 import type { Point } from '../core';
@@ -10,7 +11,13 @@ const HINT_STROKE = 4;
 
 export interface HudTexts {
   /** Returns where the outcome icon goes, next to the label just set. */
-  readonly update: (hud: Hud, layout: HudLayout, card: CardLayout, confirm: ConfirmLayout | undefined) => Point;
+  readonly update: (
+    hud: Hud,
+    layout: HudLayout,
+    card: CardLayout,
+    confirm: ConfirmLayout | undefined,
+    pressed?: ButtonId,
+  ) => Point;
   readonly setHint: (text: string) => void;
   readonly placeHint: (layout: HudLayout) => void;
 }
@@ -41,7 +48,9 @@ export const createHudTexts = (add: Phaser.GameObjects.GameObjectFactory, resolu
       layout: HudLayout,
       card: CardLayout,
       confirm: ConfirmLayout | undefined,
+      pressed?: ButtonId,
     ): Point => {
+      const pushed = (id: ButtonId): number => (id === pressed ? UI.press.shift : 0);
       const { x, y, width, height } = layout.speed;
       speed.setPosition(x + width - SPEED_PADDING, y + height / 2).setText(current);
       count
@@ -71,13 +80,16 @@ export const createHudTexts = (add: Phaser.GameObjects.GameObjectFactory, resolu
       for (const id of ['levels', 'build', 'next'] as const) {
         const button = card.buttons.find((b) => b.id === id);
         labels[id]
-          .setPosition((button?.x ?? 0) + (button?.width ?? 0) / 2, (button?.y ?? 0) + (button?.height ?? 0) / 2)
+          .setPosition(
+            (button?.x ?? 0) + (button?.width ?? 0) / 2,
+            (button?.y ?? 0) + (button?.height ?? 0) / 2 + pushed(id),
+          )
           .setText(result && button ? STRINGS[id] : '');
       }
       prompt.setPosition(confirm?.prompt.x ?? 0, confirm?.prompt.y ?? 0).setText(confirm ? STRINGS.clearPrompt : '');
       for (const id of ['cancel', 'confirm'] as const) {
         const at = confirm?.labels[id];
-        confirmLabels[id].setPosition(at?.x ?? 0, at?.y ?? 0).setText(confirm ? STRINGS[id] : '');
+        confirmLabels[id].setPosition(at?.x ?? 0, (at?.y ?? 0) + pushed(id)).setText(confirm ? STRINGS[id] : '');
       }
       return row.icon;
     },

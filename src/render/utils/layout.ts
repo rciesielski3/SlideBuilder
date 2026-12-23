@@ -2,9 +2,12 @@ import { PIECES, type PieceKind, type Point } from '../../core';
 import type { Insets } from '../../platform/safeArea';
 import type { ButtonId, FlowState } from './flow';
 import type { ResultButtonId } from './game';
+import { UI } from '../theme';
 import type { Size } from './view';
 
 export const BUTTON_SIZE = 64;
+export const TIGHT_BUTTON_SIZE = 56;
+export const MIN_TARGET = 48;
 export const RIDE_SIZE = 80;
 export const RIDE_GAP = 32;
 export const CLEAR_GAP = 16;
@@ -105,30 +108,37 @@ const floored = ({ top, right, bottom, left }: Insets): Insets => ({
   left: Math.max(MIN_INSET, left),
 });
 
+// Clear and the tools share one size: the roomy one while a single row of them fits, the tight one when it takes that to fit
+export const barButtonSize = (toolCount: number, usableWidth: number): number =>
+  [BUTTON_SIZE, TIGHT_BUTTON_SIZE].find(
+    (size) => usableWidth - size - CLEAR_GAP - RIDE_SIZE - RIDE_GAP >= toolCount * size + (toolCount - 1) * PADDING,
+  ) ?? BUTTON_SIZE;
+
 export const hudLayout = (screen: Size, safeArea: Insets, pieces: readonly PieceKind[] = ALL_PIECES): HudLayout => {
   const safe = floored(safeArea);
   const toolIds: readonly ButtonId[] = [...ALL_PIECES.filter((kind) => pieces.includes(kind)), 'undo'];
   const usable = screen.width - safe.left - safe.right;
+  const size = barButtonSize(toolIds.length, usable);
   // Clear sits alone at the left edge and Ride at the right, the tools share what is left between them
-  const toolLeft = safe.left + BUTTON_SIZE + CLEAR_GAP;
-  const toolArea = usable - BUTTON_SIZE - CLEAR_GAP - RIDE_SIZE - RIDE_GAP;
-  const oneRow = toolArea >= toolIds.length * BUTTON_SIZE + (toolIds.length - 1) * PADDING;
-  const fitting = Math.floor((toolArea + PADDING) / (BUTTON_SIZE + PADDING));
+  const toolLeft = safe.left + size + CLEAR_GAP;
+  const toolArea = usable - size - CLEAR_GAP - RIDE_SIZE - RIDE_GAP;
+  const oneRow = toolArea >= toolIds.length * size + (toolIds.length - 1) * PADDING;
+  const fitting = Math.floor((toolArea + PADDING) / (size + PADDING));
   const columns = oneRow ? toolIds.length : Math.min(fitting, Math.ceil(toolIds.length / 2));
   const rows = Math.ceil(toolIds.length / columns);
-  const gap = Math.min(MAX_GAP, (toolArea - columns * BUTTON_SIZE) / (columns - 1));
-  const gridWidth = columns * BUTTON_SIZE + (columns - 1) * gap;
-  const gridHeight = rows * BUTTON_SIZE + (rows - 1) * PADDING;
+  const gap = Math.min(MAX_GAP, (toolArea - columns * size) / (columns - 1));
+  const gridWidth = columns * size + (columns - 1) * gap;
+  const gridHeight = rows * size + (rows - 1) * PADDING;
   const barHeight = Math.max(gridHeight, RIDE_SIZE);
-  const barTop = screen.height - safe.bottom - barHeight;
+  const barTop = screen.height - safe.bottom - UI.lip - barHeight;
   const gridX = toolLeft + (toolArea - gridWidth) / 2;
   const gridY = barTop + (barHeight - gridHeight) / 2;
   const clearButton: Button = {
     id: 'clear',
     x: safe.left,
-    y: barTop + (barHeight - BUTTON_SIZE) / 2,
-    width: BUTTON_SIZE,
-    height: BUTTON_SIZE,
+    y: barTop + (barHeight - size) / 2,
+    width: size,
+    height: size,
   };
   const ride: Button = {
     id: 'ride',
@@ -171,10 +181,10 @@ export const hudLayout = (screen: Size, safeArea: Insets, pieces: readonly Piece
     barButtons: [
       ...toolIds.map((id, i) => ({
         id,
-        x: gridX + (i % columns) * (BUTTON_SIZE + gap),
-        y: gridY + Math.floor(i / columns) * (BUTTON_SIZE + PADDING),
-        width: BUTTON_SIZE,
-        height: BUTTON_SIZE,
+        x: gridX + (i % columns) * (size + gap),
+        y: gridY + Math.floor(i / columns) * (size + PADDING),
+        width: size,
+        height: size,
       })),
       clearButton,
       ride,
