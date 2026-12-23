@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import { describe, expect, it, vi, type Mock } from 'vitest';
 import { addPack, freshProgress, isOwned, keysAvailable, replaceKnownPacks, type Progress } from '../core/progress';
 import {
@@ -62,11 +63,11 @@ const apply = (progress: Progress, outcome: BuyOutcome | SyncOutcome): Progress 
 const paid: Progress = { ...freshProgress(), packs: ['keys_3'], keyUnlocked: ['skin:cap'] };
 
 describe('buy', () => {
-  it('grants the bought pack as a non-consumable acknowledged one-time product', async () => {
+  it.each(['keys_1', 'keys_3', 'keys_all'])('buys %s as a non-consumable acknowledged product', async (productId) => {
     const plugin = fakePlugin();
-    expect(await onAndroid(plugin).buy('keys_3')).toEqual({ status: 'purchased', packId: 'keys_3' });
+    expect(await onAndroid(plugin).buy(productId)).toEqual({ status: 'purchased', packId: productId });
     expect(plugin.purchaseProduct).toHaveBeenCalledWith({
-      productIdentifier: 'keys_3',
+      productIdentifier: productId,
       productType: 'inapp',
       isConsumable: false,
       autoAcknowledgePurchases: true,
@@ -164,6 +165,17 @@ describe('buy of an already owned item', () => {
     expect(await onAndroid(owned(record('keys_1'))).buy('keys_3')).toEqual({ status: 'failed' });
   });
 
+  it('discards a list requested before the owned item was granted', async () => {
+    const list = deferred<{ purchases: PurchaseRecord[] }>();
+    const plugin = owned(record('keys_3'));
+    plugin.getPurchases.mockReturnValueOnce(list.promise);
+    const purchases = onAndroid(plugin);
+    const syncing = purchases.sync();
+    expect(await purchases.buy('keys_3')).toEqual({ status: 'purchased', packId: 'keys_3' });
+    list.resolve({ purchases: [] });
+    expect(await syncing).toEqual({ status: 'stale' });
+  });
+
   it('is unavailable when the purchase list cannot be read', async () => {
     const plugin = owned();
     plugin.getPurchases.mockRejectedValue(rejection('QUERY_PURCHASES_FAILED'));
@@ -222,6 +234,21 @@ describe('sync', () => {
     ]);
   });
 
+  it('does not acknowledge a product it does not sell', async () => {
+    const plugin = owning(record('keys_99', { isAcknowledged: false }));
+    await onAndroid(plugin).sync();
+    expect(plugin.acknowledgePurchase).not.toHaveBeenCalled();
+  });
+
+  it('leaves no unhandled rejection when an acknowledge fails', async () => {
+    const plugin: PurchasesPluginLike = {
+      ...owning(record('keys_1', { isAcknowledged: false })),
+      // A vi.fn would observe the rejection itself and hide a missing handler.
+      acknowledgePurchase: () => Promise.reject(rejection('ERROR')),
+    };
+    expect(await onAndroid(plugin).sync()).toEqual({ status: 'synced', packs: ['keys_1'] });
+  });
+
   it('returns the packs even if an acknowledge is never answered', async () => {
     const plugin = owning(record('keys_1', { isAcknowledged: false }));
     plugin.acknowledgePurchase.mockReturnValue(never());
@@ -252,6 +279,40 @@ describe('sync', () => {
     expect(outcome).toEqual({ status: 'stale' });
     expect(progress.packs).toEqual(['keys_3']);
   });
+
+  it('applies a list requested after a purchase, so a later refund takes the pack away', async () => {
+    const purchases = onAndroid(fakePlugin());
+    const bought = apply(freshProgress(), await purchases.buy('keys_3'));
+    const outcome = await purchases.sync();
+    expect(outcome).toEqual({ status: 'synced', packs: [] });
+    expect(apply(bought, outcome).packs).toEqual([]);
+  });
+
+  it.each(['USER_CANCELED', 'PURCHASE_PENDING', 'NETWORK_ERROR'])(
+    'keeps a list in flight when a purchase ends with %s',
+    async (code) => {
+      const list = deferred<{ purchases: PurchaseRecord[] }>();
+      const plugin = rejectingBuy(code);
+      plugin.getPurchases.mockReturnValueOnce(list.promise);
+      const purchases = onAndroid(plugin);
+      const syncing = purchases.sync();
+      await purchases.buy('keys_3');
+      list.resolve({ purchases: [record('keys_1')] });
+      expect(await syncing).toEqual({ status: 'synced', packs: ['keys_1'] });
+    },
+  );
+
+  it('keeps a list in flight when a purchase returns as not yet paid', async () => {
+    const list = deferred<{ purchases: PurchaseRecord[] }>();
+    const plugin = fakePlugin();
+    plugin.getPurchases.mockReturnValueOnce(list.promise);
+    plugin.purchaseProduct.mockResolvedValue(record('keys_3', { purchaseState: '2' }));
+    const purchases = onAndroid(plugin);
+    const syncing = purchases.sync();
+    await purchases.buy('keys_3');
+    list.resolve({ purchases: [] });
+    expect(await syncing).toEqual({ status: 'synced', packs: [] });
+  });
 });
 
 describe('without Google Play', () => {
@@ -271,5 +332,14 @@ describe('without Google Play', () => {
     const plugin = fakePlugin();
     expect(await createPurchases(plugin).sync()).toEqual({ status: 'unavailable' });
     expect(plugin.getPurchases).not.toHaveBeenCalled();
+  });
+});
+
+describe('on Android', () => {
+  it('uses Play by default', async () => {
+    const platform = vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('android');
+    const plugin = owning(record('keys_1'));
+    expect(await createPurchases(plugin).sync()).toEqual({ status: 'synced', packs: ['keys_1'] });
+    platform.mockRestore();
   });
 });
