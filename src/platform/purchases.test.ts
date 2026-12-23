@@ -338,8 +338,11 @@ describe('without Google Play', () => {
 describe('on Android', () => {
   it('uses Play by default', async () => {
     const platform = vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('android');
-    const plugin = owning(record('keys_1'));
-    expect(await createPurchases(plugin).sync()).toEqual({ status: 'synced', packs: ['keys_1'] });
-    platform.mockRestore();
+    try {
+      const plugin = owning(record('keys_1'));
+      expect(await createPurchases(plugin).sync()).toEqual({ status: 'synced', packs: ['keys_1'] });
+    } finally {
+      platform.mockRestore();
+    }
   });
 });

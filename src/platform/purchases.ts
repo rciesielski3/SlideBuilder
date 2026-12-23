@@ -24,7 +24,7 @@ export interface Purchases {
   buy(productId: string): Promise<BuyOutcome>;
 }
 
-// Java sends Purchase.PurchaseState (PURCHASED = 1), whatever the plugin typings say.
+// Java sends Purchase.PurchaseState: the typings are right that "1" is purchased, but pending is "2", not "0".
 const PURCHASED = '1';
 
 const UNAVAILABLE_CODES: readonly unknown[] = [
