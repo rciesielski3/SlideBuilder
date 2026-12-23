@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildTrack, TRACK_START, type TrackNode } from '../core';
 import { WORLDS } from '../content/worlds';
-import { Backdrop } from './backdrop';
+import { Backdrop, DEPTH } from './backdrop';
 import { PLANES } from './utils/planes';
 import { buildView } from './utils/view';
 
@@ -46,11 +46,28 @@ interface Setup {
   scene: { scale: { zoom: number } };
   added: string[];
   removed: string[];
+  depths: Map<string, number>;
 }
 
 const setup = (zoom = 0.5): Setup => {
   const added: string[] = [];
   const removed: string[] = [];
+  const depths = new Map<string, number>();
+  const image = (_x: number, _y: number, key: string): object => {
+    const self: object = new Proxy(
+      {},
+      {
+        get: (_target, prop: string): unknown =>
+          prop === 'setDepth'
+            ? (depth: number): object => {
+                depths.set(key, depth);
+                return self;
+              }
+            : (): object => self,
+      },
+    );
+    return self;
+  };
   const scene = {
     scale: { zoom },
     cameras: { main: { setBackgroundColor: vi.fn() } },
@@ -62,9 +79,9 @@ const setup = (zoom = 0.5): Setup => {
         removed.push(key);
       },
     },
-    add: { tileSprite: chain, rectangle: chain, image: chain },
+    add: { tileSprite: chain, rectangle: chain, image },
   };
-  return { backdrop: new Backdrop(scene as never), scene, added, removed };
+  return { backdrop: new Backdrop(scene as never), scene, added, removed, depths };
 };
 
 const drawOn = (backdrop: Backdrop, themeId: string, nodes: TrackNode[], screen = SCREEN): void => {
@@ -98,6 +115,16 @@ describe('Backdrop textures', () => {
       'backdrop:track:back:1',
       'backdrop:track:front:1',
     ]);
+  });
+
+  it('puts the far wall behind the near wall, so that the rider fits between them', () => {
+    const { backdrop, depths } = setup();
+    drawOn(backdrop, themeOfWorld(0), nodes);
+    expect([depths.get('backdrop:track:back:1'), depths.get('backdrop:track:front:1')]).toEqual([
+      DEPTH.trackBack,
+      DEPTH.trackFront,
+    ]);
+    expect(DEPTH.trackFront).toBeGreaterThan(DEPTH.trackBack);
   });
 
   it('paints the background and the tower once while the camera pans and the track does not change', () => {
