@@ -39,7 +39,7 @@ const publishState = vi.hoisted(() =>
 );
 
 const insets = vi.hoisted(() => ({ top: 0, right: 0, bottom: 0, left: 0 }));
-const world = vi.hoisted(() => ({ drawRider: vi.fn() }));
+const riders = vi.hoisted(() => [] as { draw: ReturnType<typeof vi.fn>; destroy: ReturnType<typeof vi.fn> }[]);
 const draw = vi.hoisted(() => ({
   drawButtons:
     vi.fn<
@@ -60,7 +60,15 @@ vi.mock('../debugState', () => ({
   logRagdollTime: vi.fn(),
   logRagdollWorkerError: vi.fn(),
 }));
-vi.mock('../draw', () => world);
+vi.mock('../rider', () => ({
+  Rider: class {
+    draw = vi.fn();
+    destroy = vi.fn();
+    constructor() {
+      riders.push(this);
+    }
+  },
+}));
 const backdrops = vi.hoisted(() => [] as { draw: ReturnType<typeof vi.fn> }[]);
 vi.mock('../backdrop', () => ({
   Backdrop: class {
@@ -726,12 +734,18 @@ describe('RideScene', () => {
     expect(pressed()).toBeUndefined();
   });
 
-  it('paints the opaque strips over the track and the rider', () => {
+  it('seats the rider on the deck while building, then draws it riding and ragdolled', async () => {
     const scene = start();
-    tap(scene, 'straight', 'ride');
-    for (const under of [world.drawRider]) {
-      expect(under.mock.invocationCallOrder.at(-1)).toBeLessThan(draw.drawStrips.mock.invocationCallOrder.at(-1) ?? 0);
-    }
+    const figure = (): string | undefined => (riders.at(-1)?.draw.mock.lastCall?.[0] as { kind: string }).kind;
+    expect(figure()).toBe('seated');
+    tap(scene, ...CRASH_PIECES, 'ride');
+    expect(figure()).toBe('seated');
+    await vi.waitFor(() => {
+      scene.update(0, 2000);
+      expect(figure()).toBe('ragdoll');
+    });
+    scene.events.emit('shutdown');
+    expect(riders.at(-1)?.destroy).toHaveBeenCalledOnce();
   });
 
   it('shows the score and the checklist, then goes back to build with the track kept', () => {

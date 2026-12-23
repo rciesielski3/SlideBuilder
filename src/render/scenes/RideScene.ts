@@ -20,10 +20,10 @@ import { WORLDS } from '../../content/worlds';
 import { readSafeArea, type Insets } from '../../platform/safeArea';
 import { logRagdollTime, logRagdollWorkerError, logRideTime, publishState } from '../debugState';
 import { Backdrop } from '../backdrop';
-import { drawRider } from '../draw';
 import { drawButtons, drawCard, drawConfirm, drawGoalIcon, drawPanel, drawStrips } from '../drawHud';
 import { createHudTexts, type HudTexts } from '../hudTexts';
 import { dpSize, ratioOf, toDp } from '../utils/density';
+import { Rider } from '../rider';
 import { STRINGS } from '../strings';
 import type { DebugBanner } from '../debugTypes';
 import { hudText, resultBanners } from '../utils/hud';
@@ -42,8 +42,9 @@ import {
   type Button,
 } from '../utils/layout';
 import { prepareRide } from '../utils/prepareRide';
+import { deckFigure, figureAt, rideMotion, type Motion } from '../utils/riderPose';
 import { isTap } from '../utils/tap';
-import { buildView, focusOf, playbackCamera, poseOf, type Size } from '../utils/view';
+import { buildView, focusOf, playbackCamera, type Size } from '../utils/view';
 
 const BUILD_MARGIN_PX = 24;
 const PLAY_MARGIN_PX = 24;
@@ -84,6 +85,9 @@ export class RideScene extends Phaser.Scene {
   private safeArea: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
   private readonly camera = playbackCamera();
   private backdrop: Backdrop | undefined;
+  private rider: Rider | undefined;
+  private motion: { readonly ride: DraftRun['ride']; readonly at: Motion } | undefined;
+  private holdSeconds = 0;
   private drafted: { draft: TrackDraft; context: LevelContext; nodes: readonly TrackNode[] } | undefined;
   private gfx: Phaser.GameObjects.Graphics | undefined;
   private modal: Phaser.GameObjects.Graphics | undefined;
@@ -128,10 +132,12 @@ export class RideScene extends Phaser.Scene {
     this.readinessMarginMs = undefined;
     this.holdPoseFallback = false;
     this.holdPoseFallbackFrames = 0;
+    this.holdSeconds = 0;
     this.runToken += 1;
     this.pressed = undefined;
     this.rideTappedAt = undefined;
     this.backdrop = new Backdrop(this);
+    this.rider = new Rider(this);
     this.gfx = this.add.graphics();
     this.modal = this.add.graphics();
     this.cameras.main.setOrigin(0, 0).setZoom(ratioOf(this.scale));
@@ -149,6 +155,8 @@ export class RideScene extends Phaser.Scene {
       this.ragdollWorker = undefined;
       this.backdrop?.destroy();
       this.backdrop = undefined;
+      this.rider?.destroy();
+      this.rider = undefined;
       this.input.off('pointerdown', this.handlePress);
       this.input.off('pointerup', this.handleTap);
       this.input.off('pointerupoutside', this.release);
@@ -182,6 +190,7 @@ export class RideScene extends Phaser.Scene {
           if (previous.run.crash === undefined) {
             this.holdPoseFallback = true;
             this.holdPoseFallbackFrames += 1;
+            this.holdSeconds += deltaMs / 1000;
             timingChanged = true;
           }
         }
@@ -226,6 +235,7 @@ export class RideScene extends Phaser.Scene {
       this.readinessMarginMs = undefined;
       this.holdPoseFallback = false;
       this.holdPoseFallbackFrames = 0;
+      this.holdSeconds = 0;
       logRideTime(this.rideMs);
     }
     if (nextApp.progress !== this.app.progress) void this.deps.save(nextApp.progress);
@@ -326,9 +336,14 @@ export class RideScene extends Phaser.Scene {
     return this.drafted.nodes;
   }
 
+  private motionOf(ride: DraftRun['ride']): Motion {
+    if (this.motion?.ride !== ride) this.motion = { ride, at: rideMotion(ride) };
+    return this.motion.at;
+  }
+
   private render(): void {
-    const { gfx, modal, backdrop, state, safeArea } = this;
-    if (!gfx || !modal || !backdrop) return;
+    const { gfx, modal, backdrop, rider, state, safeArea } = this;
+    if (!gfx || !modal || !backdrop || !rider) return;
     const themeId = this.deps.worlds.find((w) => w.id === state.session.ref.worldId)?.theme;
     if (themeId === undefined) throw new Error(`unknown world ${state.session.ref.worldId}`);
     const screen = this.screenSize;
@@ -339,19 +354,18 @@ export class RideScene extends Phaser.Scene {
       const nodes = this.draftNodes(state.draft, state.session.context);
       const view = buildView(nodes, screen, worldInsets(state.screen, layout, BUILD_MARGIN_PX));
       backdrop.draw(themeId, view, nodes, screen, state.draft.pieces);
+      const [start] = nodes;
+      if (start) rider.draw(deckFigure(start, view.scale), view);
     } else {
       const { nodes, ride, crash } = state.run;
       const settled = needsRagdoll(ride) && !crash ? ride.time : Number.POSITIVE_INFINITY;
-      const playback = playbackAt(
-        ride,
-        crash,
-        state.screen === 'playing' ? state.elapsed : settled,
-        state.run.params.gravity,
-      );
+      const elapsed = state.screen === 'playing' ? state.elapsed : settled;
+      const playback = playbackAt(ride, crash, elapsed, state.run.params.gravity);
       const insets = worldInsets(state.screen, layout, PLAY_MARGIN_PX);
       const view = this.camera(state.run, screen, insets, focusOf(playback));
       backdrop.draw(themeId, view, nodes, screen, state.draft.pieces);
-      drawRider(gfx, view, poseOf(playback));
+      const figure = { ride, crash, motion: this.motionOf(ride) };
+      rider.draw(figureAt(figure, playback, elapsed, this.holdSeconds, view.scale), view);
     }
     drawStrips(gfx, hudStrips(state.screen, layout));
 

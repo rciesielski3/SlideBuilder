@@ -1,0 +1,125 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildTrack, TRACK_START } from '../core';
+import { Rider, RIDER_DEPTH } from './rider';
+import { deckFigure, DRAW_ORDER, type Figure } from './utils/riderPose';
+import type { ViewTransform } from './utils/view';
+
+vi.mock('phaser', () => ({}));
+
+const view: ViewTransform = { scale: 30, toScreen: ({ x, y }) => ({ x: x * 30, y: -y * 30 }) };
+
+interface FakeImage {
+  key: string;
+  depth: number;
+  visible: boolean;
+}
+
+const setup = (): { rider: Rider; images: FakeImage[]; keys: Set<string> } => {
+  const images: FakeImage[] = [];
+  const keys = new Set<string>();
+  const image = (_x: number, _y: number, key: string): object => {
+    const fake = { key, depth: 0, visible: true };
+    images.push(fake);
+    const self: object = new Proxy(fake, {
+      get: (target, prop: string): unknown => {
+        if (prop === 'setDepth')
+          return (depth: number): object => {
+            target.depth = depth;
+            return self;
+          };
+        if (prop === 'setVisible')
+          return (visible: boolean): object => {
+            target.visible = visible;
+            return self;
+          };
+        if (prop === 'setTexture')
+          return (next: string): object => {
+            target.key = next;
+            return self;
+          };
+        return (): object => self;
+      },
+    });
+    return self;
+  };
+  const scene = {
+    scale: { zoom: 0.5 },
+    textures: {
+      addCanvas: (key: string): void => void keys.add(key),
+      remove: (key: string): void => void keys.delete(key),
+    },
+    add: { image },
+  };
+  return { rider: new Rider(scene as never), images, keys };
+};
+
+const [start] = buildTrack({ ...TRACK_START, pieces: [] });
+if (!start) throw new Error('no start node');
+const seated = deckFigure(start, view.scale);
+const parts = seated.kind === 'standing' ? undefined : seated.parts;
+if (!parts) throw new Error('no parts');
+
+const shown = (images: FakeImage[]): [string, number][] => images.filter((i) => i.visible).map((i) => [i.key, i.depth]);
+
+class FakePath {
+  ellipse(): void {
+    return;
+  }
+}
+
+beforeEach(() => {
+  vi.stubGlobal('document', {
+    createElement: (): object => ({
+      getContext: (): object => ({
+        scale: vi.fn(),
+        setTransform: vi.fn(),
+        clearRect: vi.fn(),
+        translate: vi.fn(),
+        fill: vi.fn(),
+        stroke: vi.fn(),
+      }),
+    }),
+  });
+  vi.stubGlobal('Path2D', FakePath);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('Rider', () => {
+  it('layers the rider between the track walls while seated and above them once off the slide', () => {
+    // the track images sit at -3 and -2, the HUD graphics at 0
+    expect(RIDER_DEPTH.seated).toBeGreaterThan(-3);
+    expect(RIDER_DEPTH.seated).toBeLessThan(-2);
+    for (const depth of [RIDER_DEPTH.ragdoll, RIDER_DEPTH.standing]) {
+      expect(depth).toBeGreaterThan(-2);
+      expect(depth).toBeLessThan(0);
+    }
+  });
+
+  it('shows the parts for a seated or ragdoll figure and only the standing art after a landing', () => {
+    const { rider, images } = setup();
+    rider.draw(seated, view);
+    expect(shown(images)).toEqual(DRAW_ORDER.map((n) => [`rider:${n}`, RIDER_DEPTH.seated]));
+
+    rider.draw({ kind: 'ragdoll', parts }, view);
+    expect(shown(images)).toEqual(
+      DRAW_ORDER.map((n) => [n === 'head' ? 'rider:headSurprised' : `rider:${n}`, RIDER_DEPTH.ragdoll]),
+    );
+
+    const standing: Figure = { kind: 'standing', at: start };
+    rider.draw(standing, view);
+    expect(shown(images)).toEqual([['rider:standing', RIDER_DEPTH.standing]]);
+  });
+
+  it('bakes the art once and removes it on destroy', () => {
+    const { rider, images, keys } = setup();
+    rider.draw(seated, view);
+    rider.draw(seated, view);
+    expect(images).toHaveLength(DRAW_ORDER.length + 1);
+    expect(keys.size).toBe(7);
+    rider.destroy();
+    expect(keys.size).toBe(0);
+  });
+});

@@ -16,7 +16,8 @@ const paints = vi.hoisted(() => {
     paintSun: factory(),
     paintTower: factory(),
     paintProps: factory(),
-    paintTrack: factory(),
+    paintTrackBack: factory(),
+    paintTrackFront: factory(),
   };
 });
 
@@ -87,20 +88,23 @@ afterEach(() => {
 });
 
 describe('Backdrop textures', () => {
-  it('builds exactly one texture per plane plus sun, tower, props and the first track image', () => {
+  it('builds exactly one texture per plane plus sun, tower, props and the two first track images', () => {
     const { backdrop, added } = setup();
     drawOn(backdrop, themeOfWorld(0), nodes);
     expect(added.filter((k) => PLANES.some((p) => k === `backdrop:${p.id}`))).toHaveLength(PLANES.length);
     expect(PLANES).toHaveLength(5);
     expect(added).toEqual(expect.arrayContaining(['backdrop:sun', 'backdrop:tower', 'backdrop:props']));
-    expect(added.filter((k) => k.startsWith('backdrop:track'))).toHaveLength(1);
+    expect(added.filter((k) => k.startsWith('backdrop:track'))).toEqual([
+      'backdrop:track:back:1',
+      'backdrop:track:front:1',
+    ]);
   });
 
   it('paints the background and the tower once while the camera pans and the track does not change', () => {
     const { backdrop } = setup();
     drawOn(backdrop, themeOfWorld(0), nodes);
     const counts = (): number[] =>
-      [paints.paintClouds, paints.paintTower, paints.paintTrack].map((f) => f.mock.calls.length);
+      [paints.paintClouds, paints.paintTower, paints.paintTrackBack].map((f) => f.mock.calls.length);
     const first = counts();
     for (const width of [640, 700, 844]) drawOn(backdrop, themeOfWorld(0), nodes, { width, height: 360 });
     const view = buildView(nodes, SCREEN, INSETS);
@@ -113,7 +117,8 @@ describe('Backdrop textures', () => {
     const { backdrop } = setup();
     drawOn(backdrop, themeOfWorld(0), nodes);
     drawOn(backdrop, themeOfWorld(0), nodesOf('straight'));
-    expect(paints.paintTrack).toHaveBeenCalledTimes(2);
+    expect(paints.paintTrackBack).toHaveBeenCalledTimes(2);
+    expect(paints.paintTrackFront).toHaveBeenCalledTimes(2);
     expect(paints.paintClouds).toHaveBeenCalledTimes(1);
     expect(paints.paintTower).toHaveBeenCalledTimes(1);
   });
@@ -123,7 +128,7 @@ describe('Backdrop textures', () => {
     drawOn(backdrop, themeOfWorld(0), nodes);
     drawOn(backdrop, themeOfWorld(1), nodes);
     expect(themeOfWorld(1)).not.toBe(themeOfWorld(0));
-    expect([paints.paintClouds, paints.paintTower, paints.paintTrack].map((f) => f.mock.calls.length)).toEqual([
+    expect([paints.paintClouds, paints.paintTower, paints.paintTrackBack].map((f) => f.mock.calls.length)).toEqual([
       2, 2, 2,
     ]);
   });
@@ -134,7 +139,8 @@ describe('Backdrop textures', () => {
     scene.scale.zoom = 0.25;
     drawOn(backdrop, themeOfWorld(0), nodes);
     expect(paints.paintClouds).toHaveBeenCalledTimes(2);
-    expect(paints.paintTrack).toHaveBeenCalledTimes(2);
+    expect(paints.paintTrackBack).toHaveBeenCalledTimes(2);
+    expect(paints.paintTrackFront).toHaveBeenCalledTimes(2);
   });
 
   it('fails loudly for an unknown theme', () => {
