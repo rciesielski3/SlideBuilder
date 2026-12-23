@@ -3,6 +3,8 @@ import type { Insets } from '../../platform/safeArea';
 import {
   buttonLayout,
   cardLayout,
+  barButtonSize,
+  BUTTON_SIZE,
   CLEAR_GAP,
   confirmLayout,
   hitButton,
@@ -11,8 +13,10 @@ import {
   hudStrips,
   levelSelectLayout,
   MIN_INSET,
+  MIN_TARGET,
   outcomeRow,
   RIDE_GAP,
+  TIGHT_BUTTON_SIZE,
   settingsLayout,
   worldInsets,
   worldMapLayout,
@@ -71,10 +75,10 @@ describe.each(cases)('HUD on a $width x $height screen with insets $safe', ({ wi
     expect(contains(hud.bottomBar, hud.barPanel)).toBe(true);
   });
 
-  it('keeps targets at least 64 px, apart and inside the safe area', () => {
+  it('keeps every target at least 48 dp, apart and inside the safe area', () => {
     for (const buttons of [hud.barButtons, cardButtons]) {
       buttons.forEach((b, i) => {
-        expect(Math.min(b.width, b.height)).toBeGreaterThanOrEqual(64);
+        expect(Math.min(b.width, b.height)).toBeGreaterThanOrEqual(MIN_TARGET);
         expect(contains(inSafeArea, b)).toBe(true);
         for (const other of buttons.slice(i + 1)) expect(overlap(b, other)).toBe(false);
       });
@@ -85,8 +89,12 @@ describe.each(cases)('HUD on a $width x $height screen with insets $safe', ({ wi
     const tools = hud.barButtons.filter((b) => b.id !== 'ride');
     const ride = hud.barButtons.find((b) => b.id === 'ride');
     if (!ride) throw new Error('no ride button');
-    expect(new Set(tools.map((b) => `${String(b.width)}x${String(b.height)}`))).toEqual(new Set(['64x64']));
-    expect(Math.min(ride.width, ride.height)).toBeGreaterThan(64);
+    const toolSize = tools[0]?.width ?? 0;
+    expect([BUTTON_SIZE, TIGHT_BUTTON_SIZE]).toContain(toolSize);
+    expect(new Set(tools.map((b) => `${String(b.width)}x${String(b.height)}`))).toEqual(
+      new Set([`${String(toolSize)}x${String(toolSize)}`]),
+    );
+    expect([ride.width, ride.height]).toEqual([80, 80]);
     expect(ride.x + ride.width).toBe(inSafeArea.x + inSafeArea.width);
     for (const b of tools) expect(ride.x - (b.x + b.width)).toBeGreaterThanOrEqual(RIDE_GAP);
     expect(overlap(ride, hud.barPanel)).toBe(false);
@@ -255,12 +263,12 @@ describe('piece grid', () => {
     ).size;
 
   it('wraps into rows instead of shrinking on a narrow screen', () => {
-    expect([rows(844), rows(560), rows(559), rows(390)]).toEqual([1, 1, 2, 3]);
+    expect([rows(844), rows(512), rows(511), rows(390)]).toEqual([1, 1, 2, 3]);
   });
 
   it('takes the bar height from the grid', () => {
-    expect(hudLayout({ width: 844, height: 390 }, none).bottomBar.height).toBe(96);
-    expect(hudLayout({ width: 390, height: 844 }, none).bottomBar.height).toBe(224);
+    expect(hudLayout({ width: 844, height: 390 }, none).bottomBar.height).toBe(102);
+    expect(hudLayout({ width: 390, height: 844 }, none).bottomBar.height).toBe(230);
   });
 });
 
@@ -335,8 +343,62 @@ describe('640 x 360 screen', () => {
     expect(x('undo')).toBeLessThan(x('ride'));
   });
 
+  it('keeps Clear and the tools at 64 dp and Ride at 80 dp with the four pieces', () => {
+    const sizes = hud.barButtons.map((b) => [b.id, b.width, b.height]);
+    expect(sizes).toEqual([
+      ['straight', 64, 64],
+      ['curve-down', 64, 64],
+      ['curve-up', 64, 64],
+      ['bump', 64, 64],
+      ['undo', 64, 64],
+      ['clear', 64, 64],
+      ['ride', 80, 80],
+    ]);
+  });
+
+  it('shrinks Clear and the tools to 56 dp when six pieces and undo only fit one row that way', () => {
+    expect(barButtonSize(7, 640 - 2 * MIN_INSET)).toBe(56);
+    expect(barButtonSize(6, 640 - 2 * MIN_INSET)).toBe(64);
+  });
+
   it('leaves room for the world above the bottom bar', () => {
     expect(hud.bottomBar.y - hud.topBar.height).toBeGreaterThanOrEqual(200);
+  });
+});
+
+describe('844 x 390 screen', () => {
+  const hud = hudLayout({ width: 844, height: 390 }, none);
+
+  it('keeps Clear and the tools at 64 dp and Ride at 80 dp, all on one row', () => {
+    expect(hud.barButtons.map((b) => b.width)).toEqual([64, 64, 64, 64, 64, 64, 80]);
+    expect(new Set(hud.barButtons.filter((b) => b.id !== 'ride').map((b) => b.y)).size).toBe(1);
+  });
+
+  it('keeps the tools at 64 dp even with six pieces and undo in one row', () => {
+    expect(barButtonSize(7, 844 - 2 * MIN_INSET)).toBe(64);
+  });
+
+  it('lifts the bar over the lip of the buttons so the lip of Ride is never cut', () => {
+    const ride = hud.barButtons.find((b) => b.id === 'ride');
+    expect(390 - ((ride?.y ?? 0) + (ride?.height ?? 0))).toBe(MIN_INSET + 6);
+  });
+});
+
+describe('every interactive rectangle', () => {
+  const size = { width: 640, height: 360 };
+  const insets = { top: 24, right: 0, bottom: 16, left: 48 };
+
+  it('is at least 48 dp on both sides, in the build bar, the dialogs and the menus', () => {
+    const rects: Rect[] = [
+      ...hudLayout(size, insets).barButtons,
+      ...confirmLayout(size, insets).buttons,
+      ...cardLayout(size, insets).buttons,
+      homeLayout(size, insets).play,
+      homeLayout(size, insets).settings,
+      worldMapLayout(size, insets, 3).header.back,
+      settingsLayout(size, insets).ok,
+    ];
+    for (const rect of rects) expect(Math.min(rect.width, rect.height)).toBeGreaterThanOrEqual(MIN_TARGET);
   });
 });
 
