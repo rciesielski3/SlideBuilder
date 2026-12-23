@@ -274,6 +274,23 @@ test('returns to the level select with Levels, keeps the earned stars and opens 
 });
 
 test.describe('menus', () => {
+  test('keeps the canvas hidden until its first frame, so the sky host shows instead of a black canvas', async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      const seen: string[] = [];
+      Object.assign(window, { canvasVisibility: seen });
+      new MutationObserver(() => {
+        const canvas = document.querySelector('canvas');
+        if (canvas && seen.length === 0) seen.push(getComputedStyle(canvas).visibility);
+      }).observe(document, { childList: true, subtree: true });
+    });
+    await page.goto('/');
+    await expectMenu(page, { scene: 'menu', screen: 'home' });
+    expect(await page.evaluate(() => (window as { canvasVisibility?: string[] }).canvasVisibility)).toEqual(['hidden']);
+    await expect.poll(() => page.locator('canvas').evaluate((c) => getComputedStyle(c).visibility)).toBe('visible');
+  });
+
   test('walks home, world map and level select, and starts level 1 in the ride scene', async ({ page }) => {
     await page.goto('/');
     await expectMenu(page, { scene: 'menu', screen: 'home' });

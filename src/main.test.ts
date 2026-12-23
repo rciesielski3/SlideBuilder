@@ -19,19 +19,29 @@ const mocks = vi.hoisted(() => ({
   loadUiFonts: vi.fn<(fonts: unknown) => Promise<void>>(),
   resizeCanvas: vi.fn<(width: number, height: number) => void>(),
   observe: vi.fn<(target: unknown) => void>(),
+  activeScenes: vi.fn<() => unknown[]>(),
 }));
 const fakeFonts = { load: vi.fn(), ready: Promise.resolve() };
 const host = { clientWidth: 862.857, clientHeight: 360 };
 let resizeCallback: (() => void) | undefined;
+const listeners = new Map<string, () => void>();
+const canvas = { style: { visibility: 'hidden' } };
 
 vi.mock('phaser', () => ({
   AUTO: 0,
   Scale: { NONE: 'none' },
   Scene: Object,
+  Core: { Events: { POST_RENDER: 'postrender' } },
   Game: class {
-    readonly events = { emit: mocks.emit };
-    readonly scale = { resize: mocks.resizeCanvas };
+    readonly canvas = canvas;
+    readonly events = {
+      emit: mocks.emit,
+      on: (name: string, fn: () => void): void => void listeners.set(name, fn),
+      off: (name: string): void => void listeners.delete(name),
+    };
+    readonly scale = { resize: mocks.resizeCanvas, width: 2265, height: 945 };
     readonly scene = {
+      getScenes: mocks.activeScenes,
       getScene: (key: string): { handleBack: () => boolean } => ({
         handleBack: (): boolean => mocks.handleBack(key),
       }),
@@ -71,6 +81,9 @@ beforeEach(async () => {
   vi.resetAllMocks();
   vi.resetModules();
   resizeCallback = undefined;
+  listeners.clear();
+  canvas.style.visibility = 'hidden';
+  Object.assign(host, { clientWidth: 862.857, clientHeight: 360 });
   vi.stubGlobal('document', {
     fonts: fakeFonts,
     getElementById: (id: string): unknown => (id === 'game' ? host : null),
@@ -120,6 +133,22 @@ describe('app bootstrap', () => {
     Object.assign(host, { clientWidth: 360, clientHeight: 862.857 });
     resizeCallback?.();
     expect(mocks.resizeCanvas).toHaveBeenCalledWith(945, 2265);
+  });
+
+  it('leaves the canvas buffer alone when the host size has not changed', () => {
+    resizeCallback?.();
+    expect(mocks.resizeCanvas).not.toHaveBeenCalled();
+  });
+
+  it('keeps the canvas hidden until a frame with a running scene has been drawn', () => {
+    expect(mocks.createGame).toHaveBeenCalledWith(expect.objectContaining({ canvasStyle: 'visibility: hidden' }));
+    mocks.activeScenes.mockReturnValue([]);
+    listeners.get('postrender')?.();
+    expect(canvas.style.visibility).toBe('hidden');
+    mocks.activeScenes.mockReturnValue([{}]);
+    listeners.get('postrender')?.();
+    expect(canvas.style.visibility).toBe('');
+    expect(listeners.has('postrender')).toBe(false);
   });
 
   it('paints the canvas with the theme background', () => {
