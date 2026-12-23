@@ -1,7 +1,8 @@
 import type { Goal, Outcome, PieceKind, Point } from '../core';
 import { vectors, type Gfx } from './draw';
 import { PALETTE, UI } from './theme';
-import { drawFace } from './ui/face';
+import { drawFace, faded } from './ui/face';
+import { mix } from './utils/colour';
 import type { ButtonId } from './utils/flow';
 import { BUTTON_ICONS, type IconId } from './utils/icons';
 import { PLAY_SHAPE, TRASH_SHAPE, UNDO_SHAPE, type Shape } from './utils/iconShapes';
@@ -38,6 +39,8 @@ const FILLS: Partial<Record<ButtonId, number>> = {
 export interface ButtonLook {
   readonly isDimmed: (id: ButtonId) => boolean;
   readonly pressed: ButtonId | undefined;
+  // the slide colour of the world, for the piece icons
+  readonly slide: number;
 }
 
 export const drawPanel = (gfx: Gfx, { x, y, width, height }: Rect): void => {
@@ -54,11 +57,20 @@ const polygon = (gfx: Gfx, { x, y }: Point, colour: number, alpha: number, offse
   gfx.fillStyle(colour, alpha).fillPoints(vectors(points), true);
 };
 
-const drawPiece = (gfx: Gfx, kind: PieceKind, { x, y }: Point, alpha: number): void => {
-  const points = pieceIcon(kind, ICON_SIZE).map((p) => ({ x: x + p.x - ICON_SIZE / 2, y: y + p.y - ICON_SIZE / 2 }));
-  gfx.lineStyle(6, PALETTE.track, alpha).strokePoints(vectors(points));
-  gfx.fillStyle(PALETTE.ink, alpha);
-  for (const end of [...points.slice(0, 1), ...points.slice(-1)]) gfx.fillCircle(end.x, end.y, 4);
+const PIECE_OUTLINE = 12;
+const PIECE_WIDTH = 7.5;
+const PIECE_SHEEN = { width: 1.8, lift: 1.6, mix: 0.5 };
+
+// a disabled piece is blended into the bar like the button behind it, because its outline would show through a translucent line
+const drawPiece = (gfx: Gfx, kind: PieceKind, { x, y }: Point, colour: number, dimmed: boolean): void => {
+  const at = pieceIcon(kind, ICON_SIZE).map((p) => ({ x: x + p.x - ICON_SIZE / 2, y: y + p.y - ICON_SIZE / 2 }));
+  const points = vectors(at);
+  const tone = (c: number): number => (dimmed ? faded(c) : c);
+  gfx.lineStyle(PIECE_OUTLINE, tone(PALETTE.ink), 1).strokePoints(points);
+  gfx.lineStyle(PIECE_WIDTH, tone(colour), 1).strokePoints(points);
+  gfx
+    .lineStyle(PIECE_SHEEN.width, tone(mix(colour, PALETTE.surface, PIECE_SHEEN.mix)), 1)
+    .strokePoints(vectors(at.map((p) => ({ x: p.x, y: p.y - PIECE_SHEEN.lift }))));
 };
 
 const drawShape = (gfx: Gfx, shape: Shape, { x, y }: Point, colour: number, alpha: number): void => {
@@ -78,7 +90,7 @@ const drawShape = (gfx: Gfx, shape: Shape, { x, y }: Point, colour: number, alph
   }
 };
 
-export const drawIcon = (gfx: Gfx, icon: IconId, centre: Point, alpha: number): void => {
+export const drawIcon = (gfx: Gfx, icon: IconId, centre: Point, alpha: number, slide: number = PALETTE.track): void => {
   const { x, y } = centre;
   switch (icon) {
     case 'play':
@@ -107,14 +119,14 @@ export const drawIcon = (gfx: Gfx, icon: IconId, centre: Point, alpha: number): 
       gfx.lineBetween(x - 12, y - 12, x + 12, y + 12).lineBetween(x - 12, y + 12, x + 12, y - 12);
       return;
     default:
-      drawPiece(gfx, icon, centre, alpha);
+      drawPiece(gfx, icon, centre, slide, alpha < 1);
   }
 };
 
 export const drawButtons = (
   gfx: Gfx,
   buttons: readonly Button[],
-  { isDimmed, pressed }: ButtonLook,
+  { isDimmed, pressed, slide }: ButtonLook,
   icons: Partial<Record<ButtonId, Point>> = {},
 ): void => {
   for (const { id, x, y, width, height } of buttons) {
@@ -126,7 +138,8 @@ export const drawButtons = (
       dimmed ? 'disabled' : id === pressed ? 'pressed' : 'active',
     );
     const icon = BUTTON_ICONS[id];
-    if (icon) drawIcon(gfx, icon, icons[id] ?? { x: x + width / 2, y: y + height / 2 }, dimmed ? DISABLED_ALPHA : 1);
+    if (icon)
+      drawIcon(gfx, icon, icons[id] ?? { x: x + width / 2, y: y + height / 2 }, dimmed ? DISABLED_ALPHA : 1, slide);
   }
 };
 

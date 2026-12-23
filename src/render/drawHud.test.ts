@@ -70,7 +70,7 @@ describe('button look', () => {
   const draw = (id: ButtonId, dimmed: boolean, pressed?: ButtonId): unknown[][] =>
     record((gfx) => {
       const button = { id, x: 0, y: 0, width: 64, height: 64 };
-      drawButtons(gfx, [button], { isDimmed: () => dimmed, pressed });
+      drawButtons(gfx, [button], { isDimmed: () => dimmed, pressed, slide });
     });
   const styles = (id: ButtonId, dimmed: boolean, pressed?: ButtonId): unknown[][] =>
     draw(id, dimmed, pressed).filter(([name]) => name === 'fillStyle' || name === 'lineStyle');
@@ -79,6 +79,7 @@ describe('button look', () => {
       .filter(([name]) => name === 'fillStyle')
       .map((call) => call[1]);
   const GLOSS = 0.55;
+  const slide = 0x2f7fe0;
 
   it.each(IDS)('draws an active %s button with a lip, a face and a gloss, nothing else translucent', (id) => {
     const alphas = styles(id, false).map((call) => call.at(-1));
@@ -187,5 +188,30 @@ describe('result card marks', () => {
         drawCard(gfx, screen, card, { outcome: 'flew-off', stars, goals: [] }, { x: 100, y: 50 });
       }).filter((call) => call[0] === 'fillStyle' && call[1] === PALETTE.star).length;
     expect([0, 1, 3].map(lit)).toEqual([0, 1, 3]);
+  });
+});
+
+describe('piece icons', () => {
+  const strokes = (kind: ButtonId, slide: number, dimmed = false): unknown[] =>
+    record((gfx) => {
+      drawButtons(gfx, [{ id: kind, x: 0, y: 0, width: 64, height: 64 }], {
+        isDimmed: () => dimmed,
+        pressed: undefined,
+        slide,
+      });
+    })
+      .filter(([name]) => name === 'lineStyle')
+      .map((call) => call[2]);
+
+  it('draws a piece in the slide colour of the world', () => {
+    expect(strokes('curve-down', 0x2f7fe0)).toContain(0x2f7fe0);
+    expect(strokes('curve-down', 0xe0392f)).toContain(0xe0392f);
+    expect(strokes('curve-down', 0xe0392f)).not.toContain(0x2f7fe0);
+    expect(strokes('curve-down', 0xe0392f)).not.toContain(PALETTE.track);
+  });
+
+  it('blends a disabled piece into the bar instead of drawing it see-through', () => {
+    expect(strokes('bump', 0x2f7fe0, true)).toContain(faded(0x2f7fe0));
+    expect(strokes('bump', 0x2f7fe0, true)).not.toContain(0x2f7fe0);
   });
 });
