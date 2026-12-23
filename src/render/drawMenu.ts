@@ -2,6 +2,7 @@ import type { Point } from '../core';
 import type { Gfx } from './draw';
 import { drawIcon, drawModal, drawStar } from './drawHud';
 import { PALETTE } from './theme';
+import { drawFace } from './ui/face';
 import type { MenuLayer, IconSpec, MenuItem } from './utils/menuView';
 import type { Size } from './utils/view';
 
@@ -60,10 +61,12 @@ const drawBar = (gfx: Gfx, { rect, fraction }: NonNullable<MenuItem['bar']>, col
 
 const drawItem = (gfx: Gfx, { rect, look, bar }: MenuItem, pressed: boolean): void => {
   const muted = look === 'locked' || look === 'soon';
-  gfx.fillStyle(pressed ? PALETTE.head : muted ? PALETTE.strip : PALETTE.surface, 1);
-  gfx.fillRoundedRect(rect.x, rect.y, rect.width, rect.height, RADIUS);
-  gfx.lineStyle(2, muted ? PALETTE.muted : PALETTE.ink, 1);
-  gfx.strokeRoundedRect(rect.x, rect.y, rect.width, rect.height, RADIUS);
+  if (muted) {
+    gfx.fillStyle(PALETTE.strip, 1).fillRoundedRect(rect.x, rect.y, rect.width, rect.height, RADIUS);
+    gfx.lineStyle(2, PALETTE.muted, 1).strokeRoundedRect(rect.x, rect.y, rect.width, rect.height, RADIUS);
+  } else {
+    drawFace(gfx, rect, PALETTE.surface, pressed ? 'pressed' : 'active');
+  }
   if (bar) drawBar(gfx, bar, muted ? PALETTE.muted : PALETTE.star);
 };
 

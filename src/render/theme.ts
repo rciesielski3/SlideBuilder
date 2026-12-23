@@ -20,6 +20,17 @@ export const PALETTE = {
   arm: 0xe08a00,
   legs: 0x2b3f73,
   head: 0xffc59b,
+  pressed: 0xbcd6f5,
+} as const;
+
+// sizes shared by the drawn UI; dp, like the layout
+export const UI = {
+  radius: 16,
+  outline: 3,
+  lip: 6,
+  gloss: { alpha: 0.55, inset: 8, top: 5, height: 7 },
+  // a disabled button keeps this share of its colours; the rest fades into the bar behind it
+  disabledStrength: 0.38,
 } as const;
 
 export const css = (colour: number): string => `#${colour.toString(16).padStart(6, '0')}`;

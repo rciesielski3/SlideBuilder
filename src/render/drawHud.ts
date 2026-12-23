@@ -1,8 +1,10 @@
 import type { Goal, Outcome, PieceKind, Point } from '../core';
 import { vectors, type Gfx } from './draw';
-import { PALETTE } from './theme';
+import { PALETTE, UI } from './theme';
+import { drawFace } from './ui/face';
 import type { ButtonId } from './utils/flow';
 import { BUTTON_ICONS, type IconId } from './utils/icons';
+import { PLAY_SHAPE, TRASH_SHAPE, UNDO_SHAPE, type Shape } from './utils/iconShapes';
 import type { Button, CardLayout, ConfirmLayout, Rect } from './utils/layout';
 import { pieceIcon } from './utils/pieceIcon';
 import type { Size } from './utils/view';
@@ -24,7 +26,7 @@ const RING_RADIUS = 7;
 const RADIUS = 14;
 const PANEL_ALPHA = 0.75;
 const BACKDROP_ALPHA = 0.55;
-const DISABLED_ALPHA = 0.3;
+const DISABLED_ALPHA = UI.disabledStrength;
 const ICON_SIZE = 48;
 
 const FILLS: Partial<Record<ButtonId, number>> = {
@@ -59,15 +61,34 @@ const drawPiece = (gfx: Gfx, kind: PieceKind, { x, y }: Point, alpha: number): v
   for (const end of [...points.slice(0, 1), ...points.slice(-1)]) gfx.fillCircle(end.x, end.y, 4);
 };
 
+const drawShape = (gfx: Gfx, shape: Shape, { x, y }: Point, colour: number, alpha: number): void => {
+  for (const part of shape) {
+    const tone = part.colour ?? colour;
+    const at = (p: Point): Point => ({ x: x + p.x, y: y + p.y });
+    switch (part.kind) {
+      case 'line':
+        gfx.lineStyle(part.width, tone, alpha).strokePoints(vectors(part.points.map(at)), part.closed);
+        break;
+      case 'fill':
+        gfx.fillStyle(tone, alpha).fillPoints(vectors(part.points.map(at)), true);
+        break;
+      case 'dot':
+        gfx.fillStyle(tone, alpha).fillCircle(x + part.at.x, y + part.at.y, part.radius);
+    }
+  }
+};
+
 export const drawIcon = (gfx: Gfx, icon: IconId, centre: Point, alpha: number): void => {
   const { x, y } = centre;
   switch (icon) {
     case 'play':
-      polygon(gfx, centre, PALETTE.surface, alpha, [
-        [-15, -23],
-        [23, 0],
-        [-15, 23],
-      ]);
+      drawShape(gfx, PLAY_SHAPE, centre, PALETTE.goIcon, alpha);
+      return;
+    case 'undo':
+      drawShape(gfx, UNDO_SHAPE, centre, PALETTE.ink, alpha);
+      return;
+    case 'trash':
+      drawShape(gfx, TRASH_SHAPE, centre, PALETTE.ink, alpha);
       return;
     case 'arrow-left':
       gfx.lineStyle(8, PALETTE.ink, alpha).lineBetween(x - 4, y, x + 20, y);
@@ -75,17 +96,6 @@ export const drawIcon = (gfx: Gfx, icon: IconId, centre: Point, alpha: number): 
         [-22, 0],
         [-2, -16],
         [-2, 16],
-      ]);
-      return;
-    case 'trash':
-      gfx.lineStyle(5, PALETTE.surface, alpha).lineBetween(x - 15, y - 12, x + 15, y - 12);
-      gfx.lineBetween(x - 5, y - 12, x - 5, y - 19).lineBetween(x + 5, y - 12, x + 5, y - 19);
-      gfx.lineBetween(x - 5, y - 19, x + 5, y - 19);
-      polygon(gfx, centre, PALETTE.surface, alpha, [
-        [-11, -7],
-        [11, -7],
-        [8, 19],
-        [-8, 19],
       ]);
       return;
     case 'check':
@@ -108,12 +118,15 @@ export const drawButtons = (
   icons: Partial<Record<ButtonId, Point>> = {},
 ): void => {
   for (const { id, x, y, width, height } of buttons) {
-    const alpha = isDimmed(id) ? DISABLED_ALPHA : 1;
-    const fill = FILLS[id] ?? PALETTE.surface;
-    gfx.fillStyle(id === pressed ? PALETTE.head : fill, alpha).fillRoundedRect(x, y, width, height, RADIUS);
-    gfx.lineStyle(2, PALETTE.ink, alpha).strokeRoundedRect(x, y, width, height, RADIUS);
+    const dimmed = isDimmed(id);
+    drawFace(
+      gfx,
+      { x, y, width, height },
+      FILLS[id] ?? PALETTE.surface,
+      dimmed ? 'disabled' : id === pressed ? 'pressed' : 'active',
+    );
     const icon = BUTTON_ICONS[id];
-    if (icon) drawIcon(gfx, icon, icons[id] ?? { x: x + width / 2, y: y + height / 2 }, alpha);
+    if (icon) drawIcon(gfx, icon, icons[id] ?? { x: x + width / 2, y: y + height / 2 }, dimmed ? DISABLED_ALPHA : 1);
   }
 };
 

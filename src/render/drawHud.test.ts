@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Outcome } from '../core';
 import type { Gfx } from './draw';
 import { drawButtons, drawCard } from './drawHud';
-import { PALETTE } from './theme';
+import { PALETTE, UI } from './theme';
+import { faded } from './ui/face';
 import type { ButtonId } from './utils/flow';
 import { cardLayout } from './utils/layout';
 
@@ -66,41 +67,98 @@ describe('button look', () => {
     'levels',
     'next',
   ];
-  const styles = (id: ButtonId, dimmed: boolean, pressed?: ButtonId): unknown[][] =>
+  const draw = (id: ButtonId, dimmed: boolean, pressed?: ButtonId): unknown[][] =>
     record((gfx) => {
       const button = { id, x: 0, y: 0, width: 64, height: 64 };
       drawButtons(gfx, [button], { isDimmed: () => dimmed, pressed });
-    }).filter(([name]) => name === 'fillStyle' || name === 'lineStyle');
+    });
+  const styles = (id: ButtonId, dimmed: boolean, pressed?: ButtonId): unknown[][] =>
+    draw(id, dimmed, pressed).filter(([name]) => name === 'fillStyle' || name === 'lineStyle');
+  const fills = (id: ButtonId, dimmed = false, pressed?: ButtonId): unknown[] =>
+    styles(id, dimmed, pressed)
+      .filter(([name]) => name === 'fillStyle')
+      .map((call) => call[1]);
+  const GLOSS = 0.55;
 
-  it.each(IDS)('fades all of a disabled %s button, icon included', (id) => {
-    expect(new Set(styles(id, false).map((call) => call.at(-1)))).toEqual(new Set([1]));
-    expect(new Set(styles(id, true).map((call) => call.at(-1)))).toEqual(new Set([0.3]));
+  it.each(IDS)('draws an active %s button with a lip, a face and a gloss, nothing else translucent', (id) => {
+    const alphas = styles(id, false).map((call) => call.at(-1));
+    expect(alphas.filter((alpha) => alpha !== 1)).toEqual([GLOSS]);
   });
 
-  it('highlights only the pressed button', () => {
-    expect(styles('undo', false, 'undo')[0]).toEqual(['fillStyle', PALETTE.head, 1]);
-    expect(styles('undo', false, 'ride')[0]).toEqual(['fillStyle', PALETTE.undo, 1]);
+  it.each(IDS)(
+    'fades a disabled %s button into the bar, so no part of it is see-through but the gloss and icon',
+    (id) => {
+      const calls = styles(id, true);
+      const translucent = calls.filter((call) => call.at(-1) !== 1).map((call) => call.at(-1));
+      expect(translucent.every((alpha) => alpha === GLOSS * UI.disabledStrength || alpha === UI.disabledStrength)).toBe(
+        true,
+      );
+      expect(calls.slice(0, 4).map((call) => call.at(-1))).toEqual([1, 1, 1, 1]);
+      expect(styles(id, true)[0]?.[1]).not.toBe(styles(id, false)[0]?.[1]);
+    },
+  );
+
+  it('fades the face of a disabled button to a blend with the bar', () => {
+    expect(fills('ride', true)).toContain(faded(PALETTE.go));
+    expect(fills('ride', true)).not.toContain(PALETTE.go);
+    expect(faded(PALETTE.go)).not.toBe(PALETTE.go);
+  });
+
+  it('fades the icon of a disabled button as well', () => {
+    const alphas = (dimmed: boolean): unknown[] =>
+      draw('undo', dimmed)
+        .filter(([name]) => name === 'lineStyle')
+        .slice(2)
+        .map((call) => call.at(-1));
+    expect(new Set(alphas(false))).toEqual(new Set([1]));
+    expect(new Set(alphas(true))).toEqual(new Set([UI.disabledStrength]));
+  });
+
+  it('paints the pressed button with its own colour and no gloss', () => {
+    expect(fills('undo', false, 'undo')).toContain(PALETTE.pressed);
+    expect(fills('undo', false, 'undo')).not.toContain(PALETTE.undo);
+    expect(styles('undo', false, 'undo').filter((call) => call.at(-1) === GLOSS)).toEqual([]);
+    expect(fills('undo', false, 'ride')).toContain(PALETTE.undo);
+    expect(fills('undo', false, 'ride')).not.toContain(PALETTE.pressed);
+  });
+
+  it('keeps the skin colour for the rider, not for pressed buttons', () => {
+    expect(PALETTE.pressed).not.toBe(PALETTE.head);
+    expect(IDS.flatMap((id) => fills(id, false, id))).not.toContain(PALETTE.head);
   });
 
   it('fills only Ride with the accent colour', () => {
-    expect(IDS.filter((id) => styles(id, false)[0]?.[1] === PALETTE.go)).toEqual(['ride']);
+    expect(IDS.filter((id) => fills(id).includes(PALETTE.go))).toEqual(['ride']);
   });
 
   it('fills only Clear with the delete colour, never the failure red', () => {
-    expect(IDS.filter((id) => styles(id, false)[0]?.[1] === PALETTE.danger)).toEqual(['clear']);
+    expect(IDS.filter((id) => fills(id).includes(PALETTE.danger))).toEqual(['clear']);
     expect(PALETTE.danger).not.toBe(PALETTE.fail);
   });
 
   it('fills only Undo with the undo colour', () => {
-    expect(IDS.filter((id) => styles(id, false)[0]?.[1] === PALETTE.undo)).toEqual(['undo']);
+    expect(IDS.filter((id) => fills(id).includes(PALETTE.undo))).toEqual(['undo']);
+  });
+
+  it('draws the Ride icon in navy on the accent colour, not white', () => {
+    const calls = draw('ride', false);
+    const triangle = calls.findIndex(([name]) => name === 'fillPoints');
+    expect(calls[triangle - 1]).toEqual(['fillStyle', PALETTE.goIcon, 1]);
+  });
+
+  it('draws the Clear icon as a full navy bin with cut-out slats', () => {
+    const lines = draw('clear', false).filter(([name]) => name === 'lineStyle');
+    expect(lines.map((call) => call[2])).toEqual(expect.arrayContaining([PALETTE.ink, PALETTE.danger]));
+    const calls = draw('clear', false);
+    const bin = calls.findIndex(([name]) => name === 'fillPoints');
+    expect(calls[bin - 1]).toEqual(['fillStyle', PALETTE.ink, 1]);
   });
 
   it('draws the result buttons without an icon', () => {
     for (const id of ['build', 'levels', 'next'] as const) {
-      const names = record((gfx) => {
-        drawButtons(gfx, [{ id, x: 0, y: 0, width: 64, height: 64 }], { isDimmed: () => false, pressed: undefined });
-      }).map(([name]) => name);
-      expect(names).toEqual(['fillStyle', 'fillRoundedRect', 'lineStyle', 'strokeRoundedRect']);
+      const names = draw(id, false).map(([name]) => name);
+      expect(names).not.toContain('strokePoints');
+      expect(names).not.toContain('fillPoints');
     }
   });
 });
