@@ -40,6 +40,8 @@ const BLEND_RATE = 9;
 const ARM_HALF = 0.17;
 const SECOND_ARM_BEND = 0.6;
 const HEAD_RADIUS = 0.185;
+// the helmet and its outline reach this far above the head's centre
+const HELMET_TOP = 0.197;
 const HALF_SIZE: Readonly<Record<Exclude<PartName, 'head'>, { length: number; width: number }>> = {
   torso: { length: 0.21, width: 0.125 },
   arm: { length: 0.18, width: 0.055 },
@@ -212,6 +214,12 @@ export const ragdollParts = (
   }));
   const lift = Math.max(0, crash.groundY - Math.min(...DRAW_ORDER.map((name) => bottomOf(name, blended[name], f))));
   return lift === 0 ? blended : mapParts((name) => ({ ...blended[name], y: blended[name].y + lift }));
+};
+
+/** dp from the track start up to the top of the helmet of the rider on the deck. */
+export const deckHeadroom = (start: RiderPosition, scale: number): number => {
+  const { head } = seatedParts(start, DECK_SPRINGS, scale);
+  return (head.y - start.y) * scale + HELMET_TOP * riderRadius(scale);
 };
 
 export const deckFigure = (start: RiderPosition, scale: number): Figure => ({

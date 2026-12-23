@@ -18,6 +18,8 @@ import {
 } from '../../core';
 import { WORLDS } from '../../content/worlds';
 import type { Insets } from '../../platform/safeArea';
+import { hudLayout, worldInsets } from './layout';
+import { deckHeadroom } from './riderPose';
 import { sceneExtent } from './stageProps';
 import { buildView, fitBounds, focusOf, MAX_BUILD_SCALE, MIN_PLAYBACK_SCALE, playbackCamera, poseOf } from './view';
 
@@ -281,5 +283,45 @@ describe('poseOf', () => {
     const playback = playbackAt(ride, crash, 0);
     if (playback.phase !== 'ride') throw new Error('expected the ride');
     expect(poseOf(playback)).toEqual(seatedPose(playback.rider, playback.rider.heading));
+  });
+});
+
+describe('buildView headroom for the deck rider', () => {
+  const w2 = WORLDS[1];
+  const level = w2?.levels[8];
+  if (!w2 || !level?.reference) throw new Error('no tall reference track');
+  const tall = buildTrack({ ...levelContext(w2, level).start, pieces: level.reference });
+  const short = buildTrack({ ...TRACK_START, pieces: ['straight'] });
+  const sizes = [
+    { width: 640, height: 360 },
+    { width: 844, height: 390 },
+  ];
+  const headTop = (view: ReturnType<typeof buildView>, nodes: typeof tall): number => {
+    const [start] = nodes;
+    if (!start) throw new Error('no start node');
+    return view.toScreen(start).y - deckHeadroom(start, view.scale);
+  };
+  const framed = (
+    nodes: typeof tall,
+    size: (typeof sizes)[number],
+    reserve: boolean,
+  ): { hud: number; view: ReturnType<typeof buildView> } => {
+    const layout = hudLayout(size, uniform(0), level.pieces ?? w2.pieces);
+    const insets = worldInsets('build', layout, 24);
+    const hud = layout.topBar.height;
+    return { hud, view: buildView(nodes, size, insets, reserve ? hud : Number.NEGATIVE_INFINITY) };
+  };
+
+  it.each(sizes)('keeps the helmet of a tall track below the top strip at $width x $height', (size) => {
+    const { view: plain, hud } = framed(tall, size, false);
+    expect(headTop(plain, tall)).toBeLessThan(hud);
+    expect(headTop(framed(tall, size, true).view, tall)).toBeGreaterThanOrEqual(hud);
+  });
+
+  it.each(sizes)('leaves a view where the head fits untouched at $width x $height', (size) => {
+    const plain = framed(short, size, false).view;
+    const reserved = framed(short, size, true).view;
+    expect(reserved.scale).toBe(plain.scale);
+    expect(short.map(reserved.toScreen)).toEqual(short.map(plain.toScreen));
   });
 });

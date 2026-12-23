@@ -10,6 +10,7 @@ import {
 } from '../../core';
 import type { Insets } from '../../platform/safeArea';
 import { boundsPoints } from './ragdollView';
+import { deckHeadroom } from './riderPose';
 import { sceneExtent } from './stageProps';
 
 export interface Size {
@@ -63,8 +64,22 @@ const centredFit = (points: readonly Point[], screen: Size, insets: Insets): Vie
   return centredOn({ x: (minX + maxX) / 2, y: (minY + maxY) / 2 }, centreOf(screen, insets), scale);
 };
 
-export const buildView = (nodes: readonly TrackNode[], screen: Size, insets: Insets): ViewTransform =>
-  centredFit(sceneExtent(nodes), screen, insets);
+/** `hudBottom` is where the opaque top strip ends; the deck rider's head has to stay below it. */
+export const buildView = (
+  nodes: readonly TrackNode[],
+  screen: Size,
+  insets: Insets,
+  hudBottom = Number.NEGATIVE_INFINITY,
+): ViewTransform => {
+  const extent = sceneExtent(nodes);
+  const view = centredFit(extent, screen, insets);
+  const [start] = nodes;
+  if (!start || view.scale === 0) return view;
+  // the rider has a minimum size, so on a small scale it outgrows the framing of the tower
+  const headroom = deckHeadroom(start, view.scale);
+  if (view.toScreen(start).y - headroom >= hudBottom) return view;
+  return centredFit([...extent, { x: start.x, y: start.y + headroom / view.scale }], screen, insets);
+};
 
 export const poseOf = (playback: Playback): RagdollPose => {
   if (!('rider' in playback)) return playback.pose;

@@ -352,7 +352,8 @@ export class RideScene extends Phaser.Scene {
     modal.clear();
     if (state.screen === 'build') {
       const nodes = this.draftNodes(state.draft, state.session.context);
-      const view = buildView(nodes, screen, worldInsets(state.screen, layout, BUILD_MARGIN_PX));
+      const insets = worldInsets(state.screen, layout, BUILD_MARGIN_PX);
+      const view = buildView(nodes, screen, insets, layout.topBar.height);
       backdrop.draw(themeId, view, nodes, screen, state.draft.pieces);
       const [start] = nodes;
       if (start) rider.draw(deckFigure(start, view.scale), view);
