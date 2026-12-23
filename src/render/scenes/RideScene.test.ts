@@ -95,11 +95,26 @@ vi.mock('../backdrop', () => ({
 }));
 vi.mock('../drawHud', () => draw);
 const sheets = vi.hoisted(
-  () => [] as { name: string; bake: ReturnType<typeof vi.fn>; destroy: ReturnType<typeof vi.fn> }[],
+  () =>
+    [] as {
+      name: string;
+      visible: boolean;
+      crop: unknown;
+      bake: ReturnType<typeof vi.fn>;
+      destroy: ReturnType<typeof vi.fn>;
+    }[],
 );
 vi.mock('../sheet', () => ({
   Sheet: class {
-    bake = vi.fn();
+    visible = false;
+    crop: unknown = undefined;
+    bake = vi.fn((_entries: unknown, crop?: unknown) => {
+      this.visible = true;
+      this.crop = crop;
+    });
+    hide = vi.fn(() => {
+      this.visible = false;
+    });
     destroy = vi.fn();
     constructor(
       _scene: unknown,
@@ -334,6 +349,37 @@ describe('RideScene', () => {
     }
     expect(hudBakes()).toBe(before);
     expect(speeds.size).toBeGreaterThan(1);
+  });
+
+  const sheetNamed = (name: string): (typeof sheets)[number] | undefined =>
+    sheets.filter((sheet) => sheet.name === name).at(-1);
+
+  it('shows the modal sheet only with the trash dialog or the result, never while building or riding', () => {
+    const scene = start();
+    expect(sheetNamed('modal')?.visible).toBe(false);
+    tap(scene, 'straight', 'straight', 'straight', 'clear');
+    expect(publishState).toHaveBeenLastCalledWith(expect.objectContaining({ confirmingClear: true }));
+    expect(sheetNamed('modal')?.visible).toBe(true);
+    tap(scene, 'cancel');
+    expect(sheetNamed('modal')?.visible).toBe(false);
+    tap(scene, 'ride');
+    expect(sheetNamed('modal')?.visible).toBe(false);
+    skip(scene);
+    expect(publishState).toHaveBeenLastCalledWith(expect.objectContaining({ screen: 'score' }));
+    expect(sheetNamed('modal')?.visible).toBe(true);
+  });
+
+  it('crops the HUD sheet to the top bar while riding and shows it whole while building and on the result', () => {
+    const scene = start();
+    const { topBar } = hudLayout({ width: 844, height: 390 }, insets);
+    expect(sheetNamed('hud')?.crop).toBeUndefined();
+    tap(scene, 'straight', 'ride');
+    expect(sheetNamed('hud')?.crop).toEqual(topBar);
+    skip(scene);
+    expect(sheetNamed('hud')?.crop).toBeUndefined();
+    tap(scene, 'build');
+    expect(sheetNamed('hud')?.crop).toBeUndefined();
+    expect(sheetNamed('hud')?.visible).toBe(true);
   });
 
   it('bakes the HUD again after a lost WebGL context', () => {

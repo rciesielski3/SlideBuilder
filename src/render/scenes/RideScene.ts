@@ -449,8 +449,10 @@ export class RideScene extends Phaser.Scene {
       drawCard(modal, screen, card, hud.result, state.session.level.stars);
       drawButtons(modal, card.buttons, { ...look, main: card.main }, icons);
     }
-    sheets.hud.bake([gfx]);
-    sheets.modal.bake([modal]);
+    // while riding only the top strip and the speed panel inside it hold HUD art
+    sheets.hud.bake([gfx], state.screen === 'playing' ? layout.topBar : undefined);
+    if (confirm || state.screen === 'score') sheets.modal.bake([modal]);
+    else sheets.modal.hide();
   }
 
   private publish(): void {

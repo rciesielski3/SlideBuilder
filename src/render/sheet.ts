@@ -1,6 +1,7 @@
 import type * as Phaser from 'phaser';
 import { sceneKey } from './canvasTexture';
 import { ratioOf } from './utils/density';
+import type { Rect } from './utils/layout';
 
 // WebGL tessellates a Graphics again on every frame, so static art is drawn once into a texture and shown as one image
 export class Sheet {
@@ -13,7 +14,8 @@ export class Sheet {
     private readonly depth: number,
   ) {}
 
-  bake(entries: readonly Phaser.GameObjects.GameObject[]): void {
+  // the crop, in dp, limits what the GPU composites each frame to the part that holds art
+  bake(entries: readonly Phaser.GameObjects.GameObject[], crop?: Rect): void {
     const { width, height } = this.scene.scale;
     const ratio = ratioOf(this.scene.scale);
     const baked = this.baked ?? this.make(width, height);
@@ -24,7 +26,21 @@ export class Sheet {
       .clear()
       .draw([...entries])
       .render();
-    baked.image.setScale(1 / ratio);
+    baked.image.setScale(1 / ratio).setVisible(true);
+    if (!crop) {
+      baked.image.setCrop();
+      return;
+    }
+    const left = Math.max(0, Math.floor(crop.x * ratio));
+    const top = Math.max(0, Math.floor(crop.y * ratio));
+    const right = Math.min(width, Math.ceil((crop.x + crop.width) * ratio));
+    const bottom = Math.min(height, Math.ceil((crop.y + crop.height) * ratio));
+    baked.image.setCrop(left, top, right - left, bottom - top);
+  }
+
+  // an empty sheet is still a full-screen blend every frame, so it is hidden instead
+  hide(): void {
+    this.baked?.image.setVisible(false);
   }
 
   destroy(): void {
