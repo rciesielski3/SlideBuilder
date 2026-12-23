@@ -19,9 +19,11 @@ describe('icon shapes', () => {
 
   it('draws the bin as one solid body with a lid and two slats', () => {
     expect(TRASH_SHAPE.filter((part) => part.kind === 'fill')).toHaveLength(1);
-    expect(TRASH_SHAPE.filter((part) => part.colour !== undefined)).toHaveLength(2);
+    expect(TRASH_SHAPE.filter((part) => part.cutout === true)).toHaveLength(2);
   });
 });
+
+const MIN_GAP = 4.5;
 
 describe('goal icon shapes', () => {
   const types = Object.keys(GOAL_SHAPES) as Goal['type'][];
@@ -43,15 +45,34 @@ describe('goal icon shapes', () => {
     expect(new Set(types.map((type) => JSON.stringify(GOAL_SHAPES[type]))).size).toBe(6);
   });
 
-  it.each(types)('keeps the %s icon between the left edge of the slot and its text', (type) => {
+  const right = (shape: Shape): number =>
+    Math.max(
+      ...shape.flatMap((part) => (part.kind === 'dot' ? [part.at.x + part.radius] : part.points.map((p) => p.x))),
+    );
+
+  const slotOf = (): ReturnType<typeof hudLayout>['goals'][number] => {
     const { goals } = hudLayout({ width: 844, height: 390 }, { top: 0, right: 0, bottom: 0, left: 0 });
     const slot = goals[0];
     if (!slot) throw new Error('no goal slot');
-    const room = slot.text.x - slot.icon.x;
+    return slot;
+  };
+
+  const gap = (type: Goal['type']): number => {
+    const slot = slotOf();
+    return slot.text.x - slot.icon.x - right(GOAL_SHAPES[type]) * GOAL_ICON_SCALE;
+  };
+
+  it.each(types)('keeps the %s icon between the left edge of the slot and its text', (type) => {
+    const slot = slotOf();
     const { halfWidth, halfHeight } = extent(GOAL_SHAPES[type]);
-    expect(halfWidth * GOAL_ICON_SCALE).toBeLessThanOrEqual(room);
     expect(halfWidth * GOAL_ICON_SCALE).toBeLessThanOrEqual(slot.icon.x - slot.cell.x);
     expect(halfHeight * GOAL_ICON_SCALE).toBeLessThanOrEqual(slot.cell.height / 2);
+    expect(gap(type)).toBeGreaterThanOrEqual(MIN_GAP);
+  });
+
+  it('leaves the hop icon the same gap to its text as the tightest of the other icons, within 1 dp', () => {
+    const others = types.filter((type) => type !== 'minHops').map(gap);
+    expect(Math.abs(gap('minHops') - Math.min(...others))).toBeLessThanOrEqual(1);
   });
 
   it('draws the figure of landing on your feet as a head, a body and a base', () => {

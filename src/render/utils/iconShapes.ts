@@ -1,12 +1,11 @@
 import type { Goal, Point } from '../../core';
-import { PALETTE } from '../theme';
 
-// a part without a colour takes the colour the icon is drawn in
+// a part without a colour takes the colour the icon is drawn in; a cut-out takes the colour of the face behind it
 export type ShapePart = (
   | { readonly kind: 'line'; readonly points: readonly Point[]; readonly width: number; readonly closed?: boolean }
   | { readonly kind: 'fill'; readonly points: readonly Point[] }
   | { readonly kind: 'dot'; readonly at: Point; readonly radius: number }
-) & { readonly colour?: number };
+) & { readonly colour?: number; readonly cutout?: true };
 
 export type Shape = readonly ShapePart[];
 
@@ -107,7 +106,7 @@ export const TRASH_SHAPE: Shape = [
       ]),
       3,
     ),
-    colour: PALETTE.danger,
+    cutout: true,
   },
   {
     ...line(
@@ -117,7 +116,7 @@ export const TRASH_SHAPE: Shape = [
       ]),
       3,
     ),
-    colour: PALETTE.danger,
+    cutout: true,
   },
 ];
 
@@ -153,8 +152,14 @@ const flag: Shape = [
 ];
 
 const hops: Shape = [
-  line([...quadratic(pt(-15, 11), pt(-9, -13), pt(-2, 11)), ...quadratic(pt(-2, 11), pt(3, -5), pt(8, 3)).slice(1)], 4),
-  { kind: 'dot', at: pt(11, -6), radius: 5.5 },
+  line(
+    [
+      ...quadratic(pt(-12.6, 9), pt(-7.8, -10.4), pt(-2.2, 9)),
+      ...quadratic(pt(-2.2, 9), pt(1.8, -4), pt(5.8, 2.4)).slice(1),
+    ],
+    4,
+  ),
+  { kind: 'dot', at: pt(8.2, -5), radius: 4.4 },
 ];
 
 const speed: Shape = [
