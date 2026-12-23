@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildTrack,
   DEFAULT_RIDE,
+  groundYOf,
   playbackAt,
   rideDraft,
   simulateRagdoll,
@@ -180,9 +181,10 @@ describe('figureAt', () => {
   });
 
   it('stands on the ground after a landing', () => {
-    const ride = landedRide();
+    const [nodes, ride] = rideOn({ pieces: ['straight'] });
     const figure = drawn(figureOf(ride), ride.time + 0.1);
     expect(figure).toEqual({ kind: 'standing', at: ride.samples.at(-1) });
+    expect(ride.samples.at(-1)?.y).toBeCloseTo(groundYOf(nodes), 1);
   });
 
   it.each([
@@ -244,6 +246,56 @@ describe('figureAt', () => {
       );
     expect(offsetAt(0)).toBeGreaterThan(0.1);
     expect(offsetAt(0.25) / offsetAt(0)).toBeLessThan(0.11);
+  });
+
+  it('keeps blending while the ragdoll plays, from the crash time of the drawn frame', () => {
+    const { nodes, ride } = run(FELL);
+    const crash = crashOf(nodes, ride);
+    const last = ride.samples.at(-1);
+    if (!last) throw new Error('no samples');
+    const input = figureOf(ride, crash);
+    const elapsed = ride.time + 0.1;
+    const playback = playbackAt(ride, crash, elapsed);
+    if (!('pose' in playback) || !playback.pose) throw new Error('no crash pose');
+    const { pose } = playback;
+    const frame = crash.frames.find((f) => f.pose === pose);
+    const from = seatedParts(last, input.motion(ride.time), SCALE);
+    expect(frame?.t).toBeGreaterThan(0);
+    expect(partsOf(drawn(input, elapsed))).toEqual(ragdollParts(crash, pose, frame?.t ?? 0, from, SCALE));
+    expect(partsOf(drawn(input, elapsed))).not.toEqual(
+      ragdollParts(crash, pose, Number.POSITIVE_INFINITY, from, SCALE),
+    );
+  });
+
+  it('has no jump when the ragdoll arrives after the rider has been held', () => {
+    const { nodes, ride } = run(FLY_OFF);
+    const held = 0.3;
+    const before = partsOf(drawn(figureOf(ride), ride.time, held));
+    const first = partsOf(drawn(figureOf(ride, crashOf(nodes, ride)), ride.time, held));
+    expect(largestJump(first, before)).toBeLessThan(1e-9);
+  });
+
+  it('spreads the ragdoll parts around the torso to fit the drawn size', () => {
+    const { nodes, ride } = run(FLY_OFF);
+    const crash = crashOf(nodes, ride);
+    const pose = crash.frames.at(-1)?.pose;
+    if (!pose) throw new Error('no frames');
+    const from = seatedParts(startNode(), DECK_SPRINGS, SCALE);
+    const parts = ragdollParts(crash, pose, Number.POSITIVE_INFINITY, from, SCALE);
+    const f = riderRadius(SCALE) / SCALE;
+    for (const name of ['head', 'arm', 'leg'] as const) {
+      expect(parts[name].x - parts.torso.x).toBeCloseTo((pose[name].x - pose.torso.x) * f, 9);
+      expect(parts[name].y - parts.torso.y).toBeCloseTo((pose[name].y - pose.torso.y) * f, 9);
+    }
+  });
+
+  it('lifts a sunken ragdoll until its lowest outline rests on the ground', () => {
+    const flat = { x: 0, y: 0, angle: Math.PI / 2 };
+    const pose = { torso: flat, head: flat, arm: flat, leg: flat };
+    const from = seatedParts(startNode(), DECK_SPRINGS, SCALE);
+    const parts = ragdollParts({ frames: [{ t: 0, pose }], groundY: 5 }, pose, Number.POSITIVE_INFINITY, from, SCALE);
+    const f = riderRadius(SCALE) / SCALE;
+    expect(parts.head.y - 0.185 * f).toBeCloseTo(5, 9);
   });
 
   it('tilts the ragdoll head relative to the first crash frame', () => {

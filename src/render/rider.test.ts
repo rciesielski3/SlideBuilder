@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildTrack, TRACK_START } from '../core';
 import { DEPTH } from './backdrop';
 import { Rider, RIDER_DEPTH } from './rider';
-import { deckFigure, DRAW_ORDER, type Figure } from './utils/riderPose';
-import type { ViewTransform } from './utils/view';
+import { deckFigure, DRAW_ORDER, riderRadius, type Figure } from './utils/riderPose';
+import { MAX_BUILD_SCALE, type ViewTransform } from './utils/view';
 
 vi.mock('phaser', () => ({}));
 
@@ -13,13 +13,16 @@ interface FakeImage {
   key: string;
   depth: number;
   visible: boolean;
+  position: [number, number];
+  rotation: number;
+  scale: number;
 }
 
 const setup = (): { rider: Rider; images: FakeImage[]; keys: Set<string> } => {
   const images: FakeImage[] = [];
   const keys = new Set<string>();
   const image = (_x: number, _y: number, key: string): object => {
-    const fake = { key, depth: 0, visible: true };
+    const fake: FakeImage = { key, depth: 0, visible: true, position: [0, 0], rotation: 0, scale: 1 };
     images.push(fake);
     const self: object = new Proxy(fake, {
       get: (target, prop: string): unknown => {
@@ -31,6 +34,21 @@ const setup = (): { rider: Rider; images: FakeImage[]; keys: Set<string> } => {
         if (prop === 'setVisible')
           return (visible: boolean): object => {
             target.visible = visible;
+            return self;
+          };
+        if (prop === 'setPosition')
+          return (x: number, y: number): object => {
+            target.position = [x, y];
+            return self;
+          };
+        if (prop === 'setRotation')
+          return (rotation: number): object => {
+            target.rotation = rotation;
+            return self;
+          };
+        if (prop === 'setScale')
+          return (factor: number): object => {
+            target.scale = factor;
             return self;
           };
         if (prop === 'setTexture')
@@ -111,6 +129,30 @@ describe('Rider', () => {
     const standing: Figure = { kind: 'standing', at: start };
     rider.draw(standing, view);
     expect(shown(images)).toEqual([['rider:standing', RIDER_DEPTH.standing]]);
+  });
+
+  it('places and turns each part with its pose', () => {
+    const { rider, images } = setup();
+    rider.draw(seated, view);
+    DRAW_ORDER.forEach((name, i) => {
+      const { x, y } = view.toScreen(parts[name]);
+      expect(images[i]?.position).toEqual([x, y]);
+      expect(images[i]?.rotation).toBe(-parts[name].angle);
+    });
+    rider.draw({ kind: 'standing', at: start }, view);
+    const feet = view.toScreen(start);
+    expect(images.at(-1)?.position).toEqual([feet.x, feet.y]);
+  });
+
+  it('scales the art with the rider radius, down to its floor', () => {
+    const { rider, images } = setup();
+    const scaleAt = (scale: number): number => {
+      rider.draw(seated, { ...view, scale });
+      return images[0]?.scale ?? 0;
+    };
+    expect(scaleAt(60) / scaleAt(30)).toBeCloseTo(riderRadius(60) / riderRadius(30), 9);
+    expect(scaleAt(10)).toBe(scaleAt(20));
+    expect(scaleAt(MAX_BUILD_SCALE)).toBeCloseTo(1 / 2, 9);
   });
 
   it('bakes the art once and removes it on destroy', () => {
