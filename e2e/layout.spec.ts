@@ -10,6 +10,7 @@ import { STRINGS } from '../src/render/strings';
 import { FONT_FAMILY, TEXT_SIZE } from '../src/render/theme';
 import { FONT_SAMPLE, UI_FONT } from '../src/render/utils/fonts';
 import { HOME, type MenuState } from '../src/render/utils/menuFlow';
+import { TEASER } from '../src/content/teaser';
 import type { TextSpec } from '../src/render/ui/types';
 import { menuView, layerTexts } from '../src/render/utils/menuView';
 import { cardLayout, confirmLayout, hudLayout, outcomeRow, type Rect } from '../src/render/utils/layout';
@@ -187,8 +188,20 @@ const otherWorld = (id: string, order: number, name: string): WorldDef => ({
   levels: world1.levels.map((level) => ({ ...level, id: `${id}-${level.id}` })),
   unlock: { minStars: 16 },
 });
-// the content names of the worlds that exist or are planned, with the largest star gap
-const menuWorlds = [world1, otherWorld('w2', 2, 'Park'), otherWorld('w3', 3, 'Zima')];
+// the worlds of the store build with the largest star gap, plus the one coming soon
+const menuWorlds = [world1, otherWorld('w2', 2, 'Park')];
+const fullWorld1 = {
+  ...freshProgress(),
+  levels: Object.fromEntries(
+    world1.levels.map((level) => [level.id, { stars: 3 as const, bestScore: 1, attempts: 1 }]),
+  ),
+};
+const progresses = [freshProgress(), fullWorld1];
+const menuVariants = [
+  ...variants,
+  { name: '844x390', size: { width: 844, height: 390 }, insets: noInsets },
+  { name: '844x390 notched', size: { width: 844, height: 390 }, insets: { top: 24, right: 0, bottom: 16, left: 48 } },
+];
 const menuStates: readonly (readonly [string, MenuState])[] = [
   ['home', HOME],
   ['world map', { screen: 'worldMap' }],
@@ -196,14 +209,16 @@ const menuStates: readonly (readonly [string, MenuState])[] = [
 ];
 
 test.describe('menu screens', () => {
-  for (const { name, size, insets } of variants) {
+  for (const { name, size, insets } of menuVariants) {
     for (const [label, state] of menuStates) {
       for (const locale of LOCALES) {
         test(`fits every ${locale} text of the ${label} with room to spare on ${name}`, async ({ page }) => {
           setLocale(locale);
           const widthOf = await measureWith(page);
-          const view = menuView(state, menuWorlds, freshProgress(), size, insets);
-          const checks = layerTexts(view.base).map(async (spec: TextSpec) => {
+          const texts = progresses.flatMap((progress) =>
+            layerTexts(menuView(state, menuWorlds, progress, size, insets, TEASER).base),
+          );
+          const checks = texts.map(async (spec: TextSpec) => {
             const { box, at, originX, size: fontSize, maxLines, wrapWidth } = spec;
             const words = spec.text.split(' ');
             const lines: string[] = [];

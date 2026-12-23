@@ -38,13 +38,7 @@ const STAR_SPACING = 48;
 const CHECK_MARK_X = 40;
 const CHECK_TEXT_X = 56;
 const CHECK_ROW_HEIGHT = 21;
-const TOTAL_WIDTH = 160;
 const MENU_GAP = 8;
-const MENU_CONTENT_GAP = 16;
-const PLAY_WIDTH = 240;
-const WORLD_CARD_MAX = { width: 220, height: 200 };
-const LEVEL_COLUMNS = 5;
-const LEVEL_CELL_MAX_HEIGHT = 140;
 
 export interface Rect extends Point, Size {}
 
@@ -311,77 +305,144 @@ export const hitButton = (buttons: readonly Button[], { x, y }: Point): ButtonId
 
 export interface HeaderLayout {
   readonly back: Rect;
+  /** Room for the title pill; the pill itself is as wide as its text needs. */
   readonly title: Rect;
   readonly total: Rect;
 }
 
 export interface HomeLayout {
-  readonly title: Rect;
+  /** Where the two title lines start, already turned by `TITLE.angle`. */
+  readonly title: readonly Point[];
+  readonly titleSizes: readonly number[];
+  readonly titleBox: Rect;
   readonly play: Rect;
+  readonly playIcon: Point;
+  readonly playLabel: Rect;
+  readonly playText: Point;
+  /** The part of the screen the showcase slide is fitted into, standing on `horizon`. */
+  readonly stage: Rect;
+  readonly horizon: number;
 }
 
 export interface MenuGridLayout {
   readonly header: HeaderLayout;
   readonly slots: readonly Rect[];
+  readonly gap: number;
 }
+
+// the backdrop's horizon sits this far above the bottom edge on every menu screen
+export const MENU_HORIZON_DP = 40;
+const PILL_HEIGHT = 40;
+const TOTAL_WIDTH = 112;
+const CONTENT_GAP = 10;
+const WORLD_CARD_MAX = { width: 236, height: 260 };
+const WORLD_GAP = { roomy: 26, tight: 16 } as const;
+const LEVEL_CARD_MAX = { width: 128, height: 124 };
+const LEVEL_COLUMNS = 5;
+export const LEVEL_GAP = 18;
+// how far the cards keep off the grass line of the backdrop
+const GRASS_CLEARANCE = { worlds: 18, levels: 6 } as const;
+
+// the title block is drawn for an 844 dp wide screen and scaled down on narrower ones
+export const TITLE = { designWidth: 844, sizes: [74, 62], lineGap: 62, width: 300, angle: -4 } as const;
+const TITLE_X = 0.035;
+const TITLE_Y = 0.24;
+const PLAY = { x: 0.04, y: 0.56, width: 232, tightWidth: 208, tightBelow: 700, height: 80, icon: 0.27, label: 0.61 };
+const PLAY_ICON_ROOM = 22;
+const STAGE_X = 0.4;
+const STAGE_GAP = 12;
 
 const headerLayout = (screen: Size, safe: Insets): HeaderLayout => {
   const back = { x: safe.left, y: safe.top, width: TOP_ROW_HEIGHT, height: TOP_ROW_HEIGHT };
-  const total = { x: screen.width - safe.right - TOTAL_WIDTH, y: safe.top, width: TOTAL_WIDTH, height: TOP_ROW_HEIGHT };
+  const pillY = safe.top + (TOP_ROW_HEIGHT - PILL_HEIGHT) / 2;
+  const total = { x: screen.width - safe.right - TOTAL_WIDTH, y: pillY, width: TOTAL_WIDTH, height: PILL_HEIGHT };
   const left = back.x + back.width + MENU_GAP;
-  return { back, total, title: { ...back, x: left, width: total.x - MENU_GAP - left } };
+  return { back, total, title: { x: left, y: pillY, width: total.x - MENU_GAP - left, height: PILL_HEIGHT } };
 };
 
 export const homeLayout = (screen: Size, safeArea: Insets): HomeLayout => {
   const safe = floored(safeArea);
-  const usable = screen.width - safe.left - safe.right;
-  const middle = safe.left + usable / 2;
+  const k = Math.min(1, screen.width / TITLE.designWidth);
+  const titleSizes = TITLE.sizes.map((size) => Math.round(size * k));
+  const radians = (TITLE.angle * Math.PI) / 180;
+  const tall = screen.height - safe.top - safe.bottom;
+  const origin = { x: safe.left + screen.width * TITLE_X, y: safe.top + tall * TITLE_Y };
+  const lineGap = TITLE.lineGap * k;
+  const title = [origin, { x: origin.x - lineGap * Math.sin(radians), y: origin.y + lineGap * Math.cos(radians) }];
+  const width = screen.width < PLAY.tightBelow ? PLAY.tightWidth : PLAY.width;
   const play = {
-    x: middle - PLAY_WIDTH / 2,
-    y: safe.top + (screen.height - safe.top - safe.bottom) * 0.6,
-    width: PLAY_WIDTH,
-    height: BUTTON_SIZE,
+    x: safe.left + screen.width * PLAY.x,
+    y: safe.top + tall * PLAY.y,
+    width,
+    height: PLAY.height,
   };
-  const title = {
-    x: safe.left,
-    y: safe.top + TOP_ROW_HEIGHT,
-    width: usable,
-    height: play.y - safe.top - TOP_ROW_HEIGHT,
+  const horizon = screen.height - MENU_HORIZON_DP;
+  const stageX = Math.max(screen.width * STAGE_X, origin.x + TITLE.width * k + STAGE_GAP, play.x + width + STAGE_GAP);
+  const labelX = play.x + width * PLAY.icon + PLAY_ICON_ROOM;
+  return {
+    title,
+    titleSizes,
+    titleBox: { x: safe.left, y: safe.top, width: stageX - safe.left, height: play.y - safe.top },
+    play,
+    playIcon: { x: play.x + width * PLAY.icon, y: play.y + play.height / 2 },
+    playLabel: { x: labelX, y: play.y, width: play.x + width - labelX, height: play.height },
+    playText: { x: play.x + width * PLAY.label, y: play.y + play.height / 2 },
+    stage: { x: stageX, y: safe.top, width: screen.width - safe.right - stageX, height: horizon - safe.top },
+    horizon,
   };
-  return { title, play };
 };
 
+interface GridSpec {
+  readonly count: number;
+  readonly columns: number;
+  readonly max: Size;
+  readonly gap: (width: number) => number;
+  readonly clearance: number;
+}
+
+// the grid keeps the same margin on both sides of the screen, so the wider safe inset decides it
 const gridLayout = (
   screen: Size,
   safeArea: Insets,
-  count: number,
-  columns: number,
-  max: { readonly width: number; readonly height: number },
+  { count, columns, max, gap: gapOf, clearance }: GridSpec,
 ): MenuGridLayout => {
   const safe = floored(safeArea);
   const header = headerLayout(screen, safe);
   const rows = Math.ceil(count / columns);
-  const top = safe.top + TOP_ROW_HEIGHT + MENU_CONTENT_GAP;
-  const usable = screen.width - safe.left - safe.right;
-  const width = Math.min(max.width, (usable - (columns - 1) * MENU_GAP) / columns);
-  const height = Math.min(max.height, (screen.height - safe.bottom - top - (rows - 1) * MENU_GAP) / rows);
-  const shown = Math.min(count, columns);
-  const left = safe.left + (usable - (shown * width + (shown - 1) * MENU_GAP)) / 2;
+  const shown = Math.max(1, Math.min(count, columns));
+  const top = safe.top + TOP_ROW_HEIGHT + CONTENT_GAP;
+  const bottom = Math.min(screen.height - MENU_HORIZON_DP - clearance, screen.height - safe.bottom);
+  const side = Math.max(safe.left, safe.right);
+  const usable = screen.width - 2 * side;
+  const gap = gapOf(usable);
+  const width = Math.min(max.width, (usable - (shown - 1) * gap) / shown);
+  const height = Math.min(max.height, (bottom - top - rows * UI.lip - (rows - 1) * gap) / rows);
+  const left = (screen.width - (shown * width + (shown - 1) * gap)) / 2;
   const slots = Array.from({ length: count }, (_, i) => ({
-    x: left + (i % columns) * (width + MENU_GAP),
-    y: top + Math.floor(i / columns) * (height + MENU_GAP),
+    x: left + (i % columns) * (width + gap),
+    y: top + Math.floor(i / columns) * (height + UI.lip + gap),
     width,
     height,
   }));
-  return { header, slots };
+  return { header, slots, gap };
 };
 
 // every world card sits in one row; more worlds than fit would need scrolling
 export const worldMapLayout = (screen: Size, safeArea: Insets, count: number): MenuGridLayout =>
-  gridLayout(screen, safeArea, count, Math.max(1, count), WORLD_CARD_MAX);
+  gridLayout(screen, safeArea, {
+    count,
+    columns: Math.max(1, count),
+    max: WORLD_CARD_MAX,
+    gap: (usable) =>
+      count * WORLD_CARD_MAX.width + (count - 1) * WORLD_GAP.roomy <= usable ? WORLD_GAP.roomy : WORLD_GAP.tight,
+    clearance: GRASS_CLEARANCE.worlds,
+  });
 
 export const levelSelectLayout = (screen: Size, safeArea: Insets, count: number): MenuGridLayout =>
-  gridLayout(screen, safeArea, count, LEVEL_COLUMNS, {
-    width: Number.POSITIVE_INFINITY,
-    height: LEVEL_CELL_MAX_HEIGHT,
+  gridLayout(screen, safeArea, {
+    count,
+    columns: LEVEL_COLUMNS,
+    max: LEVEL_CARD_MAX,
+    gap: () => LEVEL_GAP,
+    clearance: GRASS_CLEARANCE.levels,
   });

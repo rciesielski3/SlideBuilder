@@ -10,7 +10,7 @@ vi.mock('phaser', () => ({ Math: { Vector2: Object } }));
 
 const draw = (layer: MenuLayer, pressedId?: string): unknown[][] =>
   recordCalls((gfx: Gfx) => {
-    drawLayer(gfx, layer, pressedId);
+    drawLayer(gfx, layer, { width: 844, height: 390 }, pressedId);
   });
 
 const fills = (look: ItemLook, pressed: boolean): unknown[] => {
@@ -83,7 +83,81 @@ describe('menu item look', () => {
     expect(fills('row', false)).toEqual([PALETTE.strip]);
   });
 
-  it.each(['locked', 'soon'] as const)('draws a %s item flat on the strip colour with no lip', (look) => {
-    expect(fills(look, false)).toEqual([PALETTE.strip]);
+  it.each(['locked', 'soon'] as const)('draws a %s level card flat in blue-grey with no lip', (look) => {
+    expect(fills(look, false)).toEqual([PALETTE.lockedLevel]);
+  });
+
+  it('draws a locked world card with a preview in its own lighter grey', () => {
+    const layer: MenuLayer = {
+      items: [
+        {
+          id: 'w',
+          rect: { x: 0, y: 0, width: 200, height: 200 },
+          look: 'locked',
+          preview: { rect: { x: 10, y: 10, width: 180, height: 120 }, theme: 'any', muted: true, rider: false },
+          texts: [],
+          icons: [],
+        },
+      ],
+      texts: [],
+      icons: [],
+    };
+    expect(draw(layer).find(([name]) => name === 'fillStyle')?.[1]).toBe(PALETTE.lockedWorld);
+  });
+
+  it('lays a flat card as low as the lip of a raised one, so the rows keep one baseline', () => {
+    const rect = { x: 0, y: 0, width: 100, height: 80 };
+    const layer: MenuLayer = { items: [{ id: 'l', rect, look: 'locked', texts: [], icons: [] }], texts: [], icons: [] };
+    expect(
+      draw(layer)
+        .find(([name]) => name === 'fillRoundedRect')
+        ?.slice(1, 5),
+    ).toEqual([0, 0, 100, 80 + UI.lip]);
+  });
+
+  it('dashes the outline of a coming soon card and draws a locked one solid', () => {
+    const layer = (look: ItemLook): MenuLayer => ({
+      items: [{ id: 'c', rect: { x: 0, y: 0, width: 200, height: 200 }, look, texts: [], icons: [] }],
+      texts: [],
+      icons: [],
+    });
+    const strokes = (look: ItemLook): string[] =>
+      draw(layer(look))
+        .map(([name]) => String(name))
+        .filter((name) => name.startsWith('stroke'));
+    expect(strokes('locked')).toEqual(['strokeRoundedRect']);
+    expect(strokes('soon').length).toBeGreaterThan(10);
+    expect(new Set(strokes('soon'))).toEqual(new Set(['strokePoints']));
+  });
+
+  it('draws a filled star in gold with an ink outline over its shade, an empty one white with a grey-blue line', () => {
+    const star = (filled: boolean): unknown[][] =>
+      iconCalls({ kind: 'star', filled, radius: 13, at: { x: 0, y: 0 } }).filter(
+        ([name]) => name === 'fillStyle' || name === 'lineStyle',
+      );
+    expect(star(true)).toEqual([
+      ['fillStyle', PALETTE.starShade, 1],
+      ['lineStyle', 2, PALETTE.ink, 1],
+      ['fillStyle', PALETTE.star, 1],
+      ['lineStyle', 2, PALETTE.ink, 1],
+    ]);
+    expect(star(false)).toEqual([
+      ['fillStyle', PALETTE.surface, 1],
+      ['lineStyle', 2, PALETTE.lockedLine, 1],
+    ]);
+  });
+
+  it('draws a pill white with a thin ink outline and fully rounded ends', () => {
+    const rect = { x: 0, y: 0, width: 110, height: 40 };
+    const layer: MenuLayer = { items: [{ id: 'p', rect, look: 'pill', texts: [], icons: [] }], texts: [], icons: [] };
+    const calls = draw(layer);
+    expect(calls).toContainEqual(['fillRoundedRect', 0, 0, 110, 40, 20]);
+    expect(calls).toContainEqual(['lineStyle', 2, PALETTE.ink, 1]);
+  });
+
+  it('washes the backdrop of a layer that asks for it', () => {
+    const calls = draw({ items: [], texts: [], icons: [], wash: true });
+    expect(calls[0]).toEqual(['fillStyle', PALETTE.strip, 0.35]);
+    expect(calls[1]).toEqual(['fillRect', 0, 0, 844, 390]);
   });
 });

@@ -81,6 +81,23 @@ export const buildView = (
   return centredFit([...extent, { x: start.x, y: start.y + headroom / view.scale }], screen, insets);
 };
 
+/** The menu's slide: fitted into `region` with its ground on `horizonY`, so it stands on the backdrop's grass. */
+export const showcaseView = (nodes: readonly TrackNode[], region: Point & Size, horizonY: number): ViewTransform => {
+  const [start] = nodes;
+  const ground = groundYOf(nodes);
+  const { minX, maxX, maxY } = boundsOf(sceneExtent(nodes));
+  const width = maxX - minX || 1;
+  const fit = (headroom: number): number =>
+    Math.max(
+      0,
+      Math.min(MAX_BUILD_SCALE, region.width / width, (horizonY - region.y) / (maxY + headroom - ground || 1)),
+    );
+  const rough = fit(0);
+  const scale = start && rough > 0 ? fit(deckHeadroom(start, rough) / rough) : rough;
+  const left = region.x + (region.width - width * scale) / 2;
+  return { scale, toScreen: (p) => ({ x: left + (p.x - minX) * scale, y: horizonY - (p.y - ground) * scale }) };
+};
+
 export const poseOf = (playback: Playback): RagdollPose => {
   if (!('rider' in playback)) return playback.pose;
   if (playback.phase === 'done' && playback.pose) return playback.pose;

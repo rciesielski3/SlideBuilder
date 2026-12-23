@@ -1,12 +1,9 @@
 import * as Phaser from 'phaser';
 import { groundYOf, type PieceKind, type TrackNode } from '../core';
-import { themeOf, type Theme } from '../content/themes';
+import { themeOf } from '../content/themes';
 import {
-  paintClouds,
-  paintFence,
-  paintHills,
+  paintPlane,
   paintProps,
-  paintStage,
   paintSun,
   paintTower,
   paintTrackBack,
@@ -14,21 +11,10 @@ import {
   propsBox,
   type Paint,
 } from './paintBackdrop';
-import { addCanvasTexture } from './canvasTexture';
-import { mix } from './utils/colour';
+import { addCanvasTexture, sceneKey } from './canvasTexture';
 import { ratioOf } from './utils/density';
-import {
-  PLANES,
-  planeTop,
-  snap,
-  texelRatio,
-  textureSize,
-  tileOffset,
-  tileScale,
-  type PlaneId,
-  type PlaneSpec,
-} from './utils/planes';
-import { FLAG_HEIGHT_M, PROPS_PAD_M, sandboxSpan, supportOf } from './utils/stageProps';
+import { PLANES, planeTop, snap, SUN, texelRatio, textureSize, tileOffset, tileScale } from './utils/planes';
+import { propsCorner, supportOf } from './utils/stageProps';
 import { textureHeightM, towerBox, towerPlacement, TOWER_REF_SCALE } from './utils/tower';
 import { jointsOf, trackBox, trackStale, type TrackKey } from './utils/trackLayer';
 import { trackStroke } from './utils/trackStroke';
@@ -46,33 +32,10 @@ export const DEPTH = {
 const MAX_TRACK_PIXELS = 3_000_000;
 // the ground band sits under the stage band, overlapping it so no seam shows between them
 const GROUND_OVERLAP_DP = 4;
-const SUN_SIZE_DP = 80;
-const SUN_X = 0.78;
-const SUN_Y_DP = 100;
 
-const painterFor = (theme: Theme, { id, periodDp: w, heightDp: h, aboveDp }: PlaneSpec): Paint => {
-  const painters: Readonly<Record<PlaneId, () => Paint>> = {
-    clouds: () => paintClouds(theme, w, h),
-    farHills: () =>
-      paintHills(mix(theme.hills, theme.sky, 0.55), w, h, [
-        [1, 0.4],
-        [3, 2],
-      ]),
-    nearHills: () =>
-      paintHills(mix(theme.hills, theme.sky, 0.2), w, h, [
-        [2, 3.5],
-        [5, 1],
-      ]),
-    fence: () => paintFence(theme, w, h),
-    stage: () => paintStage(theme, w, h, aboveDp),
-  };
-  return painters[id]();
-};
-
-interface Layers {
+interface Planes {
   readonly themeId: string;
   readonly ratio: number;
-  readonly towerHeightM: number;
   readonly keys: readonly string[];
   readonly planes: readonly {
     readonly sprite: Phaser.GameObjects.TileSprite;
@@ -81,6 +44,12 @@ interface Layers {
   }[];
   readonly ground: Phaser.GameObjects.Rectangle;
   readonly sun: Phaser.GameObjects.Image;
+}
+
+// the tower and the sandbox; menus that show only the planes never build them
+interface Stage {
+  readonly towerHeightM: number;
+  readonly keys: readonly string[];
   readonly tower: Phaser.GameObjects.Image;
   readonly towerTexel: number;
   readonly towerTexture: Size;
@@ -96,7 +65,8 @@ interface TrackImage {
 }
 
 export class Backdrop {
-  private layers: Layers | undefined;
+  private layers: Planes | undefined;
+  private stage: Stage | undefined;
   private track: TrackImage | undefined;
   private trackSerial = 0;
   private screen: Size = { width: 0, height: 0 };
@@ -114,16 +84,67 @@ export class Backdrop {
     if (!start) return;
     const groundY = groundYOf(nodes);
     const towerHeightM = textureHeightM(start.y - groundY);
+    const layers = this.planesFor(themeId, screen);
+    const { ratio } = layers;
+    if (!this.stage || this.stage.towerHeightM < towerHeightM) {
+      this.buildStage(themeId, ratio, Math.max(towerHeightM, this.stage?.towerHeightM ?? 0));
+    }
+    const stage = this.stage;
+    if (!stage) return;
+    this.placePlanes(layers, view.toScreen({ x: 0, y: groundY }));
+
+    const placement = towerPlacement(
+      start,
+      groundY,
+      towerBox(stage.towerHeightM),
+      view.scale,
+      stage.towerTexel,
+      stage.towerTexture.height,
+    );
+    const corner = view.toScreen(placement.corner);
+    stage.tower
+      .setVisible(true)
+      .setPosition(snap(corner.x, ratio), snap(corner.y, ratio))
+      .setScale(placement.scale)
+      .setCrop(0, 0, stage.towerTexture.width, placement.cropHeight);
+
+    const sandbox = view.toScreen(propsCorner(nodes));
+    stage.props
+      .setVisible(true)
+      .setPosition(snap(sandbox.x, ratio), snap(sandbox.y, ratio))
+      .setScale(view.scale / (TOWER_REF_SCALE * stage.propsTexel));
+
+    this.drawTrack({ nodes, scale: view.scale, ratio, themeId }, groundY, pieces);
+    const track = this.track;
+    if (track) {
+      const box = trackBox(nodes, groundY, view.scale);
+      const at = view.toScreen({ x: box.left, y: box.top });
+      for (const image of track.images) image.setVisible(true).setPosition(snap(at.x, ratio), snap(at.y, ratio));
+    }
+  }
+
+  /** Only the sky, the planes and the ground, with the horizon `horizonY` dp from the top. */
+  drawPlanes(themeId: string, screen: Size, horizonY: number): void {
+    this.placePlanes(this.planesFor(themeId, screen), { x: 0, y: horizonY });
+    this.stage?.tower.setVisible(false);
+    this.stage?.props.setVisible(false);
+    for (const image of this.track?.images ?? []) image.setVisible(false);
+  }
+
+  destroy(): void {
+    this.release();
+  }
+
+  private planesFor(themeId: string, screen: Size): Planes {
     const ratio = ratioOf(this.scene.scale);
     const known = this.layers;
-    if (known?.themeId !== themeId || known.ratio !== ratio || known.towerHeightM < towerHeightM) {
-      this.build(themeId, ratio, Math.max(towerHeightM, known?.towerHeightM ?? 0));
-    }
-    const layers = this.layers;
-    if (!layers) return;
+    const layers = known?.themeId === themeId && known.ratio === ratio ? known : this.build(themeId, ratio);
     if (screen.width !== this.screen.width || screen.height !== this.screen.height) this.resize(layers, screen);
+    return layers;
+  }
 
-    const anchor = view.toScreen({ x: 0, y: groundY });
+  private placePlanes(layers: Planes, anchor: { readonly x: number; readonly y: number }): void {
+    const { ratio } = layers;
     for (const [i, spec] of PLANES.entries()) {
       const plane = layers.planes[i];
       if (!plane) continue;
@@ -133,36 +154,6 @@ export class Backdrop {
     const stage = PLANES.at(-1);
     if (stage) {
       layers.ground.setPosition(0, snap(planeTop(stage, anchor.y) + stage.heightDp - GROUND_OVERLAP_DP, ratio));
-    }
-
-    const placement = towerPlacement(
-      start,
-      groundY,
-      towerBox(layers.towerHeightM),
-      view.scale,
-      layers.towerTexel,
-      layers.towerTexture.height,
-    );
-    const corner = view.toScreen(placement.corner);
-    layers.tower
-      .setPosition(snap(corner.x, ratio), snap(corner.y, ratio))
-      .setScale(placement.scale)
-      .setCrop(0, 0, layers.towerTexture.width, placement.cropHeight);
-
-    const sandbox = view.toScreen({
-      x: sandboxSpan(nodes).left - PROPS_PAD_M,
-      y: groundY + FLAG_HEIGHT_M + PROPS_PAD_M,
-    });
-    layers.props
-      .setPosition(snap(sandbox.x, ratio), snap(sandbox.y, ratio))
-      .setScale(view.scale / (TOWER_REF_SCALE * layers.propsTexel));
-
-    this.drawTrack({ nodes, scale: view.scale, ratio, themeId }, groundY, pieces);
-    const track = this.track;
-    if (track) {
-      const box = trackBox(nodes, groundY, view.scale);
-      const at = view.toScreen({ x: box.left, y: box.top });
-      for (const image of track.images) image.setPosition(snap(at.x, ratio), snap(at.y, ratio));
     }
   }
 
@@ -188,7 +179,7 @@ export class Backdrop {
       },
     ];
     const previous = this.track;
-    const keys = walls.map(({ name }) => `backdrop:track:${name}:${String(this.trackSerial)}`);
+    const keys = walls.map(({ name }) => this.key(`track:${name}:${String(this.trackSerial)}`));
     const images = walls.map(({ depth, paint }, i) => {
       const key = keys[i] ?? '';
       this.texture(key, pixels, { x: texel, y: texel }, paint);
@@ -199,33 +190,35 @@ export class Backdrop {
     this.track = { images, keys, built: key };
   }
 
-  destroy(): void {
-    this.release();
+  private key(name: string): string {
+    return sceneKey(this.scene, `backdrop:${name}`);
   }
 
-  private resize(layers: Layers, screen: Size): void {
+  private resize(layers: Planes, screen: Size): void {
     this.screen = screen;
     for (const { sprite } of layers.planes) sprite.setSize(screen.width, sprite.height);
     layers.ground.setSize(screen.width, screen.height);
-    layers.sun.setPosition(screen.width * SUN_X, SUN_Y_DP);
+    layers.sun.setPosition(screen.width * SUN.x, SUN.y);
+  }
+
+  private releaseStage(): void {
+    const stage = this.stage;
+    if (!stage) return;
+    stage.tower.destroy();
+    stage.props.destroy();
+    for (const key of stage.keys) this.scene.textures.remove(key);
+    this.stage = undefined;
   }
 
   private release(): void {
-    const layers = this.layers;
-    if (!layers) return;
-    for (const object of [
-      ...layers.planes.map((p) => p.sprite),
-      layers.ground,
-      layers.sun,
-      layers.tower,
-      layers.props,
-    ]) {
-      object.destroy();
-    }
-    for (const key of layers.keys) this.scene.textures.remove(key);
+    this.releaseStage();
     for (const image of this.track?.images ?? []) image.destroy();
     for (const key of this.track?.keys ?? []) this.scene.textures.remove(key);
     this.track = undefined;
+    const layers = this.layers;
+    if (!layers) return;
+    for (const object of [...layers.planes.map((p) => p.sprite), layers.ground, layers.sun]) object.destroy();
+    for (const key of layers.keys) this.scene.textures.remove(key);
     this.layers = undefined;
     this.screen = { width: 0, height: 0 };
   }
@@ -234,13 +227,13 @@ export class Backdrop {
     addCanvasTexture(this.scene, key, pixels, scale, paint);
   }
 
-  private build(themeId: string, ratio: number, towerHeightM: number): void {
+  private build(themeId: string, ratio: number): Planes {
     this.release();
     const theme = themeOf(themeId);
     const { scene } = this;
     const keys: string[] = [];
     const keyed = (name: string): string => {
-      const key = `backdrop:${name}`;
+      const key = this.key(name);
       keys.push(key);
       return key;
     };
@@ -251,7 +244,7 @@ export class Backdrop {
       const texture = textureSize(size, texelRatio(ratio, spec.quality, size));
       const scale = tileScale(size, texture);
       const key = keyed(spec.id);
-      this.texture(key, texture, { x: 1 / scale.x, y: 1 / scale.y }, painterFor(theme, spec));
+      this.texture(key, texture, { x: 1 / scale.x, y: 1 / scale.y }, paintPlane(theme, spec));
       const sprite = scene.add
         .tileSprite(0, 0, 1, spec.heightDp, key)
         .setOrigin(0, 0)
@@ -262,39 +255,35 @@ export class Backdrop {
 
     const ground = scene.add.rectangle(0, 0, 1, 1, theme.ground).setOrigin(0, 0).setDepth(DEPTH.ground);
 
-    const sunSize = { width: SUN_SIZE_DP, height: SUN_SIZE_DP };
+    const sunSize = { width: SUN.size, height: SUN.size };
     const sunTexture = textureSize(sunSize, ratio);
     const sunKey = keyed('sun');
-    this.texture(sunKey, sunTexture, { x: ratio, y: ratio }, paintSun(theme, SUN_SIZE_DP));
-    const sun = scene.add.image(0, 0, sunKey).setDisplaySize(SUN_SIZE_DP, SUN_SIZE_DP).setDepth(DEPTH.sun);
+    this.texture(sunKey, sunTexture, { x: ratio, y: ratio }, paintSun(theme, SUN.size));
+    const sun = scene.add.image(0, 0, sunKey).setDisplaySize(SUN.size, SUN.size).setDepth(DEPTH.sun);
+
+    this.layers = { themeId, ratio, keys, planes, ground, sun };
+    return this.layers;
+  }
+
+  private buildStage(themeId: string, ratio: number, towerHeightM: number): void {
+    this.releaseStage();
+    const theme = themeOf(themeId);
+    const { scene } = this;
+    const keys = [this.key('tower'), this.key('props')];
+    const [towerKey = '', propsKey = ''] = keys;
 
     const box = towerBox(towerHeightM);
     const towerSize = { width: box.width * TOWER_REF_SCALE, height: box.height * TOWER_REF_SCALE };
     const towerTexel = texelRatio(ratio, 1, towerSize);
     const towerTexture = textureSize(towerSize, towerTexel);
-    const towerKey = keyed('tower');
     this.texture(towerKey, towerTexture, { x: towerTexel, y: towerTexel }, paintTower(theme, box));
     const tower = scene.add.image(0, 0, towerKey).setOrigin(0, 0).setDepth(DEPTH.tower);
 
     const propsSize = propsBox();
     const propsTexel = texelRatio(ratio, 1, propsSize);
-    const propsKey = keyed('props');
     this.texture(propsKey, textureSize(propsSize, propsTexel), { x: propsTexel, y: propsTexel }, paintProps(theme));
     const props = scene.add.image(0, 0, propsKey).setOrigin(0, 0).setDepth(DEPTH.props);
 
-    this.layers = {
-      themeId,
-      ratio,
-      towerHeightM,
-      keys,
-      planes,
-      ground,
-      sun,
-      tower,
-      towerTexel,
-      towerTexture,
-      props,
-      propsTexel,
-    };
+    this.stage = { towerHeightM, keys, tower, towerTexel, towerTexture, props, propsTexel };
   }
 }

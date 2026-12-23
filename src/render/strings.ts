@@ -43,8 +43,11 @@ const goalShort = (goal: Goal): string => {
 
 // getters keep call sites reading the current locale on every access
 export const STRINGS = {
-  get title(): string {
-    return t('title');
+  get titleTop(): string {
+    return t('title.top');
+  },
+  get titleBottom(): string {
+    return t('title.bottom');
   },
   get play(): string {
     return t('play');

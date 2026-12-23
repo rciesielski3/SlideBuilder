@@ -22,3 +22,6 @@ export const addCanvasTexture = (
   ctx.clearRect(0, pixels.height - 1, pixels.width, 1);
   scene.textures.addCanvas(key, canvas);
 };
+
+// texture keys are global to the game, so each scene's keys carry its own key and one scene never frees another's
+export const sceneKey = (scene: Phaser.Scene, name: string): string => `${scene.sys.settings.key}:${name}`;

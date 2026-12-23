@@ -4,7 +4,7 @@ import type { Rect } from '../utils/layout';
 import type { MenuEvent } from '../utils/menuFlow';
 import type { IconSpec, MenuItem, TextSpec } from './types';
 
-export const TEXT_INSET = 12;
+const TEXT_INSET = 12;
 
 export const centre = ({ x, y, width, height }: Rect): Point => ({ x: x + width / 2, y: y + height / 2 });
 

@@ -207,7 +207,7 @@ test('walks one journey: home to level 1, three stars, Next to level 2, restart,
   await expectMenu(page, { screen: 'levelSelect', worldId: 'w1' });
   const items = (await menuState(page))?.items ?? [];
   expect(items.find((i) => i.id === 'level:0')).toMatchObject({ stars: 3, look: 'card' });
-  expect(items.find((i) => i.id === 'level:1')).toMatchObject({ stars: 0, look: 'card' });
+  expect(items.find((i) => i.id === 'level:1')).toMatchObject({ stars: 0, look: 'selected' });
   expect(items.find((i) => i.id === 'level:2')).toMatchObject({ look: 'locked' });
 });
 
@@ -228,7 +228,7 @@ test('keeps one star after a reload and shows it with level 2 open in the level 
   await expectMenu(page, { screen: 'levelSelect', worldId: 'w1' });
   const items = (await menuState(page))?.items ?? [];
   expect(items.find((i) => i.id === 'level:0')).toMatchObject({ stars: 1, look: 'card' });
-  expect(items.find((i) => i.id === 'level:1')).toMatchObject({ stars: 0, look: 'card' });
+  expect(items.find((i) => i.id === 'level:1')).toMatchObject({ stars: 0, look: 'selected' });
   expect(items.find((i) => i.id === 'level:2')).toMatchObject({ look: 'locked' });
 });
 
@@ -250,7 +250,7 @@ test('reads progress saved by the previous build: level 1 at three stars, level 
   await expectMenu(page, { screen: 'levelSelect', worldId: 'w1' });
   const items = (await menuState(page))?.items ?? [];
   expect(items.find((i) => i.id === 'level:0')).toMatchObject({ stars: 3, look: 'card' });
-  expect(items.find((i) => i.id === 'level:1')).toMatchObject({ stars: 0, look: 'card' });
+  expect(items.find((i) => i.id === 'level:1')).toMatchObject({ stars: 0, look: 'selected' });
   expect(items.find((i) => i.id === 'level:2')).toMatchObject({ look: 'locked' });
   expect(await page.evaluate(() => window.localStorage.getItem('CapacitorStorage.slidebuilder.progress'))).toBe(saved);
 });
@@ -266,7 +266,7 @@ test('returns to the level select with Levels, keeps the earned stars and opens 
   await expectMenu(page, { scene: 'menu', screen: 'levelSelect', worldId: 'w1' });
   const items = (await menuState(page))?.items ?? [];
   expect(items.find((i) => i.id === 'level:0')).toMatchObject({ stars: 3 });
-  expect(items.find((i) => i.id === 'level:1')).toMatchObject({ look: 'card' });
+  expect(items.find((i) => i.id === 'level:1')).toMatchObject({ look: 'selected', tappable: true });
 
   await tapMenu(page, 'level:0');
   await expectState(page, { scene: 'ride', screen: 'build', levelId: 'w1-l01', pieceCount: 0 });

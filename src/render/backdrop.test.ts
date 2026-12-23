@@ -9,10 +9,7 @@ const paints = vi.hoisted(() => {
   const painter = (): (() => void) => () => undefined;
   const factory = (): ReturnType<typeof vi.fn> => vi.fn(painter);
   return {
-    paintClouds: factory(),
-    paintHills: factory(),
-    paintFence: factory(),
-    paintStage: factory(),
+    paintPlane: factory(),
     paintSun: factory(),
     paintTower: factory(),
     paintProps: factory(),
@@ -49,7 +46,7 @@ interface Setup {
   depths: Map<string, number>;
 }
 
-const setup = (zoom = 0.5): Setup => {
+const setup = (zoom = 0.5, key = 'ride'): Setup => {
   const added: string[] = [];
   const removed: string[] = [];
   const depths = new Map<string, number>();
@@ -69,6 +66,7 @@ const setup = (zoom = 0.5): Setup => {
     return self;
   };
   const scene = {
+    sys: { settings: { key } },
     scale: { zoom },
     cameras: { main: { setBackgroundColor: vi.fn() } },
     textures: {
@@ -89,6 +87,8 @@ const drawOn = (backdrop: Backdrop, themeId: string, nodes: TrackNode[], screen 
 };
 
 const nodes = nodesOf('straight', 'curve-down');
+const planePaints = (id = 'clouds'): number =>
+  paints.paintPlane.mock.calls.filter((call: unknown[]) => (call[1] as { id: string }).id === id).length;
 const themeOfWorld = (index: number): string => WORLDS[index]?.theme ?? '';
 
 beforeEach(() => {
@@ -108,19 +108,19 @@ describe('Backdrop textures', () => {
   it('builds exactly one texture per plane plus sun, tower, props and the two first track images', () => {
     const { backdrop, added } = setup();
     drawOn(backdrop, themeOfWorld(0), nodes);
-    expect(added.filter((k) => PLANES.some((p) => k === `backdrop:${p.id}`))).toHaveLength(PLANES.length);
+    expect(added.filter((k) => PLANES.some((p) => k === `ride:backdrop:${p.id}`))).toHaveLength(PLANES.length);
     expect(PLANES).toHaveLength(5);
-    expect(added).toEqual(expect.arrayContaining(['backdrop:sun', 'backdrop:tower', 'backdrop:props']));
-    expect(added.filter((k) => k.startsWith('backdrop:track'))).toEqual([
-      'backdrop:track:back:1',
-      'backdrop:track:front:1',
+    expect(added).toEqual(expect.arrayContaining(['ride:backdrop:sun', 'ride:backdrop:tower', 'ride:backdrop:props']));
+    expect(added.filter((k) => k.startsWith('ride:backdrop:track'))).toEqual([
+      'ride:backdrop:track:back:1',
+      'ride:backdrop:track:front:1',
     ]);
   });
 
   it('puts the far wall behind the near wall, so that the rider fits between them', () => {
     const { backdrop, depths } = setup();
     drawOn(backdrop, themeOfWorld(0), nodes);
-    expect([depths.get('backdrop:track:back:1'), depths.get('backdrop:track:front:1')]).toEqual([
+    expect([depths.get('ride:backdrop:track:back:1'), depths.get('ride:backdrop:track:front:1')]).toEqual([
       DEPTH.trackBack,
       DEPTH.trackFront,
     ]);
@@ -130,8 +130,10 @@ describe('Backdrop textures', () => {
   it('paints the background and the tower once while the camera pans and the track does not change', () => {
     const { backdrop } = setup();
     drawOn(backdrop, themeOfWorld(0), nodes);
-    const counts = (): number[] =>
-      [paints.paintClouds, paints.paintTower, paints.paintTrackBack].map((f) => f.mock.calls.length);
+    const counts = (): number[] => [
+      planePaints(),
+      ...[paints.paintTower, paints.paintTrackBack].map((f) => f.mock.calls.length),
+    ];
     const first = counts();
     for (const width of [640, 700, 844]) drawOn(backdrop, themeOfWorld(0), nodes, { width, height: 360 });
     const view = buildView(nodes, SCREEN, INSETS);
@@ -146,7 +148,7 @@ describe('Backdrop textures', () => {
     drawOn(backdrop, themeOfWorld(0), nodesOf('straight'));
     expect(paints.paintTrackBack).toHaveBeenCalledTimes(2);
     expect(paints.paintTrackFront).toHaveBeenCalledTimes(2);
-    expect(paints.paintClouds).toHaveBeenCalledTimes(1);
+    expect(planePaints()).toBe(1);
     expect(paints.paintTower).toHaveBeenCalledTimes(1);
   });
 
@@ -155,7 +157,7 @@ describe('Backdrop textures', () => {
     drawOn(backdrop, themeOfWorld(0), nodes);
     drawOn(backdrop, themeOfWorld(1), nodes);
     expect(themeOfWorld(1)).not.toBe(themeOfWorld(0));
-    expect([paints.paintClouds, paints.paintTower, paints.paintTrackBack].map((f) => f.mock.calls.length)).toEqual([
+    expect([planePaints(), ...[paints.paintTower, paints.paintTrackBack].map((f) => f.mock.calls.length)]).toEqual([
       2, 2, 2,
     ]);
   });
@@ -165,7 +167,7 @@ describe('Backdrop textures', () => {
     drawOn(backdrop, themeOfWorld(0), nodes);
     scene.scale.zoom = 0.25;
     drawOn(backdrop, themeOfWorld(0), nodes);
-    expect(paints.paintClouds).toHaveBeenCalledTimes(2);
+    expect(planePaints()).toBe(2);
     expect(paints.paintTrackBack).toHaveBeenCalledTimes(2);
     expect(paints.paintTrackFront).toHaveBeenCalledTimes(2);
   });
@@ -182,5 +184,55 @@ describe('Backdrop textures', () => {
     drawOn(backdrop, themeOfWorld(0), nodes);
     backdrop.destroy();
     expect(removed.sort()).toEqual([...added].sort());
+  });
+
+  it('keys every texture by its scene, so a menu and a ride never free each other', () => {
+    const added: string[] = [];
+    const textures = new Set<string>();
+    const scene = (key: string): object => ({
+      ...setup(0.5, key).scene,
+      textures: {
+        addCanvas: (k: string): void => {
+          added.push(k);
+          textures.add(k);
+        },
+        remove: (k: string): void => void textures.delete(k),
+      },
+    });
+    const menu = new Backdrop(scene('menu') as never);
+    const ride = new Backdrop(scene('ride') as never);
+    drawOn(menu, themeOfWorld(0), nodes);
+    drawOn(ride, themeOfWorld(0), nodes);
+    expect(new Set(added).size).toBe(added.length);
+    const rideKeys = added.filter((k) => k.startsWith('ride:'));
+    menu.destroy();
+    expect([...textures].sort()).toEqual(rideKeys.sort());
+  });
+});
+
+describe('Backdrop planes only', () => {
+  it('paints the planes, sun and ground without a tower, props or track', () => {
+    const { backdrop, added } = setup();
+    backdrop.drawPlanes(themeOfWorld(0), SCREEN, 320);
+    expect(added).toHaveLength(PLANES.length + 1);
+    expect(added.some((k) => /tower|props|track/.test(k))).toBe(false);
+    expect(paints.paintTower).not.toHaveBeenCalled();
+  });
+
+  it('keeps the planes of the same theme when a menu goes from the showcase to the planes', () => {
+    const { backdrop } = setup();
+    drawOn(backdrop, themeOfWorld(0), nodes);
+    backdrop.drawPlanes(themeOfWorld(0), SCREEN, 320);
+    drawOn(backdrop, themeOfWorld(0), nodes);
+    expect(planePaints()).toBe(1);
+    expect(paints.paintTower).toHaveBeenCalledTimes(1);
+  });
+
+  it('paints the planes of another world in its own theme', () => {
+    const { backdrop } = setup();
+    backdrop.drawPlanes(themeOfWorld(0), SCREEN, 320);
+    backdrop.drawPlanes(themeOfWorld(1), SCREEN, 320);
+    const themes = paints.paintPlane.mock.calls.map((call: unknown[]) => call[0]);
+    expect(new Set(themes).size).toBe(2);
   });
 });

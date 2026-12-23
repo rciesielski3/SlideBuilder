@@ -7,7 +7,8 @@ type Param = string | number;
 const entry = (pl: Template, en: Template): Readonly<Record<Locale, Template>> => ({ pl, en });
 
 export const UI_STRINGS = {
-  title: entry('Slide Builder', 'Slide Builder'),
+  'title.top': entry('SLIDE', 'SLIDE'),
+  'title.bottom': entry('BUILDER', 'BUILDER'),
   play: entry('Graj', 'Play'),
   worlds: entry('Światy', 'Worlds'),
   soon: entry('Wkrótce', 'Coming soon'),

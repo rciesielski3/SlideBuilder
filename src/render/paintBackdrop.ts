@@ -14,6 +14,7 @@ import {
 import { TOWER, TOWER_OUTLINE_DP, TOWER_REF_SCALE, type TowerBox } from './utils/tower';
 import { FAR_WALL_DP, SUPPORT_WIDTH_DP, type TrackBox } from './utils/trackLayer';
 import { TRACK_WIDTH_PX } from './utils/trackStroke';
+import type { PlaneId, PlaneSpec } from './utils/planes';
 
 // Painters draw in dp; the caller scales the context to the texture's pixels.
 export type Paint = (ctx: CanvasRenderingContext2D) => void;
@@ -341,3 +342,23 @@ export const paintTrackFront =
       }
     }
   };
+
+/** One seamless tile of a background plane, `periodDp` wide. */
+export const paintPlane = (theme: Theme, { id, periodDp: w, heightDp: h, aboveDp }: PlaneSpec): Paint => {
+  const painters: Readonly<Record<PlaneId, () => Paint>> = {
+    clouds: () => paintClouds(theme, w, h),
+    farHills: () =>
+      paintHills(mix(theme.hills, theme.sky, 0.55), w, h, [
+        [1, 0.4],
+        [3, 2],
+      ]),
+    nearHills: () =>
+      paintHills(mix(theme.hills, theme.sky, 0.2), w, h, [
+        [2, 3.5],
+        [5, 1],
+      ]),
+    fence: () => paintFence(theme, w, h),
+    stage: () => paintStage(theme, w, h, aboveDp),
+  };
+  return painters[id]();
+};

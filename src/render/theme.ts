@@ -26,6 +26,13 @@ export const PALETTE = {
   cheek: 0xff9d7d,
   tongue: 0xff7a6b,
   shade: 0x101830,
+  lockedLevel: 0xc3d3e6,
+  lockedWorld: 0xd5dde8,
+  lockedLine: 0x6f7f9b,
+  lockedBar: 0x8c9ab3,
+  starShade: 0xb87900,
+  // painted with the saturation blend it takes the colour out of whatever is under it
+  neutral: 0x808080,
 } as const;
 
 // sizes shared by the drawn UI; dp, like the layout

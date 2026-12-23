@@ -1,34 +1,66 @@
 import * as Phaser from 'phaser';
 import type { Progress, WorldDef } from '../../core';
+import type { Teaser } from '../../content/teaser';
+import { themeOf } from '../../content/themes';
 import { readSafeArea, type Insets } from '../../platform/safeArea';
+import { Backdrop } from '../backdrop';
+import { addCanvasTexture, sceneKey } from '../canvasTexture';
 import { publishState } from '../debugState';
-import { drawLayer } from '../drawMenu';
+import { drawItems, drawOverlay } from '../drawMenu';
+import { paintPreview } from '../paintPreview';
+import { Rider } from '../rider';
 import { dpSize, ratioOf, toDp } from '../utils/density';
-import { css, PALETTE, TEXT_SIZE, textStyle } from '../theme';
+import { css, PALETTE, TEXT_SIZE, textStyle, UI } from '../theme';
 import { HINT_EVENT } from './RideScene';
+import { homeLayout, MENU_HORIZON_DP } from '../utils/layout';
 import { handlesBack, type MenuEvent } from '../utils/menuFlow';
-import type { MenuLayer, TextSpec } from '../ui/types';
+import type { MenuItem, MenuLayer, MenuScenery, TextSpec } from '../ui/types';
 import { hitItem, layerTexts, menuView, tapEvent } from '../utils/menuView';
 import type { Navigator } from '../utils/navigator';
+import { textureSize } from '../utils/planes';
+import { deckFigure } from '../utils/riderPose';
+import { SHOWCASE_NODES, SHOWCASE_PIECES } from '../utils/showcase';
 import { isTap } from '../utils/tap';
-import type { Size } from '../utils/view';
+import { showcaseView, type Size } from '../utils/view';
 
-const DEPTH = { base: 0, text: 1 } as const;
+// the backdrop and the rider sit below 0
+const DEPTH = { base: 0, previews: 0.5, overlay: 0.7, text: 1 } as const;
 const HINT_Y_FROM_BOTTOM = 24;
 const HINT_STROKE = 4;
+// Phaser measures a text without its drop shadow, so the shadow needs room of its own
+const TEXT_PADDING = 2;
 
 export interface MenuDeps {
   readonly worlds: readonly WorldDef[];
   readonly nav: Navigator;
+  readonly teaser?: Teaser;
 }
+
+const styleOf = (spec: TextSpec, resolution: number): Phaser.Types.GameObjects.Text.TextStyle => {
+  const shadow = spec.outline?.shadow ?? 0;
+  const padding = TEXT_PADDING + shadow;
+  return {
+    ...textStyle(spec.size, spec.colour, resolution),
+    padding: { top: padding, bottom: padding },
+    align: 'center',
+    stroke: css(PALETTE.ink),
+    strokeThickness: spec.outline?.width ?? 0,
+    shadow: { offsetX: 0, offsetY: shadow, color: css(PALETTE.ink), blur: 0, stroke: shadow > 0, fill: shadow > 0 },
+  };
+};
 
 export class MenuScene extends Phaser.Scene {
   private safeArea: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
   private gfx: Phaser.GameObjects.Graphics | undefined;
+  private overlay: Phaser.GameObjects.Graphics | undefined;
+  private backdrop: Backdrop | undefined;
+  private rider: Rider | undefined;
   private hint: Phaser.GameObjects.Text | undefined;
   private hintTimer: Phaser.Time.TimerEvent | undefined;
   private pressed: string | undefined;
   private pool: Phaser.GameObjects.Text[] = [];
+  private previews = new Map<string, Phaser.GameObjects.Image>();
+  private baked = new Set<string>();
 
   constructor(private readonly deps: MenuDeps) {
     super('menu');
@@ -36,9 +68,14 @@ export class MenuScene extends Phaser.Scene {
 
   create(): void {
     this.pool = [];
+    this.previews = new Map();
+    this.baked = new Set();
     this.pressed = undefined;
     this.cameras.main.setOrigin(0, 0).setZoom(ratioOf(this.scale));
+    this.backdrop = new Backdrop(this);
+    this.rider = new Rider(this);
     this.gfx = this.add.graphics().setDepth(DEPTH.base);
+    this.overlay = this.add.graphics().setDepth(DEPTH.overlay);
     this.hint = this.add
       .text(0, 0, '', { ...textStyle(TEXT_SIZE.label, PALETTE.star, ratioOf(this.scale)), align: 'center' })
       .setStroke(css(PALETTE.surface), HINT_STROKE)
@@ -54,6 +91,14 @@ export class MenuScene extends Phaser.Scene {
       this.scale.off('resize', this.handleResize);
       this.game.events.off(HINT_EVENT, this.showHint);
       this.hintTimer?.remove();
+      this.backdrop?.destroy();
+      this.backdrop = undefined;
+      this.rider?.destroy();
+      this.rider = undefined;
+      for (const image of this.previews.values()) image.destroy();
+      for (const key of this.baked) this.textures.remove(key);
+      this.previews.clear();
+      this.baked.clear();
     });
     this.handleResize();
   }
@@ -73,7 +118,8 @@ export class MenuScene extends Phaser.Scene {
   }
 
   private get view(): ReturnType<typeof menuView> {
-    return menuView(this.deps.nav.state(), this.deps.worlds, this.progress, this.screenSize, this.safeArea);
+    const { nav, worlds, teaser } = this.deps;
+    return menuView(nav.state(), worlds, this.progress, this.screenSize, this.safeArea, teaser);
   }
 
   private apply(event: MenuEvent): void {
@@ -83,13 +129,15 @@ export class MenuScene extends Phaser.Scene {
   private placeTexts(layer: MenuLayer): void {
     const specs: readonly TextSpec[] = layerTexts(layer, this.pressed);
     const { pool } = this;
+    const resolution = ratioOf(this.scale);
     specs.forEach((spec, i) => {
       const text = pool[i] ?? this.add.text(0, 0, '').setDepth(DEPTH.text);
       pool[i] = text;
       text
-        .setStyle({ ...textStyle(spec.size, spec.colour, ratioOf(this.scale)), align: 'center' })
+        .setStyle(styleOf(spec, resolution))
         .setOrigin(spec.originX, 0.5)
         .setPosition(spec.at.x, spec.at.y)
+        .setAngle(spec.angle ?? 0)
         .setText(spec.text)
         .setVisible(true);
       if (spec.maxLines > 1 && spec.wrapWidth) text.setWordWrapWidth(spec.wrapWidth, true);
@@ -98,13 +146,67 @@ export class MenuScene extends Phaser.Scene {
     pool.slice(specs.length).forEach((text) => text.setVisible(false));
   }
 
+  private drawScenery(scenery: MenuScenery | undefined, screen: Size): void {
+    const { backdrop, rider } = this;
+    if (!backdrop || !rider || !scenery) return;
+    if (!scenery.showcase) {
+      backdrop.drawPlanes(scenery.theme, screen, screen.height - MENU_HORIZON_DP);
+      rider.hide();
+      return;
+    }
+    const { stage, horizon } = homeLayout(screen, this.safeArea);
+    const view = showcaseView(SHOWCASE_NODES, stage, horizon);
+    backdrop.draw(scenery.theme, view, SHOWCASE_NODES, screen, SHOWCASE_PIECES);
+    const [start] = SHOWCASE_NODES;
+    if (start) rider.draw(deckFigure(start, view.scale), view);
+  }
+
+  // each preview is painted once per theme, look and size and then only moved
+  private placePreviews(items: readonly MenuItem[]): void {
+    const ratio = ratioOf(this.scale);
+    const shown = new Set<string>();
+    for (const item of items) {
+      const { preview } = item;
+      if (!preview) continue;
+      const { rect, theme, muted, rider } = preview;
+      const key = sceneKey(
+        this,
+        `preview:${theme}:${muted ? 'muted' : 'colour'}:${rider ? 'rider' : 'empty'}:${String(rect.width)}x${String(rect.height)}@${String(ratio)}`,
+      );
+      if (!this.baked.has(key)) {
+        addCanvasTexture(
+          this,
+          key,
+          textureSize(rect, ratio),
+          { x: ratio, y: ratio },
+          paintPreview(themeOf(theme), rect, { muted, rider }),
+        );
+        this.baked.add(key);
+      }
+      const shift = item.id === this.pressed && item.event !== undefined ? UI.press.shift : 0;
+      const image = this.previews.get(item.id) ?? this.add.image(0, 0, key).setOrigin(0, 0).setDepth(DEPTH.previews);
+      this.previews.set(item.id, image);
+      image
+        .setTexture(key)
+        .setPosition(rect.x, rect.y + shift)
+        .setDisplaySize(rect.width, rect.height)
+        .setVisible(true);
+      shown.add(item.id);
+    }
+    for (const [id, image] of this.previews) if (!shown.has(id)) image.setVisible(false);
+  }
+
   private render(): void {
-    const { gfx } = this;
-    if (!gfx) return;
+    const { gfx, overlay } = this;
+    if (!gfx || !overlay) return;
     const view = this.view;
     const screen = this.screenSize;
+    this.drawScenery(view.scenery, screen);
     gfx.clear();
-    drawLayer(gfx, view.base, this.pressed);
+    overlay.clear();
+    drawItems(gfx, view.base, screen, this.pressed);
+    this.placePreviews(view.base.items);
+    drawOverlay(overlay, view.base, this.pressed);
     this.placeTexts(view.base);
     this.hint?.setPosition(screen.width / 2, screen.height - this.safeArea.bottom - HINT_Y_FROM_BOTTOM);
     this.publish(view);
@@ -112,13 +214,13 @@ export class MenuScene extends Phaser.Scene {
 
   private publish(view: ReturnType<typeof menuView>): void {
     const state = this.deps.nav.state();
-    const layer = view.base;
     publishState({
       scene: 'menu',
       screen: state.screen,
       ...(state.screen === 'levelSelect' && { worldId: state.worldId }),
+      ...(view.scenery && { theme: view.scenery.theme }),
       progress: this.progress,
-      items: layer.items.map(({ id, rect, look, event, stars, missing, texts }) => ({
+      items: view.base.items.map(({ id, rect, look, event, stars, missing, texts }) => ({
         id,
         ...rect,
         look,

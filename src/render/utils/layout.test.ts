@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Insets } from '../../platform/safeArea';
+import { UI } from '../theme';
 import {
   buttonLayout,
   cardLayout,
@@ -12,6 +13,7 @@ import {
   hudLayout,
   hudStrips,
   levelSelectLayout,
+  MENU_HORIZON_DP,
   MIN_INSET,
   MIN_TARGET,
   outcomeRow,
@@ -418,6 +420,33 @@ describe('every interactive rectangle', () => {
   });
 });
 
+describe('menu layouts at the mockup size', () => {
+  it('matches B4-levels on an 844 dp screen: 128 x 124 cards, 18 dp apart, centred, 66 dp from the top', () => {
+    const { slots, gap } = levelSelectLayout({ width: 844, height: 390 }, none, 10);
+    expect(gap).toBe(18);
+    expect(slots.slice(0, 2)).toEqual([
+      { x: 66, y: 66, width: 128, height: 124 },
+      { x: 212, y: 66, width: 128, height: 124 },
+    ]);
+    expect(slots[5]).toEqual({ x: 66, y: 214, width: 128, height: 124 });
+  });
+
+  it('matches B4-map on an 844 dp screen: 236 dp wide cards, 26 dp apart', () => {
+    const { slots, gap } = worldMapLayout({ width: 844, height: 390 }, none, 3);
+    expect(gap).toBe(26);
+    expect(slots.map((r) => [r.x, r.y, r.width])).toEqual([
+      [42, 66, 236],
+      [304, 66, 236],
+      [566, 66, 236],
+    ]);
+  });
+
+  it('draws the title for 844 dp and scales it down on a narrower screen', () => {
+    expect(homeLayout({ width: 844, height: 390 }, none).titleSizes).toEqual([74, 62]);
+    expect(homeLayout({ width: 640, height: 360 }, none).titleSizes).toEqual([56, 47]);
+  });
+});
+
 describe('menu layouts', () => {
   const sizes = [
     { name: '640x360', size: { width: 640, height: 360 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } },
@@ -431,6 +460,8 @@ describe('menu layouts', () => {
       size: { width: 568, height: 320 },
       insets: { top: 0, right: 59, bottom: 21, left: 59 },
     },
+    { name: '844x390', size: { width: 844, height: 390 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } },
+    { name: '844x390 notched', size: { width: 844, height: 390 }, insets: { top: 24, right: 0, bottom: 16, left: 48 } },
   ];
   const inside = (rect: Rect, size: { width: number; height: number }, safe: Insets): boolean =>
     rect.x >= Math.max(MIN_INSET, safe.left) &&
@@ -442,9 +473,10 @@ describe('menu layouts', () => {
 
   describe.each(sizes)('on $name', ({ size, insets }) => {
     it('keeps the home buttons on screen and apart', () => {
-      const { play, title } = homeLayout(size, insets);
-      for (const rect of [play, title]) expect(inside(rect, size, insets)).toBe(true);
-      expect(apart(title, play)).toBe(true);
+      const { play, titleBox, stage } = homeLayout(size, insets);
+      for (const rect of [play, titleBox]) expect(inside(rect, size, insets)).toBe(true);
+      expect(play.x + play.width).toBeLessThanOrEqual(stage.x);
+      expect(titleBox.x + titleBox.width).toBeLessThanOrEqual(stage.x);
     });
 
     it.each([1, 2, 4])('fits %i world cards in a row below the header', (count) => {
@@ -469,6 +501,43 @@ describe('menu layouts', () => {
         for (const other of slots.slice(i + 1)) expect(apart(slot, other)).toBe(true);
       });
       expect(new Set(slots.map((s) => s.y)).size).toBe(2);
+    });
+
+    it('spaces the level cards by the same gap of at least 12 dp across and down, counted from under the lip', () => {
+      const { slots } = levelSelectLayout(size, insets, 10);
+      const [first, second, , , , below] = slots;
+      if (!first || !second || !below) throw new Error('expected two rows of five');
+      const across = second.x - (first.x + first.width);
+      const down = below.y - (first.y + first.height + UI.lip);
+      expect(across).toBeCloseTo(down, 9);
+      expect(across).toBeGreaterThanOrEqual(12);
+    });
+
+    it.each([
+      ['level', (): Rect[] => [...levelSelectLayout(size, insets, 10).slots]],
+      ['world', (): Rect[] => [...worldMapLayout(size, insets, 3).slots]],
+    ])('keeps the same margin left and right of the %s cards, at least the safe inset', (_, slotsOf) => {
+      const slots = slotsOf();
+      const left = Math.min(...slots.map((r) => r.x));
+      const right = size.width - Math.max(...slots.map((r) => r.x + r.width));
+      expect(left).toBeCloseTo(right, 9);
+      expect(left).toBeGreaterThanOrEqual(Math.max(MIN_INSET, insets.left, insets.right));
+    });
+
+    it('keeps the cards and their lips above the grass of the backdrop', () => {
+      const horizon = size.height - MENU_HORIZON_DP;
+      for (const slot of [...levelSelectLayout(size, insets, 10).slots, ...worldMapLayout(size, insets, 3).slots])
+        expect(slot.y + slot.height + UI.lip).toBeLessThanOrEqual(horizon);
+    });
+
+    it('fits the home title and Play button left of the showcase slide, which stands on the horizon', () => {
+      const { stage, horizon, play, playIcon, playLabel } = homeLayout(size, insets);
+      expect(stage.y + stage.height).toBe(horizon);
+      expect(horizon).toBe(size.height - MENU_HORIZON_DP);
+      expect(stage.x + stage.width).toBeLessThanOrEqual(size.width - Math.max(MIN_INSET, insets.right));
+      expect(playIcon.x).toBeGreaterThan(play.x);
+      expect(playLabel.x).toBeGreaterThan(playIcon.x);
+      expect(playLabel.x + playLabel.width).toBeCloseTo(play.x + play.width, 9);
     });
   });
 });

@@ -1,5 +1,5 @@
 import type * as Phaser from 'phaser';
-import { addCanvasTexture } from './canvasTexture';
+import { addCanvasTexture, sceneKey } from './canvasTexture';
 import { RIDER_ART, type ArtName } from './riderArt';
 import { ratioOf } from './utils/density';
 import { textureSize } from './utils/planes';
@@ -20,12 +20,14 @@ interface Images {
   layered?: 'seated' | 'ragdoll';
 }
 
-const keyOf = (name: ArtName): string => `rider:${name}`;
-
 export class Rider {
   private images: Images | undefined;
 
   constructor(private readonly scene: Phaser.Scene) {}
+
+  private keyOf(name: ArtName): string {
+    return sceneKey(this.scene, `rider:${name}`);
+  }
 
   draw(figure: Figure, view: ViewTransform): void {
     const images = this.prepare();
@@ -39,7 +41,7 @@ export class Rider {
       standing.setPosition(at.x, at.y).setScale(scale);
       return;
     }
-    parts.head.setTexture(keyOf(figure.kind === 'ragdoll' ? 'headSurprised' : 'head'));
+    parts.head.setTexture(this.keyOf(figure.kind === 'ragdoll' ? 'headSurprised' : 'head'));
     for (const name of DRAW_ORDER) {
       const pose = figure.parts[name];
       const at = view.toScreen(pose);
@@ -51,11 +53,16 @@ export class Rider {
     }
   }
 
+  hide(): void {
+    if (!this.images) return;
+    for (const image of [...Object.values(this.images.parts), this.images.standing]) image.setVisible(false);
+  }
+
   destroy(): void {
     const images = this.images;
     if (!images) return;
     for (const image of [...Object.values(images.parts), images.standing]) image.destroy();
-    for (const name of Object.keys(RIDER_ART) as ArtName[]) this.scene.textures.remove(keyOf(name));
+    for (const name of Object.keys(RIDER_ART) as ArtName[]) this.scene.textures.remove(this.keyOf(name));
     this.images = undefined;
   }
 
@@ -67,7 +74,7 @@ export class Rider {
       const art = RIDER_ART[name];
       const texel = art.unit * BAKE_RADIUS_DP * ratio;
       const pixels = textureSize(art, texel);
-      addCanvasTexture(this.scene, keyOf(name), pixels, { x: texel, y: texel }, (ctx) => {
+      addCanvasTexture(this.scene, this.keyOf(name), pixels, { x: texel, y: texel }, (ctx) => {
         ctx.translate(-art.left, -art.top);
         art.paint(ctx);
       });
@@ -75,7 +82,7 @@ export class Rider {
     const image = (name: ArtName): Phaser.GameObjects.Image => {
       const art = RIDER_ART[name];
       return this.scene.add
-        .image(0, 0, keyOf(name))
+        .image(0, 0, this.keyOf(name))
         .setOrigin(-art.left / art.width, (art.pivotY - art.top) / art.height);
     };
     const parts = Object.fromEntries(DRAW_ORDER.map((name) => [name, image(name)])) as Record<

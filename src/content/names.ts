@@ -6,6 +6,7 @@ export interface LocalizedName {
 export const WORLD_NAMES: Readonly<Record<string, LocalizedName>> = {
   w1: { pl: 'Plac zabaw', en: 'Playground' },
   w2: { pl: 'Park', en: 'Park' },
+  w3: { pl: 'Zima', en: 'Winter' },
 };
 
 export const LEVEL_NAMES: Readonly<Record<string, LocalizedName>> = {

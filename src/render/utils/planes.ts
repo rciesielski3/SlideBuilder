@@ -24,6 +24,9 @@ export const PLANES: readonly PlaneSpec[] = [
   { id: 'stage', factor: 1, periodDp: 64, heightDp: 76, aboveDp: 14, quality: 1 },
 ];
 
+/** The sun's centre: a share of the screen width across, dp from the top; its size in dp. */
+export const SUN = { x: 0.78, y: 100, size: 80 } as const;
+
 export const MAX_TEXTURE_PIXELS = 1_000_000;
 
 /** Texture pixels per dp: the wanted share of the device ratio, lowered until the texture fits the cap. */

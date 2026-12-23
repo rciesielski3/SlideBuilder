@@ -3,6 +3,7 @@ import './fonts.css';
 import { lockLandscape } from './platform/orientation';
 import { registerBackToExit } from './platform/backButton';
 import { createProgressStore } from './platform/progressStore';
+import { TEASER } from './content/teaser';
 import { WORLDS } from './content/worlds';
 import { MenuScene } from './render/scenes/MenuScene';
 import { HINT_EVENT, RideScene } from './render/scenes/RideScene';
@@ -38,7 +39,7 @@ const boot = async (): Promise<void> => {
     backgroundColor: PALETTE.sky,
     scale: { mode: Phaser.Scale.NONE, ...backing(), zoom: 1 / ratio },
     scene: [
-      new MenuScene({ worlds: WORLDS, nav }),
+      new MenuScene({ worlds: WORLDS, nav, teaser: TEASER }),
       new RideScene({
         worlds: WORLDS,
         progress,

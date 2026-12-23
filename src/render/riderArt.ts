@@ -1,7 +1,8 @@
 import type { Paint } from './paintBackdrop';
 import { css, PALETTE } from './theme';
 import { mix } from './utils/colour';
-import type { PartName } from './utils/riderPose';
+import type { Point } from '../core';
+import { DRAW_ORDER, type PartName, type Parts } from './utils/riderPose';
 
 /** A box in art units; the pivot is (0, pivotY) and `unit` is the art unit in rider radii. */
 export interface Art {
@@ -182,4 +183,25 @@ export const RIDER_ART: Readonly<Record<ArtName, Art>> = {
   head: head(false),
   headSurprised: head(true),
   standing,
+};
+
+/** Paints a seated or ragdoll figure in place, each part turned about its pivot; `radius` is the rider's size in dp. */
+export const paintFigure = (
+  ctx: CanvasRenderingContext2D,
+  parts: Parts,
+  toScreen: (p: Point) => Point,
+  radius: number,
+): void => {
+  for (const name of DRAW_ORDER) {
+    const art = RIDER_ART[name];
+    const pose = parts[name];
+    const at = toScreen(pose);
+    ctx.save();
+    ctx.translate(at.x, at.y);
+    ctx.rotate(-pose.angle);
+    ctx.scale(art.unit * radius, art.unit * radius);
+    ctx.translate(0, -art.pivotY);
+    art.paint(ctx);
+    ctx.restore();
+  }
 };

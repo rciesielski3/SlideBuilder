@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { freshProgress, type Progress } from '../../core';
+import { freshProgress, type Progress, type WorldDef } from '../../core';
 import { TEST_WORLD } from '../testFixtures';
 import { menuView } from '../utils/menuView';
 import { createNavigator, type Navigator } from '../utils/navigator';
@@ -9,8 +9,43 @@ import { MenuScene } from './MenuScene';
 vi.mock('phaser', () => ({
   Scene: Object,
   Scenes: { Events: { SHUTDOWN: 'shutdown' } },
+  Math: { Vector2: Object },
 }));
 vi.mock('../debugState', () => ({ publishState: vi.fn() }));
+const scenery = vi.hoisted(() => ({
+  backdrops: [] as {
+    draw: ReturnType<typeof vi.fn>;
+    drawPlanes: ReturnType<typeof vi.fn>;
+    destroy: ReturnType<typeof vi.fn>;
+  }[],
+  riders: [] as { draw: ReturnType<typeof vi.fn>; hide: ReturnType<typeof vi.fn>; destroy: ReturnType<typeof vi.fn> }[],
+  baked: [] as string[],
+}));
+vi.mock('../backdrop', () => ({
+  Backdrop: class {
+    draw = vi.fn();
+    drawPlanes = vi.fn();
+    destroy = vi.fn();
+    constructor() {
+      scenery.backdrops.push(this);
+    }
+  },
+}));
+vi.mock('../rider', () => ({
+  Rider: class {
+    draw = vi.fn();
+    hide = vi.fn();
+    destroy = vi.fn();
+    constructor() {
+      scenery.riders.push(this);
+    }
+  },
+}));
+vi.mock('../canvasTexture', () => ({
+  addCanvasTexture: (_scene: unknown, key: string): void => void scenery.baked.push(key),
+  sceneKey: (_scene: unknown, name: string): string => `menu:${name}`,
+}));
+vi.mock('../paintPreview', () => ({ paintPreview: (): (() => void) => () => undefined }));
 vi.mock('../../platform/safeArea', () => ({ readSafeArea: (): object => ({ top: 0, right: 0, bottom: 0, left: 0 }) }));
 
 const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -101,8 +136,7 @@ describe('menu scene density', () => {
   interface Style {
     resolution?: number;
   }
-  const create = (zoom: number): { cameraCalls: unknown[][]; styles: Style[] } => {
-    const { scene } = setup();
+  const create = (zoom: number, scene: MenuScene = setup().scene): { cameraCalls: unknown[][]; styles: Style[] } => {
     const cameraCalls: unknown[][] = [];
     const styles: Style[] = [];
     const chain: object = new Proxy(() => chain, {
@@ -130,11 +164,13 @@ describe('menu scene density', () => {
       cameras: { main: camera },
       add: {
         graphics: (): object => chain,
+        image: (): object => chain,
         text: (_x: number, _y: number, _text: string, style?: Style): object => {
           if (style) styles.push(style);
           return chain;
         },
       },
+      textures: { remove: vi.fn() },
       input: events,
       game: { events },
       events,
@@ -142,6 +178,64 @@ describe('menu scene density', () => {
     scene.create();
     return { cameraCalls, styles };
   };
+  const render = (scene: MenuScene): void => {
+    (scene as unknown as { render: () => void }).render();
+  };
+
+  describe('scenery', () => {
+    const park: WorldDef = { ...TEST_WORLD, id: 'w2', order: 2, theme: 'park', unlock: { minStars: 0 } };
+    const worldsOf = [TEST_WORLD, park];
+    const make = (): { scene: MenuScene; nav: Navigator } => {
+      const nav = createNavigator({ worlds: worldsOf, progress: freshProgress(), show: vi.fn() });
+      const scene = new MenuScene({ worlds: worldsOf, nav, teaser: { id: 'w3', theme: 'winter' } });
+      create(1, scene);
+      return { scene, nav };
+    };
+
+    it('shows the showcase slide with the seated rider on home, in the first world colours', () => {
+      make();
+      const backdrop = scenery.backdrops.at(-1);
+      expect(backdrop?.draw.mock.lastCall?.[0]).toBe(TEST_WORLD.theme);
+      expect(backdrop?.drawPlanes).not.toHaveBeenCalled();
+      expect(scenery.riders.at(-1)?.draw.mock.lastCall?.[0]).toMatchObject({ kind: 'seated' });
+    });
+
+    it('shows only the planes on the world map and in the level select, in the colours of the open world', () => {
+      const { scene, nav } = make();
+      const backdrop = scenery.backdrops.at(-1);
+      nav.dispatch({ type: 'play' });
+      render(scene);
+      expect(backdrop?.drawPlanes.mock.lastCall?.[0]).toBe(TEST_WORLD.theme);
+      expect(scenery.riders.at(-1)?.hide).toHaveBeenCalled();
+      nav.dispatch({ type: 'world', worldId: 'w2' });
+      render(scene);
+      expect(backdrop?.drawPlanes.mock.lastCall?.[0]).toBe('park');
+      expect(backdrop?.drawPlanes.mock.lastCall?.[2]).toBe(360 - 40);
+    });
+
+    it('bakes each world preview once and reuses it on later renders', () => {
+      const { scene, nav } = make();
+      nav.dispatch({ type: 'play' });
+      scenery.baked.length = 0;
+      render(scene);
+      const first = [...scenery.baked];
+      render(scene);
+      render(scene);
+      expect(first).toHaveLength(3);
+      expect(first.some((key) => key.includes('park:muted'))).toBe(false);
+      expect(first.filter((key) => key.includes(':muted:'))).toHaveLength(1);
+      expect(scenery.baked).toEqual(first);
+    });
+
+    it('frees the backdrop, the rider and the previews when the scene shuts down', () => {
+      const { scene } = make();
+      const shutdown = (scene as unknown as { events: { once: ReturnType<typeof vi.fn> } }).events.once.mock
+        .lastCall?.[1] as (() => void) | undefined;
+      shutdown?.();
+      expect(scenery.backdrops.at(-1)?.destroy).toHaveBeenCalled();
+      expect(scenery.riders.at(-1)?.destroy).toHaveBeenCalled();
+    });
+  });
 
   it('zooms the camera to canvas pixels per dp from the top-left corner', () => {
     expect(create(0.5).cameraCalls).toEqual([

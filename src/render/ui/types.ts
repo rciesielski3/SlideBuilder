@@ -12,14 +12,26 @@ export interface TextSpec {
   readonly box: Rect;
   readonly maxLines: number;
   readonly wrapWidth?: number;
+  /** A sticker outline in ink, with a solid drop of `shadow` dp under it. */
+  readonly outline?: { readonly width: number; readonly shadow: number };
+  readonly angle?: number;
 }
 
 export type IconSpec =
-  | { readonly kind: 'star'; readonly at: Point; readonly filled: boolean }
+  | { readonly kind: 'star'; readonly at: Point; readonly filled: boolean; readonly radius: number }
   | { readonly kind: 'switch'; readonly at: Point; readonly on: boolean }
-  | { readonly kind: 'lock' | 'back' | 'chevron'; readonly at: Point };
+  | { readonly kind: 'lock'; readonly at: Point; readonly disc?: boolean }
+  | { readonly kind: 'back' | 'chevron' | 'play' | 'dot'; readonly at: Point };
 
-export type ItemLook = 'button' | 'card' | 'locked' | 'soon' | 'selected' | 'row';
+export type ItemLook = 'button' | 'card' | 'locked' | 'soon' | 'selected' | 'row' | 'pill';
+
+/** A baked picture of a world's slide, drawn inside a world card. */
+export interface PreviewSpec {
+  readonly rect: Rect;
+  readonly theme: string;
+  readonly muted: boolean;
+  readonly rider: boolean;
+}
 
 export interface MenuItem {
   readonly id: string;
@@ -30,6 +42,7 @@ export interface MenuItem {
   readonly missing?: number;
   // share of the stars collected, drawn as a bar along the bottom of a world card
   readonly bar?: { readonly rect: Rect; readonly fraction: number };
+  readonly preview?: PreviewSpec;
   readonly texts: readonly TextSpec[];
   readonly icons: readonly IconSpec[];
 }
@@ -38,8 +51,17 @@ export interface MenuLayer {
   readonly items: readonly MenuItem[];
   readonly texts: readonly TextSpec[];
   readonly icons: readonly IconSpec[];
+  /** Lightens the backdrop behind busy cards. */
+  readonly wash?: boolean;
+}
+
+/** What the backdrop shows behind a screen: the showcase slide on home, only the planes elsewhere. */
+export interface MenuScenery {
+  readonly theme: string;
+  readonly showcase: boolean;
 }
 
 export interface MenuView {
   readonly base: MenuLayer;
+  readonly scenery?: MenuScenery;
 }
