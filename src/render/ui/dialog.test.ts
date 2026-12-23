@@ -18,7 +18,10 @@ describe('dialog template', () => {
       ['fillStyle', PALETTE.ink, UI.dim],
       ['fillRect', 0, 0, 844, 390],
     ]);
-    expect(calls.some((call) => call[0] === 'fillStyle' && call[1] === PALETTE.surface && call[2] === 1)).toBe(true);
+    const face = calls.findIndex((call) => call[0] === 'fillStyle' && call[1] === PALETTE.surface && call[2] === 1);
+    expect(face).toBeGreaterThan(1);
+    const window = calls.slice(face).find((call) => call[0] === 'fillRoundedRect');
+    expect(window?.slice(1, 5)).toEqual([100, 50, 456, 176]);
   });
 
   it('draws the clear confirmation through the same window', () => {
