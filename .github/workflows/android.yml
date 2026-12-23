@@ -30,6 +30,9 @@ env:
   EXPECTED_UPLOAD_SHA1: ${{ vars.ANDROID_UPLOAD_SHA1 }}
 
 jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -45,7 +48,7 @@ jobs:
       - id: guard
         run: node scripts/version.mjs guard
       - uses: ./.github/actions/setup
-      - run: pnpm verify
+      - run: pnpm build
       - run: pnpm exec cap sync android
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -81,7 +84,7 @@ jobs:
           if-no-files-found: error
 
   deploy:
-    needs: build
+    needs: [build, checks]
     if: inputs.dry_run == false && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10

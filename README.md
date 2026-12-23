@@ -48,7 +48,7 @@ pnpm measure:crash --device   # attached phone over adb; set ANDROID_SERIAL if s
 
 ## Release
 
-`Android` workflow (manual dispatch) verifies, builds a signed AAB, checks the upload certificate and, when `dry_run` is off on `main`, uploads to the internal or closed track and tags `build-<versionCode>`.
+`Android` workflow (manual dispatch) runs the full `CI` workflow alongside building a signed AAB, checks the upload certificate and, when `dry_run` is off on `main`, uploads to the internal or closed track (only if `CI` passed) and tags `build-<versionCode>`.
 
 Needs a GitHub environment `release` (restricted to `main`, so dry runs also run from `main`) holding secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, `PLAYSTORE_SERVICE_ACCOUNT_JSON` and variable `ANDROID_UPLOAD_SHA1`. The first AAB is uploaded by hand in Play Console.
 
