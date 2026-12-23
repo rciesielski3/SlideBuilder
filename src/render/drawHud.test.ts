@@ -4,6 +4,7 @@ import { drawButtons, drawCard, drawGoalIcon } from './drawHud';
 import { recordCalls } from './testFixtures';
 import { PALETTE, UI } from './theme';
 import { faded } from './ui/face';
+import { darken } from './utils/colour';
 import type { ButtonId } from './utils/flow';
 import { cardLayout } from './utils/layout';
 
@@ -94,17 +95,52 @@ describe('button look', () => {
     expect(new Set(colours('clear', true))).toEqual(new Set([faded(PALETTE.ink), faded(PALETTE.danger)]));
   });
 
-  it('paints the pressed button with its own colour and no gloss', () => {
-    expect(fills('undo', false, 'undo')).toContain(PALETTE.pressed);
-    expect(fills('undo', false, 'undo')).not.toContain(PALETTE.undo);
-    expect(styles('undo', false, 'undo').filter((call) => call.at(-1) === GLOSS)).toEqual([]);
-    expect(fills('undo', false, 'ride')).toContain(PALETTE.undo);
-    expect(fills('undo', false, 'ride')).not.toContain(PALETTE.pressed);
+  const OWN_FILL: Partial<Record<ButtonId, number>> = { ride: PALETTE.go, clear: PALETTE.danger, undo: PALETTE.undo };
+
+  it.each(IDS)('paints the pressed %s button in its own colour darkened by 12 percent, with no gloss', (id) => {
+    const own = OWN_FILL[id] ?? PALETTE.surface;
+    expect(fills(id, false, id)).toContain(darken(own, 0.12));
+    expect(fills(id, false, id)).not.toContain(own);
+    expect(styles(id, false, id).filter((call) => call.at(-1) === GLOSS)).toEqual([]);
+    expect(fills(id, false, id === 'ride' ? 'clear' : 'ride')).toContain(own);
   });
 
-  it('keeps the skin colour for the rider, not for pressed buttons', () => {
-    expect(PALETTE.pressed).not.toBe(PALETTE.head);
-    expect(IDS.flatMap((id) => fills(id, false, id))).not.toContain(PALETTE.head);
+  it.each(IDS)('pushes the pressed %s face down by 4 dp over its lip and draws no lip', (id) => {
+    const faces = (pressed?: ButtonId): unknown[][] =>
+      draw(id, false, pressed).filter(([name]) => name === 'fillRoundedRect');
+    const [lip, face] = faces();
+    expect(lip?.[2]).toBe(UI.lip);
+    expect(face?.[2]).toBe(0);
+    expect(faces(id).map((call) => call[2])).toEqual([UI.press.shift]);
+    expect(UI.press.shift).toBe(4);
+  });
+
+  it('moves the icon of a pressed button 4 dp down with its face', () => {
+    const crossY = (pressed?: ButtonId): unknown =>
+      draw('cancel', false, pressed).find(([n]) => n === 'lineBetween')?.[2];
+    expect(Number(crossY('cancel')) - Number(crossY())).toBe(4);
+    expect(crossY('ride')).toBe(crossY());
+  });
+
+  it('leaves the touch rect of a pressed button untouched', () => {
+    const button = Object.freeze({ id: 'ride' as const, x: 10, y: 20, width: 64, height: 64 });
+    record((gfx) => {
+      drawButtons(gfx, [button], { isDimmed: () => false, pressed: 'ride', slide });
+    });
+    expect(button).toEqual({ id: 'ride', x: 10, y: 20, width: 64, height: 64 });
+  });
+
+  it.each([
+    ['active', false, undefined, PALETTE.danger],
+    ['pressed', false, 'clear' as const, darken(PALETTE.danger, 0.12)],
+    ['disabled', true, undefined, PALETTE.danger],
+  ])('cuts the slats of the bin out in the current face colour when %s', (_state, dimmed, pressed, face) => {
+    const slats = draw('clear', dimmed, pressed)
+      .filter(([name]) => name === 'lineStyle')
+      .slice(-2)
+      .map((call) => call[2]);
+    const expected = dimmed ? faded(face) : face;
+    expect(slats).toEqual([expected, expected]);
   });
 
   it('fills only Ride with the accent colour', () => {

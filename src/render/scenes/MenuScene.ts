@@ -84,7 +84,7 @@ export class MenuScene extends Phaser.Scene {
   }
 
   private placeTexts(layer: MenuLayer | undefined, key: 'base' | 'overlay', depth: number): void {
-    const specs: readonly TextSpec[] = layer ? layerTexts(layer) : [];
+    const specs: readonly TextSpec[] = layer ? layerTexts(layer, this.pressed) : [];
     const pool = this.pools[key];
     specs.forEach((spec, i) => {
       const text = pool[i] ?? this.add.text(0, 0, '').setDepth(depth);

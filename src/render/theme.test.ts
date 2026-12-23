@@ -108,7 +108,6 @@ describe('text contrast', () => {
     ['muted', PALETTE.muted, 'surface', PALETTE.surface],
     ['muted', PALETTE.muted, 'strip', PALETTE.strip],
     ['goIcon', PALETTE.goIcon, 'go', PALETTE.go],
-    ['ink', PALETTE.ink, 'pressed', PALETTE.pressed],
   ])('keeps %s readable on %s', (_a, text, _b, background) => {
     expect(contrast(text, background)).toBeGreaterThanOrEqual(4.5);
   });

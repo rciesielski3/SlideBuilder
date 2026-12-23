@@ -2,7 +2,7 @@ import type { Goal, Outcome, PieceKind, Point } from '../core';
 import { vectors, type Gfx } from './draw';
 import { PALETTE, UI } from './theme';
 import { drawDialog } from './ui/dialog';
-import { drawFace, faded } from './ui/face';
+import { drawFace, faceColour, faded } from './ui/face';
 import { mix } from './utils/colour';
 import type { ButtonId } from './utils/flow';
 import { BUTTON_ICONS, type IconId } from './utils/icons';
@@ -71,9 +71,18 @@ const drawPiece = (gfx: Gfx, kind: PieceKind, { x, y }: Point, colour: number, d
 };
 
 // a disabled icon is blended into the bar like its button, so the parts of one icon stay opaque and match the face behind
-const drawShape = (gfx: Gfx, shape: Shape, { x, y }: Point, colour: number, scale = 1, dimmed = false): void => {
+const drawShape = (
+  gfx: Gfx,
+  shape: Shape,
+  { x, y }: Point,
+  colour: number,
+  scale = 1,
+  dimmed = false,
+  background: number = PALETTE.surface,
+): void => {
   for (const part of shape) {
-    const tone = dimmed ? faded(part.colour ?? colour) : (part.colour ?? colour);
+    const base = part.cutout ? background : (part.colour ?? colour);
+    const tone = dimmed ? faded(base) : base;
     const at = (p: Point): Point => ({ x: x + p.x * scale, y: y + p.y * scale });
     switch (part.kind) {
       case 'line':
@@ -94,6 +103,7 @@ export const drawIcon = (
   centre: Point,
   dimmed = false,
   slide: number = PALETTE.track,
+  background: number = PALETTE.surface,
 ): void => {
   const { x, y } = centre;
   const tone = (colour: number): number => (dimmed ? faded(colour) : colour);
@@ -105,7 +115,7 @@ export const drawIcon = (
       drawShape(gfx, UNDO_SHAPE, centre, PALETTE.ink, 1, dimmed);
       return;
     case 'trash':
-      drawShape(gfx, TRASH_SHAPE, centre, PALETTE.ink, 1, dimmed);
+      drawShape(gfx, TRASH_SHAPE, centre, PALETTE.ink, 1, dimmed, background);
       return;
     case 'arrow-left':
       gfx.lineStyle(8, tone(PALETTE.ink), 1).lineBetween(x - 4, y, x + 20, y);
@@ -136,14 +146,14 @@ export const drawButtons = (
 ): void => {
   for (const { id, x, y, width, height } of buttons) {
     const dimmed = isDimmed(id);
-    drawFace(
-      gfx,
-      { x, y, width, height },
-      FILLS[id] ?? PALETTE.surface,
-      dimmed ? 'disabled' : id === pressed ? 'pressed' : 'active',
-    );
+    const state = dimmed ? 'disabled' : id === pressed ? 'pressed' : 'active';
+    const fill = FILLS[id] ?? PALETTE.surface;
+    drawFace(gfx, { x, y, width, height }, fill, state);
     const icon = BUTTON_ICONS[id];
-    if (icon) drawIcon(gfx, icon, icons[id] ?? { x: x + width / 2, y: y + height / 2 }, dimmed, slide);
+    if (!icon) continue;
+    const centre = icons[id] ?? { x: x + width / 2, y: y + height / 2 };
+    const at = state === 'pressed' ? { x: centre.x, y: centre.y + UI.press.shift } : centre;
+    drawIcon(gfx, icon, at, dimmed, slide, faceColour(fill, state));
   }
 };
 

@@ -373,7 +373,7 @@ export class RideScene extends Phaser.Scene {
     const confirm = this.confirming ? confirmLayout(screen, safeArea) : undefined;
     if (hud.speed) drawPanel(gfx, layout.speed);
     if (hud.count) drawPanel(gfx, layout.count);
-    const outcomeIcon = this.texts?.update(hud, layout, card, confirm);
+    const outcomeIcon = this.texts?.update(hud, layout, card, confirm, pressed);
     if (confirm) {
       drawConfirm(modal, screen, confirm);
       drawButtons(modal, confirm.buttons, look, confirm.icons);

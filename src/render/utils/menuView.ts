@@ -2,7 +2,7 @@ import { isLevelUnlocked, isWorldUnlocked, levelStars, maxStars, missingStars, t
 import type { Point, Progress, WorldDef } from '../../core';
 import type { Insets } from '../../platform/safeArea';
 import { STRINGS } from '../strings';
-import { PALETTE, TEXT_SIZE } from '../theme';
+import { PALETTE, TEXT_SIZE, UI } from '../theme';
 import { cardItem } from '../ui/card';
 import { buttonItem, centre, centred, withinCentre } from '../ui/items';
 import { screenHeader } from '../ui/screen';
@@ -181,9 +181,13 @@ export const menuView = (
   }
 };
 
-export const layerTexts = (layer: MenuLayer): readonly TextSpec[] => [
+export const layerTexts = (layer: MenuLayer, pressedId?: string): readonly TextSpec[] => [
   ...layer.texts,
-  ...layer.items.flatMap((item) => item.texts),
+  ...layer.items.flatMap((item) =>
+    item.id === pressedId && item.event !== undefined
+      ? item.texts.map((spec) => ({ ...spec, at: { x: spec.at.x, y: spec.at.y + UI.press.shift } }))
+      : item.texts,
+  ),
 ];
 
 export const layerIcons = (layer: MenuLayer): readonly IconSpec[] => [

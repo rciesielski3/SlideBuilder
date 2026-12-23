@@ -2,8 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Gfx } from './draw';
 import { drawLayer } from './drawMenu';
 import { recordCalls } from './testFixtures';
-import { PALETTE } from './theme';
-import type { IconSpec, ItemLook, MenuLayer } from './ui/types';
+import { PALETTE, UI } from './theme';
+import { darken } from './utils/colour';
+import type { IconSpec, ItemLook, MenuItem, MenuLayer } from './ui/types';
 
 vi.mock('phaser', () => ({ Math: { Vector2: Object } }));
 
@@ -49,12 +50,31 @@ describe('menu icons', () => {
 describe('menu item look', () => {
   it('draws an available item on the surface colour', () => {
     expect(fills('button', false)).toContain(PALETTE.surface);
-    expect(fills('button', false)).not.toContain(PALETTE.pressed);
+    expect(fills('button', false)).not.toContain(darken(PALETTE.surface, 0.12));
   });
 
-  it('paints a pressed item with the pressed colour, not the rider skin', () => {
-    expect(fills('card', true)).toContain(PALETTE.pressed);
-    expect(fills('card', true)).not.toContain(PALETTE.head);
+  it.each([
+    ['card', PALETTE.surface],
+    ['selected', PALETTE.go],
+  ] as const)('paints a pressed %s item in its own colour darkened by 12 percent', (look, own) => {
+    expect(fills(look, true)).toContain(darken(own, 0.12));
+    expect(fills(look, true)).not.toContain(own);
+  });
+
+  it('pushes a pressed item and its icons 4 dp down and keeps its touch rect', () => {
+    const item: MenuItem = {
+      id: 'a',
+      rect: { x: 0, y: 0, width: 200, height: 64 },
+      look: 'button',
+      event: { type: 'play' },
+      texts: [],
+      icons: [{ kind: 'chevron', at: { x: 50, y: 30 } }],
+    };
+    const layer: MenuLayer = { items: [item], texts: [], icons: [] };
+    const chevronY = (pressedId?: string): unknown =>
+      draw(layer, pressedId).find(([name]) => name === 'lineBetween')?.[2];
+    expect(Number(chevronY('a')) - Number(chevronY())).toBe(UI.press.shift);
+    expect(item.rect).toEqual({ x: 0, y: 0, width: 200, height: 64 });
   });
 
   it('fills the selected card with the accent colour', () => {

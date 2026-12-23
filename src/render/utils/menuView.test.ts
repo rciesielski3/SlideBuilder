@@ -115,6 +115,19 @@ describe('world map view', () => {
     expect(layerTexts(view.base).map((t) => t.text)).toContain('3');
   });
 
+  it('moves the texts of the pressed item down 4 dp and no other text', () => {
+    const { base } = menuView({ screen: 'worldMap' }, worlds, freshProgress(), screen, safe);
+    const target = base.items.find((item) => item.event !== undefined && item.texts.length > 0);
+    if (!target) throw new Error('no tappable item with text');
+    const plain = layerTexts(base);
+    const pushed = layerTexts(base, target.id);
+    const moved = pushed.flatMap((spec, i) =>
+      (plain[i]?.at.y ?? 0) !== spec.at.y ? [spec.at.y - (plain[i]?.at.y ?? 0)] : [],
+    );
+    expect(moved).toEqual(target.texts.map(() => 4));
+    expect(target.rect).toEqual(hitItem({ base }, { x: target.rect.x + 1, y: target.rect.y + 1 })?.rect);
+  });
+
   it('shows only the soon card when no world exists yet', () => {
     expect(items({ screen: 'worldMap' }, freshProgress(), []).map((i) => i.id)).toEqual(['back', 'soon']);
   });

@@ -95,6 +95,9 @@ const drawItem = (gfx: Gfx, { rect, look, bar }: MenuItem, pressed: boolean): vo
 export const drawLayer = (gfx: Gfx, layer: MenuLayer, screen: Size, pressedId: string | undefined): void => {
   if (layer.card) drawDialog(gfx, screen, layer.card);
   for (const item of layer.items) drawItem(gfx, item, item.id === pressedId && item.event !== undefined);
-  for (const item of layer.items) for (const icon of item.icons) drawMenuIcon(gfx, icon);
+  for (const item of layer.items) {
+    const shift = item.id === pressedId && item.event !== undefined ? UI.press.shift : 0;
+    for (const icon of item.icons) drawMenuIcon(gfx, { ...icon, at: { x: icon.at.x, y: icon.at.y + shift } });
+  }
   for (const icon of layer.icons) drawMenuIcon(gfx, icon);
 };
