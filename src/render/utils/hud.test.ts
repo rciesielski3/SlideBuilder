@@ -136,6 +136,14 @@ describe('result rows', () => {
     expect(rows.map((r) => r.next)).toEqual([false, true, false]);
   });
 
+  it('marks only the first of several unmet goals as next, even when it is the first goal', () => {
+    const rows = hudText(withGoals([...THREE], [false, false, true], 0)).result?.rows ?? [];
+    expect(rows.map((r) => r.next)).toEqual([true, false, false]);
+    expect(rows.map((r) => r.starred)).toEqual([false, false, false]);
+    const later = hudText(withGoals([...THREE], [true, false, false], 1)).result?.rows ?? [];
+    expect(later.map((r) => r.next)).toEqual([false, true, false]);
+  });
+
   it('marks no goal as next once all three stars are in', () => {
     const rows = hudText(withGoals([...THREE], [true, true, true], 3)).result?.rows ?? [];
     expect(rows.map((r) => r.next)).toEqual([false, false, false]);

@@ -48,8 +48,9 @@ describe('plural forms', () => {
 
 describe('trash dialog', () => {
   it('agrees the verb and the noun with the number of pieces in Polish', () => {
-    expect([1, 3, 4, 5, 12, 22].map((n) => t('clearPieces', { n }))).toEqual([
+    expect([1, 2, 3, 4, 5, 12, 22].map((n) => t('clearPieces', { n }))).toEqual([
       'Zniknie 1 klocek.',
+      'Znikną 2 klocki.',
       'Znikną 3 klocki.',
       'Znikną 4 klocki.',
       'Zniknie 5 klocków.',

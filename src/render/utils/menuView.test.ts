@@ -83,6 +83,12 @@ describe('world map view', () => {
     expect(star?.x).toBeLessThan(count?.at.x ?? 0);
   });
 
+  it('keeps the tap event of a locked world, so the card reacts to a press', () => {
+    const locked = byId(items({ screen: 'worldMap' }), 'world:w2');
+    expect(locked.look).toBe('locked');
+    expect(locked.event).toEqual({ type: 'world', worldId: 'w2' });
+  });
+
   it('shows the collected stars of an unlocked world and opens it on tap', () => {
     const card = byId(items({ screen: 'worldMap' }, progressOf({ t1: 3, t2: 2 })), 'world:tw');
     expect(card.look).toBe('card');

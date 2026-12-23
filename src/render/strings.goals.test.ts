@@ -37,10 +37,11 @@ describe('goal wording', () => {
   });
 
   it('says how many points are missing, in the genitive after one', () => {
-    expect([1, 2, 5, 18, 22].map(STRINGS.pointsMissing)).toEqual([
+    expect([1, 2, 5, 12, 18, 22].map(STRINGS.pointsMissing)).toEqual([
       'Brakuje 1 punktu',
       'Brakuje 2 punktów',
       'Brakuje 5 punktów',
+      'Brakuje 12 punktów',
       'Brakuje 18 punktów',
       'Brakuje 22 punktów',
     ]);
@@ -71,7 +72,12 @@ describe('English goal wording', () => {
 
   it('says how many points are missing', () => {
     setLocale('en');
-    expect([1, 18].map(STRINGS.pointsMissing)).toEqual(['1 point to go', '18 points to go']);
+    expect([1, 2, 5, 18].map(STRINGS.pointsMissing)).toEqual([
+      '1 point to go',
+      '2 points to go',
+      '5 points to go',
+      '18 points to go',
+    ]);
     expect(STRINGS.scoreTarget(430)).toBe('Score 430');
   });
 });
