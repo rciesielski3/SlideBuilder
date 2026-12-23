@@ -17,7 +17,7 @@ export const TEST_WORLD: WorldDef = {
   id: 'tw',
   order: 1,
   name: 'tw',
-  theme: 'tw',
+  theme: 'playground',
   pieces: ALL,
   unlock: { minStars: 0 },
   levels: [level('t1', MAX_PIECES), level('t2', 4, ['straight', 'curve-down']), level('t3', MAX_PIECES)],

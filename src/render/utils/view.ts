@@ -10,6 +10,7 @@ import {
 } from '../../core';
 import type { Insets } from '../../platform/safeArea';
 import { boundsPoints } from './ragdollView';
+import { sceneExtent } from './stageProps';
 
 export interface Size {
   readonly width: number;
@@ -63,7 +64,7 @@ const centredFit = (points: readonly Point[], screen: Size, insets: Insets): Vie
 };
 
 export const buildView = (nodes: readonly TrackNode[], screen: Size, insets: Insets): ViewTransform =>
-  centredFit([...nodes, ...towerBase(nodes)], screen, insets);
+  centredFit(sceneExtent(nodes), screen, insets);
 
 export const poseOf = (playback: Playback): RagdollPose => {
   if (!('rider' in playback)) return playback.pose;

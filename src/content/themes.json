@@ -1,0 +1,35 @@
+{
+  "playground": {
+    "sky": "#bfe6ff",
+    "hills": "#a5d8b0",
+    "ground": "#57b65a",
+    "slide": "#ff7a1a",
+    "post": "#3f7fd6",
+    "sun": "#ffd84d",
+    "pit": "#f2d28b",
+    "trees": "round",
+    "snow": false
+  },
+  "park": {
+    "sky": "#ffd9b0",
+    "hills": "#a9c08c",
+    "ground": "#5a9e58",
+    "slide": "#2f7fe0",
+    "post": "#a8693d",
+    "sun": "#ff9d5c",
+    "pit": "#f2d28b",
+    "trees": "round",
+    "snow": false
+  },
+  "winter": {
+    "sky": "#cfdcff",
+    "hills": "#e6edfc",
+    "ground": "#ffffff",
+    "slide": "#e0392f",
+    "post": "#46588a",
+    "sun": "#fff1c9",
+    "pit": "#dfe8fb",
+    "trees": "pine",
+    "snow": true
+  }
+}

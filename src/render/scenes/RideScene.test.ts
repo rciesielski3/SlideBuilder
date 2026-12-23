@@ -39,7 +39,7 @@ const publishState = vi.hoisted(() =>
 );
 
 const insets = vi.hoisted(() => ({ top: 0, right: 0, bottom: 0, left: 0 }));
-const world = vi.hoisted(() => ({ drawRider: vi.fn(), drawWorld: vi.fn() }));
+const world = vi.hoisted(() => ({ drawRider: vi.fn() }));
 const draw = vi.hoisted(() => ({
   drawButtons:
     vi.fn<
@@ -61,6 +61,16 @@ vi.mock('../debugState', () => ({
   logRagdollWorkerError: vi.fn(),
 }));
 vi.mock('../draw', () => world);
+const backdrops = vi.hoisted(() => [] as { draw: ReturnType<typeof vi.fn> }[]);
+vi.mock('../backdrop', () => ({
+  Backdrop: class {
+    draw = vi.fn();
+    destroy = vi.fn();
+    constructor() {
+      backdrops.push(this);
+    }
+  },
+}));
 vi.mock('../drawHud', () => draw);
 vi.mock('../../platform/safeArea', () => ({
   readSafeArea: (): object => ({ ...insets }),
@@ -261,6 +271,27 @@ describe('RideScene', () => {
     scene.events.emit('shutdown');
     expect(listeners()).toEqual([0, 0, 0, 0, 0]);
     expect(scene.timer.remove).toHaveBeenCalled();
+  });
+
+  it('hands the backdrop the same node list on repeated renders until the piece list changes', () => {
+    const scene = start();
+    const drawn = (): unknown => backdrops.at(-1)?.draw.mock.lastCall?.[2];
+    const rerender = (): void => {
+      scene.input.emit('pointerdown', pointer('straight'));
+      scene.input.emit('pointerupoutside', pointer('straight'));
+    };
+    tap(scene, 'straight');
+    const first = drawn();
+    const callsBefore = backdrops.at(-1)?.draw.mock.calls.length ?? 0;
+    rerender();
+    rerender();
+    expect(backdrops.at(-1)?.draw.mock.calls.length).toBeGreaterThan(callsBefore);
+    expect(drawn()).toBe(first);
+    tap(scene, 'curve-down');
+    expect(drawn()).not.toBe(first);
+    const second = drawn();
+    rerender();
+    expect(drawn()).toBe(second);
   });
 
   it('terminates an in-flight ragdoll worker on shutdown', () => {
@@ -698,7 +729,7 @@ describe('RideScene', () => {
   it('paints the opaque strips over the track and the rider', () => {
     const scene = start();
     tap(scene, 'straight', 'ride');
-    for (const under of [world.drawWorld, world.drawRider]) {
+    for (const under of [world.drawRider]) {
       expect(under.mock.invocationCallOrder.at(-1)).toBeLessThan(draw.drawStrips.mock.invocationCallOrder.at(-1) ?? 0);
     }
   });

@@ -9,14 +9,18 @@ import {
   needsRagdoll,
   playbackAt,
   type DraftRun,
+  type LevelContext,
   type LevelRef,
   type Progress,
+  type TrackDraft,
+  type TrackNode,
   type WorldDef,
 } from '../../core';
 import { WORLDS } from '../../content/worlds';
 import { readSafeArea, type Insets } from '../../platform/safeArea';
 import { logRagdollTime, logRagdollWorkerError, logRideTime, publishState } from '../debugState';
-import { drawRider, drawWorld } from '../draw';
+import { Backdrop } from '../backdrop';
+import { drawRider } from '../draw';
 import { drawButtons, drawCard, drawConfirm, drawGoalIcon, drawPanel, drawStrips } from '../drawHud';
 import { createHudTexts, type HudTexts } from '../hudTexts';
 import { dpSize, ratioOf, toDp } from '../utils/density';
@@ -79,6 +83,8 @@ export class RideScene extends Phaser.Scene {
   private rideTappedAt: number | undefined;
   private safeArea: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
   private readonly camera = playbackCamera();
+  private backdrop: Backdrop | undefined;
+  private drafted: { draft: TrackDraft; context: LevelContext; nodes: readonly TrackNode[] } | undefined;
   private gfx: Phaser.GameObjects.Graphics | undefined;
   private modal: Phaser.GameObjects.Graphics | undefined;
   private texts: HudTexts | undefined;
@@ -125,6 +131,7 @@ export class RideScene extends Phaser.Scene {
     this.runToken += 1;
     this.pressed = undefined;
     this.rideTappedAt = undefined;
+    this.backdrop = new Backdrop(this);
     this.gfx = this.add.graphics();
     this.modal = this.add.graphics();
     this.cameras.main.setOrigin(0, 0).setZoom(ratioOf(this.scale));
@@ -140,6 +147,8 @@ export class RideScene extends Phaser.Scene {
       this.activeRagdollRequestId = undefined;
       this.ragdollWorker?.shutdown();
       this.ragdollWorker = undefined;
+      this.backdrop?.destroy();
+      this.backdrop = undefined;
       this.input.off('pointerdown', this.handlePress);
       this.input.off('pointerup', this.handleTap);
       this.input.off('pointerupoutside', this.release);
@@ -310,16 +319,26 @@ export class RideScene extends Phaser.Scene {
     return banners.map((rect, i) => ({ ...rect, text: texts[i] ?? '' }));
   }
 
+  private draftNodes(draft: TrackDraft, context: LevelContext): readonly TrackNode[] {
+    if (this.drafted?.draft !== draft || this.drafted.context !== context) {
+      this.drafted = { draft, context, nodes: buildTrack(draftSpec(draft, context)) };
+    }
+    return this.drafted.nodes;
+  }
+
   private render(): void {
-    const { gfx, modal, state, safeArea } = this;
-    if (!gfx || !modal) return;
+    const { gfx, modal, backdrop, state, safeArea } = this;
+    if (!gfx || !modal || !backdrop) return;
+    const themeId = this.deps.worlds.find((w) => w.id === state.session.ref.worldId)?.theme;
+    if (themeId === undefined) throw new Error(`unknown world ${state.session.ref.worldId}`);
     const screen = this.screenSize;
     const layout = this.hud;
     gfx.clear();
     modal.clear();
     if (state.screen === 'build') {
-      const nodes = buildTrack(draftSpec(state.draft, state.session.context));
-      drawWorld(gfx, buildView(nodes, screen, worldInsets(state.screen, layout, BUILD_MARGIN_PX)), nodes, screen.width);
+      const nodes = this.draftNodes(state.draft, state.session.context);
+      const view = buildView(nodes, screen, worldInsets(state.screen, layout, BUILD_MARGIN_PX));
+      backdrop.draw(themeId, view, nodes, screen, state.draft.pieces);
     } else {
       const { nodes, ride, crash } = state.run;
       const settled = needsRagdoll(ride) && !crash ? ride.time : Number.POSITIVE_INFINITY;
@@ -331,7 +350,7 @@ export class RideScene extends Phaser.Scene {
       );
       const insets = worldInsets(state.screen, layout, PLAY_MARGIN_PX);
       const view = this.camera(state.run, screen, insets, focusOf(playback));
-      drawWorld(gfx, view, nodes, screen.width);
+      backdrop.draw(themeId, view, nodes, screen, state.draft.pieces);
       drawRider(gfx, view, poseOf(playback));
     }
     drawStrips(gfx, hudStrips(state.screen, layout));
