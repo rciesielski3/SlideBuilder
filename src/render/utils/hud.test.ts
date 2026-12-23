@@ -140,7 +140,7 @@ describe('English hud', () => {
     setLocale('en');
     const hud = hudText(startFlow(testSession(1)));
     expect(hud.goals.map((g) => g.short)).toEqual(['Finish', '1 hop', '300 pts']);
-    expect(hud.goals.map((g) => g.sentence)).toEqual(['Reach the finish', 'Do 1 hop', 'Score 300 points']);
+    expect(hud.goals.map((g) => g.sentence)).toEqual(['Reach the finish', 'Hop once', 'Score 300 points']);
     const reward = { kind: 'skin', id: 'cap', when: 'complete' } as const;
     expect(
       resultBanners({ newRewards: [reward], unlockedWorlds: [{ ...TEST_WORLD, id: 'w2', name: 'Parkowy' }] }),

@@ -35,10 +35,10 @@ describe('goal wording', () => {
 describe('English goal wording', () => {
   const cases: readonly [Goal, string, string][] = [
     [{ type: 'finish' }, 'Reach the finish', 'Finish'],
-    [{ type: 'minHops', value: 1 }, 'Do 1 hop', '1 hop'],
-    [{ type: 'minHops', value: 2 }, 'Do 2 hops', '2 hops'],
+    [{ type: 'minHops', value: 1 }, 'Hop once', '1 hop'],
+    [{ type: 'minHops', value: 2 }, 'Hop 2 times', '2 hops'],
     [{ type: 'minTopSpeed', value: 8 }, 'Hit 29 km/h', '29 km/h'],
-    [{ type: 'landOnFeet' }, 'Land on your feet', 'On feet'],
+    [{ type: 'landOnFeet' }, 'Land on your feet', 'Land it'],
     [{ type: 'maxTime', value: 5.3 }, 'Finish in 5.3 s', '5.3 s'],
     [{ type: 'minScore', value: 430 }, 'Score 430 points', '430 pts'],
     [{ type: 'minScore', value: 1 }, 'Score 1 point', '1 pts'],

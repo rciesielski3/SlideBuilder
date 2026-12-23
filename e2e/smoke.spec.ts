@@ -460,6 +460,16 @@ test.describe('result banners', () => {
   });
 });
 
+test.describe('in English', () => {
+  test.use({ locale: 'en-US' });
+
+  test('names a new reward in English on the result', async ({ page }) => {
+    await seedProgress(page, { ...threeStars(FIRST_FIVE), 'w1-l06': 1 }, ['skin:cap']);
+    await playLevel(page, 5);
+    expect(await bannerTexts(page)).toEqual(['New reward: Hoodie']);
+  });
+});
+
 test.describe('on a dense screen', () => {
   test.use({ deviceScaleFactor: 2.625 });
 
