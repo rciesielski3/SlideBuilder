@@ -9,9 +9,10 @@ import {
   paintTrackFront,
   type Paint,
 } from './paintBackdrop';
+import { HORIZONS, paintReflection } from './paintScenery';
 import { paintFigure } from './riderArt';
 import { css, PALETTE } from './theme';
-import { PLANES, planeTop, SUN } from './utils/planes';
+import { PLANES, planeTop, sunCentre } from './utils/planes';
 import { deckFigure, riderRadius } from './utils/riderPose';
 import { SHOWCASE_NODES, SHOWCASE_PIECES } from './utils/showcase';
 import { propsCorner, supportOf } from './utils/stageProps';
@@ -59,10 +60,16 @@ export const paintPreview =
     ctx.scale(k, k);
     ctx.fillStyle = css(theme.sky);
     ctx.fillRect(0, 0, screen.width, screen.height);
-    const sun = SUN.size / 2;
+    const { size: sunSize } = theme.sunAt;
+    const sun = sunCentre(theme.sunAt, screen, horizon);
+    const reflection = HORIZONS[theme.horizon].reflection;
     // as in the game, the sun shines through the haze of the clouds but behind the hills
     PLANES.forEach((spec, i) => {
-      if (i === 1) at(ctx, screen.width * SUN.x - sun, SUN.y - sun, 1, paintSun(theme, SUN.size));
+      if (i === 1) at(ctx, sun.x - sunSize / 2, sun.y - sunSize / 2, 1, paintSun(theme, sunSize));
+      if (spec.id === 'fence' && reflection) {
+        const y = horizon - reflection.aboveDp - reflection.height / 2;
+        at(ctx, sun.x - reflection.width / 2, y, 1, paintReflection(theme, reflection));
+      }
       for (let x = 0; x < screen.width; x += spec.periodDp)
         at(ctx, x, planeTop(spec, horizon), 1, paintPlane(theme, spec));
     });

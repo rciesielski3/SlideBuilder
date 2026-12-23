@@ -1,0 +1,251 @@
+import type { BarrierKind, CloudKind, HorizonKind, PropKind, Theme, TreeKind, TreeSpot } from '../content/themes';
+import type { Paint } from './paintBackdrop';
+import { PALETTE } from './theme';
+import { disc, fill, GOLDEN, TAU } from './utils/canvas';
+import { mix } from './utils/colour';
+
+const ellipse = (ctx: CanvasRenderingContext2D, x: number, y: number, rx: number, ry: number): void => {
+  ctx.beginPath();
+  ctx.ellipse(x, y, rx, ry, 0, 0, TAU);
+  ctx.fill();
+};
+
+type Shape = (ctx: CanvasRenderingContext2D, x: number, y: number, s: number) => void;
+
+export const CLOUD_SHAPES: Readonly<Record<CloudKind, Shape>> = {
+  puffy: (ctx, x, y, s) => {
+    disc(ctx, x - 22 * s, y + 4 * s, 14 * s);
+    disc(ctx, x, y - 4 * s, 20 * s);
+    disc(ctx, x + 24 * s, y + 5 * s, 13 * s);
+    ctx.fillRect(x - 22 * s, y + 4 * s, 46 * s, 14 * s);
+  },
+  flat: (ctx, x, y, s) => {
+    ellipse(ctx, x, y, 46 * s, 7 * s);
+    ellipse(ctx, x + 26 * s, y - 7 * s, 26 * s, 6 * s);
+  },
+};
+
+const paintHills =
+  (colour: number, width: number, height: number, waves: readonly (readonly [number, number])[]): Paint =>
+  (ctx) => {
+    fill(ctx, colour);
+    ctx.beginPath();
+    ctx.moveTo(0, height);
+    for (let x = 0; x <= width; x += 8) {
+      const bump = waves.reduce((sum, [k, phase], i) => sum + Math.sin((TAU * k * x) / width + phase) / (i + 1), 0);
+      ctx.lineTo(x, height * (0.5 + 0.2 * bump));
+    }
+    ctx.lineTo(width, height);
+    ctx.fill();
+  };
+
+// heights of the lake view in dp above the horizon; the near shore stays low so that the water shows
+const LAKE = { crowns: 72, farBank: 66, water: 62, shore: 38 } as const;
+const CROWN_WIDTH = 30;
+const STREAKS: readonly (readonly [number, number, number])[] = [
+  [0.08, 56, 46],
+  [0.37, 44, 30],
+  [0.66, 53, 38],
+  [0.85, 42, 26],
+];
+
+const paintTreeLine =
+  (colour: number, width: number, height: number): Paint =>
+  (ctx) => {
+    const base = height - LAKE.crowns;
+    fill(ctx, colour);
+    ctx.beginPath();
+    ctx.moveTo(0, base);
+    for (let i = 0; i * CROWN_WIDTH < width; i += 1) {
+      const x = i * CROWN_WIDTH;
+      const rise = 8 + 20 * ((i * GOLDEN) % 1);
+      ctx.quadraticCurveTo(x + CROWN_WIDTH / 2, base - 2 * rise, x + CROWN_WIDTH, base);
+    }
+    ctx.lineTo(width, height);
+    ctx.lineTo(0, height);
+    ctx.fill();
+  };
+
+const paintLake =
+  (theme: Theme, width: number, height: number): Paint =>
+  (ctx) => {
+    const water = mix(mix(PALETTE.sky, PALETTE.muted, 0.25), theme.sky, 0.2);
+    const bank = (colour: number, above: number, swell: number, waves: number): void => {
+      fill(ctx, colour);
+      ctx.beginPath();
+      ctx.moveTo(0, height);
+      for (let x = 0; x <= width; x += 8) {
+        ctx.lineTo(x, height - above + swell * Math.sin((TAU * waves * x) / width));
+      }
+      ctx.lineTo(width, height);
+      ctx.fill();
+    };
+    bank(mix(theme.hills, theme.sky, 0.35), LAKE.farBank, 3, 3);
+    fill(ctx, water);
+    ctx.fillRect(0, height - LAKE.water, width, LAKE.water - LAKE.shore);
+    fill(ctx, mix(water, PALETTE.surface, 0.5));
+    for (const [fx, above, length] of STREAKS) ctx.fillRect(fx * width, height - above, length, 2);
+    bank(mix(theme.hills, theme.sky, 0.2), LAKE.shore - 2, 2, 4);
+  };
+
+type Band = (theme: Theme, width: number, height: number) => Paint;
+
+interface Horizon {
+  readonly far: Band;
+  readonly near: Band;
+  /** The sun's reflection, drawn apart from the tiles so that it stays under the sun; dp. */
+  readonly reflection?: { readonly width: number; readonly height: number; readonly aboveDp: number };
+}
+
+export const HORIZONS: Readonly<Record<HorizonKind, Horizon>> = {
+  hills: {
+    far: (theme, width, height) =>
+      paintHills(mix(theme.hills, theme.sky, 0.55), width, height, [
+        [1, 0.4],
+        [3, 2],
+      ]),
+    near: (theme, width, height) =>
+      paintHills(mix(theme.hills, theme.sky, 0.2), width, height, [
+        [2, 3.5],
+        [5, 1],
+      ]),
+  },
+  lake: {
+    far: (theme, width, height) => paintTreeLine(mix(theme.hills, theme.sky, 0.45), width, height),
+    near: paintLake,
+    reflection: { width: 96, height: 16, aboveDp: 50 },
+  },
+};
+
+export const paintReflection =
+  (theme: Theme, { width, height }: { readonly width: number; readonly height: number }): Paint =>
+  (ctx) => {
+    const x = width / 2;
+    const y = height / 2;
+    ctx.globalAlpha = 0.8;
+    fill(ctx, mix(theme.sun, PALETTE.surface, 0.45));
+    ellipse(ctx, x, y - 2, width * 0.46, 3);
+    ellipse(ctx, x - 6, y + 3, width * 0.26, 1.5);
+    ellipse(ctx, x + 8, y + 6, width * 0.14, 1);
+  };
+
+type Tree = (ctx: CanvasRenderingContext2D, theme: Theme, spot: TreeSpot, x: number, base: number) => void;
+
+const trunk = (ctx: CanvasRenderingContext2D, theme: Theme): void => {
+  fill(ctx, mix(PALETTE.muted, theme.sky, 0.5));
+};
+
+export const TREES: Readonly<Record<TreeKind, Tree>> = {
+  round: (ctx, theme, { foliage, scale: s, shine }, x, base) => {
+    trunk(ctx, theme);
+    ctx.fillRect(x - 4 * s, base - 34 * s, 8 * s, 34 * s);
+    const leaves = mix(foliage, theme.sky, 0.5);
+    fill(ctx, leaves);
+    disc(ctx, x, base - 56 * s, 28 * s);
+    disc(ctx, x - 20 * s, base - 42 * s, 17 * s);
+    disc(ctx, x + 20 * s, base - 42 * s, 17 * s);
+    fill(ctx, mix(leaves, PALETTE.surface, 0.3 * shine));
+    disc(ctx, x - 8 * s, base - 64 * s, 12 * s * shine);
+  },
+  pine: (ctx, theme, { foliage, scale: s }, x, base) => {
+    trunk(ctx, theme);
+    ctx.fillRect(x - 3 * s, base - 14 * s, 6 * s, 14 * s);
+    fill(ctx, mix(foliage, theme.sky, 0.6));
+    for (const [lift, half] of [
+      [10, 26],
+      [36, 20],
+      [60, 14],
+    ] as const) {
+      ctx.beginPath();
+      ctx.moveTo(x - half * s, base - lift * s);
+      ctx.lineTo(x, base - (lift + 36) * s);
+      ctx.lineTo(x + half * s, base - lift * s);
+      ctx.fill();
+    }
+  },
+  poplar: (ctx, theme, { foliage, scale: s }, x, base) => {
+    trunk(ctx, theme);
+    ctx.fillRect(x - 3 * s, base - 16 * s, 6 * s, 16 * s);
+    const leaves = mix(foliage, theme.sky, 0.45);
+    fill(ctx, leaves);
+    ellipse(ctx, x, base - 60 * s, 14 * s, 50 * s);
+    fill(ctx, mix(leaves, PALETTE.surface, 0.3));
+    ellipse(ctx, x - 4 * s, base - 76 * s, 4 * s, 18 * s);
+  },
+};
+
+const PICKET_SPACING = 24;
+const HEDGE = { spacing: 16, radius: 10, lift: 24 } as const;
+
+type Barrier = (ctx: CanvasRenderingContext2D, theme: Theme, width: number, height: number) => void;
+
+export const BARRIERS: Readonly<Record<BarrierKind, Barrier>> = {
+  picket: (ctx, theme, width, height) => {
+    ctx.globalAlpha = 0.55;
+    fill(ctx, mix(PALETTE.surface, theme.hills, 0.35));
+    ctx.fillRect(0, height - 26, width, 3);
+    ctx.fillRect(0, height - 14, width, 3);
+    for (let x = 4; x < width; x += PICKET_SPACING) {
+      ctx.beginPath();
+      ctx.roundRect(x, height - 32, 8, 32, 3);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  },
+  hedge: (ctx, theme, width, height) => {
+    const top = height - HEDGE.lift;
+    fill(ctx, mix(mix(theme.hills, theme.ground, 0.5), theme.sky, 0.25));
+    ctx.fillRect(0, top, width, HEDGE.lift);
+    // the bumps on both tile edges are halves of one bump
+    for (let x = 0; x <= width; x += HEDGE.spacing) disc(ctx, x, top, HEDGE.radius);
+  },
+};
+
+interface Prop {
+  readonly inFront: boolean;
+  readonly paint: (ctx: CanvasRenderingContext2D, theme: Theme, x: number, height: number) => void;
+}
+
+export const PROPS: Readonly<Record<PropKind, Prop>> = {
+  lamp: {
+    inFront: false,
+    paint: (ctx, theme, x, height) => {
+      fill(ctx, mix(PALETTE.star, theme.sky, 0.65));
+      disc(ctx, x, height - 44, 3.5);
+      fill(ctx, mix(PALETTE.lockedLine, theme.sky, 0.55));
+      ctx.fillRect(x - 1, height - 40, 2, 40);
+      ctx.fillRect(x - 4, height - 41, 8, 2);
+      ctx.beginPath();
+      ctx.moveTo(x - 6, height - 47);
+      ctx.lineTo(x, height - 51);
+      ctx.lineTo(x + 6, height - 47);
+      ctx.fill();
+    },
+  },
+  bench: {
+    inFront: true,
+    paint: (ctx, theme, x, height) => {
+      fill(ctx, mix(PALETTE.lockedLine, theme.sky, 0.3));
+      ctx.fillRect(x - 17, height - 34, 3, 26);
+      ctx.fillRect(x + 14, height - 34, 3, 26);
+      fill(ctx, mix(theme.post, theme.sky, 0.5));
+      ctx.fillRect(x - 21, height - 35, 42, 5);
+      ctx.fillRect(x - 21, height - 28, 42, 4);
+      ctx.fillRect(x - 23, height - 21, 46, 5);
+    },
+  },
+};
+
+/** The plane just behind the slide: trees and lamps behind the barrier, the rest in front of it. */
+export const paintFence =
+  (theme: Theme, width: number, height: number): Paint =>
+  (ctx) => {
+    for (const spot of theme.trees) TREES[spot.kind](ctx, theme, spot, spot.at * width, height);
+    const props = (inFront: boolean): void => {
+      for (const { kind, at } of theme.props)
+        if (PROPS[kind].inFront === inFront) PROPS[kind].paint(ctx, theme, at * width, height);
+    };
+    props(false);
+    BARRIERS[theme.barrier](ctx, theme, width, height);
+    props(true);
+  };

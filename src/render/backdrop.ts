@@ -1,6 +1,6 @@
 import * as Phaser from 'phaser';
 import { groundYOf, type PieceKind, type TrackNode } from '../core';
-import { themeOf } from '../content/themes';
+import { themeOf, type SunAt } from '../content/themes';
 import {
   paintPlane,
   paintProps,
@@ -11,9 +11,10 @@ import {
   propsBox,
   type Paint,
 } from './paintBackdrop';
+import { HORIZONS, paintReflection } from './paintScenery';
 import { addCanvasTexture, sceneKey } from './canvasTexture';
 import { ratioOf } from './utils/density';
-import { PLANES, planeTop, snap, SUN, texelRatio, textureSize, tileOffset, tileScale } from './utils/planes';
+import { PLANES, planeTop, snap, sunCentre, texelRatio, textureSize, tileOffset, tileScale } from './utils/planes';
 import { propsCorner, supportOf } from './utils/stageProps';
 import { textureHeightM, towerBox, towerPlacement, TOWER_REF_SCALE } from './utils/tower';
 import { jointsOf, trackBox, trackStale, type TrackKey } from './utils/trackLayer';
@@ -23,6 +24,8 @@ import type { Size, ViewTransform } from './utils/view';
 export const DEPTH = {
   sun: -9.95,
   planes: -10,
+  // on the water of the near plane and behind the fence plane
+  reflection: -9.5,
   ground: -9.3,
   tower: -4,
   props: -3.5,
@@ -44,6 +47,8 @@ interface Planes {
   }[];
   readonly ground: Phaser.GameObjects.Rectangle;
   readonly sun: Phaser.GameObjects.Image;
+  readonly sunAt: SunAt;
+  readonly reflection: { readonly image: Phaser.GameObjects.Image; readonly aboveDp: number } | undefined;
 }
 
 // the tower and the sandbox; menus that show only the planes never build them
@@ -155,6 +160,10 @@ export class Backdrop {
     if (stage) {
       layers.ground.setPosition(0, snap(planeTop(stage, anchor.y) + stage.heightDp - GROUND_OVERLAP_DP, ratio));
     }
+    const sun = sunCentre(layers.sunAt, this.screen, snap(anchor.y, ratio));
+    layers.sun.setPosition(sun.x, sun.y);
+    const { reflection } = layers;
+    reflection?.image.setPosition(sun.x, snap(anchor.y - reflection.aboveDp, ratio));
   }
 
   private drawTrack(key: TrackKey, groundY: number, pieces: readonly PieceKind[]): void {
@@ -198,7 +207,6 @@ export class Backdrop {
     this.screen = screen;
     for (const { sprite } of layers.planes) sprite.setSize(screen.width, sprite.height);
     layers.ground.setSize(screen.width, screen.height);
-    layers.sun.setPosition(screen.width * SUN.x, SUN.y);
   }
 
   private releaseStage(): void {
@@ -218,6 +226,7 @@ export class Backdrop {
     const layers = this.layers;
     if (!layers) return;
     for (const object of [...layers.planes.map((p) => p.sprite), layers.ground, layers.sun]) object.destroy();
+    layers.reflection?.image.destroy();
     for (const key of layers.keys) this.scene.textures.remove(key);
     this.layers = undefined;
     this.screen = { width: 0, height: 0 };
@@ -255,13 +264,21 @@ export class Backdrop {
 
     const ground = scene.add.rectangle(0, 0, 1, 1, theme.ground).setOrigin(0, 0).setDepth(DEPTH.ground);
 
-    const sunSize = { width: SUN.size, height: SUN.size };
-    const sunTexture = textureSize(sunSize, ratio);
-    const sunKey = keyed('sun');
-    this.texture(sunKey, sunTexture, { x: ratio, y: ratio }, paintSun(theme, SUN.size));
-    const sun = scene.add.image(0, 0, sunKey).setDisplaySize(SUN.size, SUN.size).setDepth(DEPTH.sun);
+    const picture = (name: string, size: Size, paint: Paint): Phaser.GameObjects.Image => {
+      const key = keyed(name);
+      this.texture(key, textureSize(size, ratio), { x: ratio, y: ratio }, paint);
+      return scene.add.image(0, 0, key).setDisplaySize(size.width, size.height);
+    };
+    const { sunAt } = theme;
+    const sunSize = { width: sunAt.size, height: sunAt.size };
+    const sun = picture('sun', sunSize, paintSun(theme, sunAt.size)).setDepth(DEPTH.sun);
+    const spot = HORIZONS[theme.horizon].reflection;
+    const reflection = spot && {
+      image: picture('reflection', spot, paintReflection(theme, spot)).setDepth(DEPTH.reflection),
+      aboveDp: spot.aboveDp,
+    };
 
-    this.layers = { themeId, ratio, keys, planes, ground, sun };
+    this.layers = { themeId, ratio, keys, planes, ground, sun, sunAt, reflection };
     return this.layers;
   }
 

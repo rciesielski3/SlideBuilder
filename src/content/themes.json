@@ -7,7 +7,15 @@
     "post": "#3f7fd6",
     "sun": "#ffd84d",
     "pit": "#f2d28b",
-    "trees": "round",
+    "clouds": "puffy",
+    "horizon": "hills",
+    "barrier": "picket",
+    "trees": [
+      { "kind": "round", "at": 0.2, "scale": 1, "foliage": "#57b65a" },
+      { "kind": "round", "at": 0.7, "scale": 0.8, "foliage": "#57b65a" }
+    ],
+    "props": [],
+    "sunAt": { "anchor": "top", "offset": 100, "size": 80 },
     "snow": false
   },
   "park": {
@@ -18,7 +26,21 @@
     "post": "#a8693d",
     "sun": "#ff9d5c",
     "pit": "#f2d28b",
-    "trees": "round",
+    "clouds": "flat",
+    "horizon": "lake",
+    "barrier": "hedge",
+    "trees": [
+      { "kind": "poplar", "at": 0.05, "scale": 0.82, "foliage": "#c9962e" },
+      { "kind": "poplar", "at": 0.11, "scale": 0.68, "foliage": "#b98a2c" },
+      { "kind": "round", "at": 0.3, "scale": 1, "foliage": "#bf783b", "shine": 0.6 },
+      { "kind": "round", "at": 0.74, "scale": 0.8, "foliage": "#a8862a", "shine": 0.6 },
+      { "kind": "poplar", "at": 0.9, "scale": 0.78, "foliage": "#c9962e" }
+    ],
+    "props": [
+      { "kind": "lamp", "at": 0.45 },
+      { "kind": "bench", "at": 0.82 }
+    ],
+    "sunAt": { "anchor": "horizon", "offset": 118, "size": 104 },
     "snow": false
   },
   "winter": {
@@ -29,7 +51,15 @@
     "post": "#46588a",
     "sun": "#fff1c9",
     "pit": "#dfe8fb",
-    "trees": "pine",
+    "clouds": "puffy",
+    "horizon": "hills",
+    "barrier": "picket",
+    "trees": [
+      { "kind": "pine", "at": 0.2, "scale": 1, "foliage": "#46588a" },
+      { "kind": "pine", "at": 0.7, "scale": 0.8, "foliage": "#46588a" }
+    ],
+    "props": [],
+    "sunAt": { "anchor": "top", "offset": 100, "size": 80 },
     "snow": true
   }
 }

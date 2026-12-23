@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PLANES, planeTop, texelRatio, textureSize, tileOffset, tileScale } from './planes';
+import { PLANES, planeTop, texelRatio, textureSize, tileOffset, tileScale, sunCentre } from './planes';
 
 describe('background planes', () => {
   it('lists the five planes from the farthest to the stage, following the camera more the nearer they are', () => {
@@ -66,5 +66,40 @@ describe('tiles', () => {
       expect(offset).toBeGreaterThanOrEqual(0);
       expect(offset).toBeLessThan(100);
     }
+  });
+});
+
+describe('sun placement', () => {
+  const screen = { width: 600, height: 360 };
+  const top = { anchor: 'top', offset: 100, size: 80 } as const;
+  const low = { anchor: 'horizon', offset: 120, size: 100 } as const;
+  const lowestY = screen.height - low.size / 2;
+
+  it('stays at a fixed height below the top of the screen, wherever the horizon and the bottom edge are', () => {
+    for (const horizon of [240, 320.5, 5000]) {
+      expect(sunCentre(top, screen, horizon)).toEqual({ x: 468, y: 100 });
+      expect(sunCentre(top, { width: 600, height: 90 }, horizon)).toEqual({ x: 468, y: 100 });
+    }
+  });
+
+  it('follows the horizon exactly while it is well above the bottom edge', () => {
+    expect(sunCentre(low, screen, 240)).toEqual({ x: 468, y: 120 });
+    expect(sunCentre(low, screen, 320.5)).toEqual({ x: 468, y: 200.5 });
+  });
+
+  it('is held just inside the bottom edge while the horizon is far below the screen', () => {
+    expect(sunCentre(low, screen, 900).y).toBe(lowestY);
+    expect(sunCentre(low, screen, 5000).y).toBe(lowestY);
+  });
+
+  it('eases into moving with the horizon, never faster than the horizon itself', () => {
+    const step = 0.5;
+    const ys = Array.from({ length: 600 }, (_, i) => sunCentre(low, screen, 300 + i * step).y);
+    const moves = ys.slice(1).map((y, i) => y - (ys[i] ?? 0));
+    expect(Math.min(...moves)).toBeGreaterThanOrEqual(0);
+    expect(Math.max(...moves)).toBeLessThanOrEqual(step);
+    const changes = moves.slice(1).map((move, i) => Math.abs(move - (moves[i] ?? 0)));
+    expect(Math.max(...changes)).toBeLessThan(0.02);
+    expect([moves[0], moves.at(-1)]).toEqual([step, 0]);
   });
 });

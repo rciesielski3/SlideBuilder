@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildTrack, TRACK_START, type TrackNode } from '../core';
+import { themeOf } from '../content/themes';
 import { WORLDS } from '../content/worlds';
 import { Backdrop, DEPTH } from './backdrop';
-import { PLANES } from './utils/planes';
+import { HORIZONS } from './paintScenery';
+import { PLANES, sunCentre } from './utils/planes';
 import { buildView } from './utils/view';
 
 const paints = vi.hoisted(() => {
@@ -22,6 +24,10 @@ vi.mock('phaser', () => ({}));
 vi.mock('./paintBackdrop', () => ({
   ...paints,
   propsBox: (): object => ({ width: 100, height: 60 }),
+}));
+vi.mock('./paintScenery', async (original) => ({
+  ...(await original<typeof import('./paintScenery')>()),
+  paintReflection: () => (): void => undefined,
 }));
 
 const SCREEN = { width: 640, height: 360 };
@@ -44,23 +50,31 @@ interface Setup {
   added: string[];
   removed: string[];
   depths: Map<string, number>;
+  positions: Map<string, { x: number; y: number }>;
 }
 
 const setup = (zoom = 0.5, key = 'ride'): Setup => {
   const added: string[] = [];
   const removed: string[] = [];
   const depths = new Map<string, number>();
+  const positions = new Map<string, { x: number; y: number }>();
   const image = (_x: number, _y: number, key: string): object => {
     const self: object = new Proxy(
       {},
       {
-        get: (_target, prop: string): unknown =>
-          prop === 'setDepth'
-            ? (depth: number): object => {
-                depths.set(key, depth);
-                return self;
-              }
-            : (): object => self,
+        get: (_target, prop: string): unknown => {
+          if (prop === 'setDepth')
+            return (depth: number): object => {
+              depths.set(key, depth);
+              return self;
+            };
+          if (prop === 'setPosition')
+            return (x: number, y: number): object => {
+              positions.set(key, { x, y });
+              return self;
+            };
+          return (): object => self;
+        },
       },
     );
     return self;
@@ -79,7 +93,7 @@ const setup = (zoom = 0.5, key = 'ride'): Setup => {
     },
     add: { tileSprite: chain, rectangle: chain, image },
   };
-  return { backdrop: new Backdrop(scene as never), scene, added, removed, depths };
+  return { backdrop: new Backdrop(scene as never), scene, added, removed, depths, positions };
 };
 
 const drawOn = (backdrop: Backdrop, themeId: string, nodes: TrackNode[], screen = SCREEN): void => {
@@ -234,5 +248,58 @@ describe('Backdrop planes only', () => {
     backdrop.drawPlanes(themeOfWorld(1), SCREEN, 320);
     const themes = paints.paintPlane.mock.calls.map((call: unknown[]) => call[0]);
     expect(new Set(themes).size).toBe(2);
+  });
+});
+
+describe('Backdrop sun and reflection', () => {
+  const anchored = (anchor: string): string =>
+    WORLDS.map((w) => w.theme).find((id) => themeOf(id).sunAt.anchor === anchor) ?? '';
+  const mirrored = anchored('horizon');
+  const fixed = anchored('top');
+  const { reflection } = HORIZONS[themeOf(mirrored).horizon];
+
+  it('keeps the sun at the same height from the top while the horizon moves', () => {
+    const { backdrop, positions } = setup();
+    for (const horizon of [240, 320]) {
+      backdrop.drawPlanes(fixed, SCREEN, horizon);
+      expect(positions.get('ride:backdrop:sun')).toEqual(sunCentre(themeOf(fixed).sunAt, SCREEN, horizon));
+    }
+  });
+
+  it('moves a low sun with the horizon and keeps its reflection under it', () => {
+    const { backdrop, positions } = setup();
+    for (const horizon of [240, 320]) {
+      backdrop.drawPlanes(mirrored, SCREEN, horizon);
+      const sun = sunCentre(themeOf(mirrored).sunAt, SCREEN, horizon);
+      expect(positions.get('ride:backdrop:sun')).toEqual(sun);
+      expect(positions.get('ride:backdrop:reflection')).toEqual({
+        x: sun.x,
+        y: horizon - (reflection?.aboveDp ?? 0),
+      });
+    }
+  });
+
+  it('draws the reflection over the near plane that holds the water and behind the fence plane', () => {
+    const { backdrop, depths } = setup();
+    backdrop.drawPlanes(mirrored, SCREEN, 320);
+    const planeDepth = (id: string): number => DEPTH.planes + PLANES.findIndex((p) => p.id === id) / PLANES.length;
+    expect(depths.get('ride:backdrop:reflection')).toBeGreaterThan(planeDepth('nearHills'));
+    expect(depths.get('ride:backdrop:reflection')).toBeLessThan(planeDepth('fence'));
+  });
+
+  it('has no reflection where the horizon holds no water', () => {
+    const { backdrop, added } = setup();
+    backdrop.drawPlanes(fixed, SCREEN, 320);
+    expect(added).not.toContain('ride:backdrop:reflection');
+  });
+
+  it('removes the reflection texture on destroy and when the world changes', () => {
+    const { backdrop, added, removed } = setup();
+    backdrop.drawPlanes(mirrored, SCREEN, 320);
+    backdrop.drawPlanes(fixed, SCREEN, 320);
+    expect(removed).toContain('ride:backdrop:reflection');
+    backdrop.drawPlanes(mirrored, SCREEN, 320);
+    backdrop.destroy();
+    expect(removed.sort()).toEqual([...added].sort());
   });
 });

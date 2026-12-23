@@ -1,5 +1,7 @@
 import type { Theme } from '../content/themes';
+import { CLOUD_SHAPES, HORIZONS, paintFence } from './paintScenery';
 import { css, PALETTE } from './theme';
+import { disc, fill, GOLDEN } from './utils/canvas';
 import { mix } from './utils/colour';
 import type { Point, TrackNode } from '../core';
 import {
@@ -19,32 +21,12 @@ import type { PlaneId, PlaneSpec } from './utils/planes';
 // Painters draw in dp; the caller scales the context to the texture's pixels.
 export type Paint = (ctx: CanvasRenderingContext2D) => void;
 
-const TAU = Math.PI * 2;
-const GOLDEN = 0.618033988749895;
-
-const fill = (ctx: CanvasRenderingContext2D, colour: number): void => {
-  ctx.fillStyle = css(colour);
-};
-
-const disc = (ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void => {
-  ctx.beginPath();
-  ctx.arc(x, y, r, 0, TAU);
-  ctx.fill();
-};
-
 const CLOUDS: readonly (readonly [number, number, number])[] = [
   [0.12, 0.55, 1.2],
   [0.45, 0.3, 0.8],
   [0.78, 0.65, 1],
 ];
 const FLAKES = 36;
-
-const cloud = (ctx: CanvasRenderingContext2D, x: number, y: number, s: number): void => {
-  disc(ctx, x - 22 * s, y + 4 * s, 14 * s);
-  disc(ctx, x, y - 4 * s, 20 * s);
-  disc(ctx, x + 24 * s, y + 5 * s, 13 * s);
-  ctx.fillRect(x - 22 * s, y + 4 * s, 46 * s, 14 * s);
-};
 
 const HAZE_DP = 220;
 
@@ -58,79 +40,13 @@ export const paintClouds =
     ctx.fillRect(0, height - HAZE_DP, width, HAZE_DP);
     fill(ctx, mix(PALETTE.surface, theme.sky, 0.2));
     for (const [fx, fy, s] of CLOUDS) {
-      for (const dx of [-width, 0, width]) cloud(ctx, fx * width + dx, fy * height * 0.7, s);
+      for (const dx of [-width, 0, width]) CLOUD_SHAPES[theme.clouds](ctx, fx * width + dx, fy * height * 0.7, s);
     }
     if (!theme.snow) return;
     ctx.globalAlpha = 0.85;
     fill(ctx, PALETTE.surface);
     for (let i = 0; i < FLAKES; i += 1) {
       disc(ctx, ((i * GOLDEN) % 1) * width, ((i * GOLDEN * 7) % 1) * height, 1.2 + (i % 3) * 0.5);
-    }
-  };
-
-export const paintHills =
-  (colour: number, width: number, height: number, waves: readonly (readonly [number, number])[]): Paint =>
-  (ctx) => {
-    fill(ctx, colour);
-    ctx.beginPath();
-    ctx.moveTo(0, height);
-    for (let x = 0; x <= width; x += 8) {
-      const bump = waves.reduce((sum, [k, phase], i) => sum + Math.sin((TAU * k * x) / width + phase) / (i + 1), 0);
-      ctx.lineTo(x, height * (0.5 + 0.2 * bump));
-    }
-    ctx.lineTo(width, height);
-    ctx.fill();
-  };
-
-const FENCE_SPACING = 24;
-
-const roundTree = (ctx: CanvasRenderingContext2D, theme: Theme, x: number, base: number, s: number): void => {
-  fill(ctx, mix(PALETTE.muted, theme.sky, 0.5));
-  ctx.fillRect(x - 4 * s, base - 34 * s, 8 * s, 34 * s);
-  const leaves = mix(theme.ground, theme.sky, 0.5);
-  fill(ctx, leaves);
-  disc(ctx, x, base - 56 * s, 28 * s);
-  disc(ctx, x - 20 * s, base - 42 * s, 17 * s);
-  disc(ctx, x + 20 * s, base - 42 * s, 17 * s);
-  fill(ctx, mix(leaves, PALETTE.surface, 0.3));
-  disc(ctx, x - 8 * s, base - 64 * s, 12 * s);
-};
-
-const pineTree = (ctx: CanvasRenderingContext2D, theme: Theme, x: number, base: number, s: number): void => {
-  fill(ctx, mix(PALETTE.muted, theme.sky, 0.5));
-  ctx.fillRect(x - 3 * s, base - 14 * s, 6 * s, 14 * s);
-  fill(ctx, mix(theme.post, theme.sky, 0.6));
-  for (const [lift, half] of [
-    [10, 26],
-    [36, 20],
-    [60, 14],
-  ] as const) {
-    ctx.beginPath();
-    ctx.moveTo(x - half * s, base - lift * s);
-    ctx.lineTo(x, base - (lift + 36) * s);
-    ctx.lineTo(x + half * s, base - lift * s);
-    ctx.fill();
-  }
-};
-
-const TREE_SPOTS: readonly (readonly [number, number])[] = [
-  [0.2, 1],
-  [0.7, 0.8],
-];
-
-export const paintFence =
-  (theme: Theme, width: number, height: number): Paint =>
-  (ctx) => {
-    const tree = theme.trees === 'pine' ? pineTree : roundTree;
-    for (const [fx, s] of TREE_SPOTS) tree(ctx, theme, fx * width, height, s);
-    ctx.globalAlpha = 0.55;
-    fill(ctx, mix(PALETTE.surface, theme.hills, 0.35));
-    ctx.fillRect(0, height - 26, width, 3);
-    ctx.fillRect(0, height - 14, width, 3);
-    for (let x = 4; x < width; x += FENCE_SPACING) {
-      ctx.beginPath();
-      ctx.roundRect(x, height - 32, 8, 32, 3);
-      ctx.fill();
     }
   };
 
@@ -345,18 +261,11 @@ export const paintTrackFront =
 
 /** One seamless tile of a background plane, `periodDp` wide. */
 export const paintPlane = (theme: Theme, { id, periodDp: w, heightDp: h, aboveDp }: PlaneSpec): Paint => {
+  const horizon = HORIZONS[theme.horizon];
   const painters: Readonly<Record<PlaneId, () => Paint>> = {
     clouds: () => paintClouds(theme, w, h),
-    farHills: () =>
-      paintHills(mix(theme.hills, theme.sky, 0.55), w, h, [
-        [1, 0.4],
-        [3, 2],
-      ]),
-    nearHills: () =>
-      paintHills(mix(theme.hills, theme.sky, 0.2), w, h, [
-        [2, 3.5],
-        [5, 1],
-      ]),
+    farHills: () => horizon.far(theme, w, h),
+    nearHills: () => horizon.near(theme, w, h),
     fence: () => paintFence(theme, w, h),
     stage: () => paintStage(theme, w, h, aboveDp),
   };

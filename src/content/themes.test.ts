@@ -10,9 +10,16 @@ const valid = {
   post: '#3f7fd6',
   sun: '#ffd84d',
   pit: '#f2d28b',
-  trees: 'round',
+  clouds: 'puffy',
+  horizon: 'hills',
+  barrier: 'picket',
+  trees: [{ kind: 'round', at: 0.2, scale: 1, foliage: '#57b65a' }],
+  props: [{ kind: 'lamp', at: 0.5 }],
+  sunAt: { anchor: 'top', offset: 100, size: 80 },
   snow: false,
 };
+const [tree] = valid.trees;
+const [prop] = valid.props;
 
 describe('themes', () => {
   it.each(WORLDS.map((w) => [w.id, w.theme] as const))('resolves the theme of world %s (%s)', (_id, theme) => {
@@ -24,13 +31,47 @@ describe('themes', () => {
   });
 
   it('turns hex strings into colour numbers', () => {
-    expect(parseTheme('t', valid)).toMatchObject({ sky: 0xbfe6ff, slide: 0xff7a1a, trees: 'round', snow: false });
+    expect(parseTheme('t', valid)).toMatchObject({
+      sky: 0xbfe6ff,
+      slide: 0xff7a1a,
+      trees: [{ kind: 'round', at: 0.2, scale: 1, foliage: 0x57b65a }],
+      props: [{ kind: 'lamp', at: 0.5 }],
+      sunAt: valid.sunAt,
+      snow: false,
+    });
   });
 
-  it.each([{ sky: 'bfe6ff' }, { slide: '#fff' }, { post: 12 }, { trees: 'palm' }, { snow: 'yes' }, { sun: undefined }])(
-    'rejects %j',
-    (patch) => {
-      expect(() => parseTheme('t', { ...valid, ...patch })).toThrow('theme t');
-    },
-  );
+  it('gives a tree its full light patch unless the theme dims it', () => {
+    expect(parseTheme('t', valid).trees[0]?.shine).toBe(1);
+    expect(parseTheme('t', { ...valid, trees: [{ ...tree, shine: 0.6 }] }).trees[0]?.shine).toBe(0.6);
+  });
+
+  it.each([
+    { sky: 'bfe6ff' },
+    { slide: '#fff' },
+    { post: 12 },
+    { snow: 'yes' },
+    { sun: undefined },
+    { clouds: 'storm' },
+    { horizon: 'sea' },
+    { barrier: undefined },
+    { trees: 'round' },
+    { trees: [{ ...tree, kind: 'palm' }] },
+    { trees: [{ ...tree, at: 1.2 }] },
+    { trees: [{ ...tree, scale: -1 }] },
+    { trees: [{ ...tree, foliage: 'green' }] },
+    { trees: [null] },
+    { trees: [{ ...tree, shine: 1.5 }] },
+    { trees: [{ ...tree, shine: -0.1 }] },
+    { trees: [{ ...tree, shine: 'dim' }] },
+    { props: undefined },
+    { props: [{ ...prop, kind: 'swing' }] },
+    { props: [{ ...prop, at: '0.5' }] },
+    { sunAt: undefined },
+    { sunAt: { ...valid.sunAt, anchor: 'middle' } },
+    { sunAt: { ...valid.sunAt, offset: Number.NaN } },
+    { sunAt: { ...valid.sunAt, size: -80 } },
+  ])('rejects %j', (patch) => {
+    expect(() => parseTheme('t', { ...valid, ...patch })).toThrow('theme t');
+  });
 });

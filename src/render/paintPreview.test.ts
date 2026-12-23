@@ -3,7 +3,7 @@ import { themeOf } from '../content/themes';
 import { WORLDS } from '../content/worlds';
 import { paintPreview } from './paintPreview';
 import { css, PALETTE } from './theme';
-import { PLANES } from './utils/planes';
+import { PLANES, sunCentre } from './utils/planes';
 
 const spies = vi.hoisted(() => {
   const painter = (): ReturnType<typeof vi.fn> => vi.fn(() => (): void => undefined);
@@ -15,10 +15,15 @@ const spies = vi.hoisted(() => {
     paintTrackBack: painter(),
     paintTrackFront: painter(),
     paintFigure: vi.fn(),
+    paintReflection: painter(),
   };
 });
 vi.mock('./paintBackdrop', () => spies);
 vi.mock('./riderArt', () => ({ paintFigure: spies.paintFigure }));
+vi.mock('./paintScenery', async (original) => ({
+  ...(await original<typeof import('./paintScenery')>()),
+  paintReflection: spies.paintReflection,
+}));
 
 interface Recorded {
   readonly calls: unknown[][];
@@ -80,5 +85,34 @@ describe('world card preview', () => {
     const open = recorder();
     paintPreview(theme, size, { muted: false, rider: true })(open.ctx);
     expect(open.calls.some((c) => c[1] === 'globalCompositeOperation')).toBe(false);
+  });
+});
+
+describe('world card sun', () => {
+  const themes = WORLDS.map((w) => themeOf(w.theme));
+  const at = (anchor: string): typeof theme => themes.find((t) => t.sunAt.anchor === anchor) ?? theme;
+  // the card paints a 330 dp wide screen whose horizon is 22 dp above its bottom edge
+  const screen = { width: 330, height: (size.height * 330) / size.width };
+
+  it.each(['top', 'horizon'])('places a sun anchored to the %s as the game does', (anchor) => {
+    const shown = at(anchor);
+    const { ctx, calls } = recorder();
+    paintPreview(shown, size, { muted: false, rider: false })(ctx);
+    const sun = sunCentre(shown.sunAt, screen, screen.height - 22);
+    const half = shown.sunAt.size / 2;
+    expect(calls).toContainEqual(['translate', sun.x - half, sun.y - half]);
+  });
+
+  it('paints the reflection over the water and before the fence, only where there is water', () => {
+    paintPreview(at('top'), size, { muted: false, rider: false })(recorder().ctx);
+    expect(spies.paintReflection).not.toHaveBeenCalled();
+    paintPreview(at('horizon'), size, { muted: false, rider: false })(recorder().ctx);
+    const planeOrder = (id: string): number => {
+      const i = spies.paintPlane.mock.calls.findLastIndex((call: unknown[]) => (call[1] as { id: string }).id === id);
+      return spies.paintPlane.mock.invocationCallOrder[i] ?? 0;
+    };
+    const reflected = spies.paintReflection.mock.invocationCallOrder[0] ?? 0;
+    expect(reflected).toBeGreaterThan(planeOrder('nearHills'));
+    expect(reflected).toBeLessThan(planeOrder('fence'));
   });
 });
