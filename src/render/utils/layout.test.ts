@@ -266,6 +266,16 @@ describe('piece grid', () => {
     expect([rows(844), rows(512), rows(511), rows(390)]).toEqual([1, 1, 2, 3]);
   });
 
+  it('sizes the tools 64 dp while they fit one row, 56 dp when only that fits, and keeps Clear in step', () => {
+    const sizes = (width: number): number[] =>
+      hudLayout({ width, height: 800 }, none)
+        .barButtons.filter((b) => b.id !== 'ride')
+        .map((b) => b.width);
+    expect(new Set(sizes(844))).toEqual(new Set([64]));
+    expect(new Set(sizes(512))).toEqual(new Set([56]));
+    expect(new Set(sizes(390))).toEqual(new Set([64]));
+  });
+
   it('takes the bar height from the grid', () => {
     expect(hudLayout({ width: 844, height: 390 }, none).bottomBar.height).toBe(102);
     expect(hudLayout({ width: 390, height: 844 }, none).bottomBar.height).toBe(230);
@@ -398,7 +408,16 @@ describe('every interactive rectangle', () => {
       worldMapLayout(size, insets, 3).header.back,
       settingsLayout(size, insets).ok,
     ];
-    for (const rect of rects) expect(Math.min(rect.width, rect.height)).toBeGreaterThanOrEqual(MIN_TARGET);
+    for (const rect of rects) expect(Math.min(rect.width, rect.height)).toBeGreaterThanOrEqual(48);
+  });
+
+  it('is at least 48 dp for every world card and level cell', () => {
+    const slots = [...worldMapLayout(size, insets, 3).slots, ...levelSelectLayout(size, insets, 10).slots];
+    for (const rect of slots) expect(Math.min(rect.width, rect.height)).toBeGreaterThanOrEqual(48);
+  });
+
+  it('defines the minimum target as 48 dp', () => {
+    expect(MIN_TARGET).toBe(48);
   });
 });
 
