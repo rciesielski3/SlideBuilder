@@ -16,4 +16,10 @@ describe('button icons', () => {
   it('puts a grid on Levels, a pencil on Fix track and a chevron on Back, as in B4', () => {
     expect([BUTTON_ICONS.levels, BUTTON_ICONS.build, BUTTON_ICONS.back]).toEqual(['grid', 'edit', 'back']);
   });
+
+  it('draws no shirt and no gear on any button, as B4 has neither', () => {
+    expect(new Set(Object.values(BUTTON_ICONS))).toEqual(
+      new Set(['straight', 'curve-down', 'curve-up', 'bump', 'undo', 'trash', 'play', 'grid', 'edit', 'back']),
+    );
+  });
 });
