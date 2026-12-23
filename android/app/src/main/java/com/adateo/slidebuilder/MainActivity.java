@@ -13,6 +13,11 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         SplashScreen.installSplashScreen(this);
         super.onCreate(savedInstanceState);
+        // without a WebView Capacitor shows a fallback layout and never creates the bridge
+        if (getBridge() != null) {
+            // the WebView is white until the page paints
+            getBridge().getWebView().setBackgroundColor(getColor(R.color.splash_background));
+        }
         EdgeToEdge.enable(this);
         // Capacitor's SystemBars hides the bars but leaves the default behavior, where one swipe reveals them for good
         WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView())
