@@ -55,49 +55,62 @@ const LOCALES: readonly Locale[] = ['pl', 'en'];
 // room left over after the padding, so a slightly wider font or a longer word still fits
 const MIN_SLACK = 8;
 
-const measureWith = async (page: Page): Promise<(text: string, size: number) => Promise<number>> => {
+type WidthRequest = readonly [text: string, size: number];
+type WrapRequest = readonly [text: string, size: number, wrapWidth: number];
+
+interface Metrics {
+  readonly width: (text: string, size: number) => number;
+  /** The lines of a text wrapped greedily by word, as Phaser wraps with advanced wrap on; each line is measured too. */
+  readonly lines: (text: string, size: number, wrapWidth: number) => readonly string[];
+}
+
+// one page round trip per test: a round trip per text made the slower CI runner time out
+const measureAll = async (
+  page: Page,
+  widths: readonly WidthRequest[],
+  wraps: readonly WrapRequest[] = [],
+): Promise<Metrics> => {
   await page.goto('/');
-  await page.evaluate(
-    async ([font, sample]) => {
+  const { measured, wrapped } = await page.evaluate(
+    async ([font, sample, family, widthRequests, wrapRequests]) => {
       await document.fonts.load(font, sample);
       await document.fonts.ready;
       if (!document.fonts.check('bold 18px Nunito', sample)) throw new Error('bundled font not loaded');
+      const context = document.createElement('canvas').getContext('2d');
+      if (!context) throw new Error('no canvas');
+      const widthOf: Record<string, number> = {};
+      const measure = (text: string, size: number): number => {
+        const key = `${String(size)}|${text}`;
+        context.font = `bold ${String(size)}px ${family}`;
+        widthOf[key] ??= context.measureText(text).width;
+        return widthOf[key];
+      };
+      for (const [text, size] of widthRequests) measure(text, size);
+      const linesOf: Record<string, string[]> = {};
+      for (const [text, size, wrapWidth] of wrapRequests) {
+        const lines: string[] = [];
+        for (const word of text.split(' ')) {
+          const last = lines[lines.length - 1];
+          if (last !== undefined && measure(`${last} ${word}`, size) <= wrapWidth)
+            lines[lines.length - 1] = `${last} ${word}`;
+          else lines.push(word);
+        }
+        for (const line of lines) measure(line, size);
+        linesOf[`${String(size)}|${String(wrapWidth)}|${text}`] = lines;
+      }
+      return { measured: widthOf, wrapped: linesOf };
     },
-    [UI_FONT, FONT_SAMPLE] as const,
+    [UI_FONT, FONT_SAMPLE, FONT_FAMILY, widths, wraps] as const,
   );
-  // every page round trip costs a few ms and the goal texts repeat across levels and rows
-  const known = new Map<string, Promise<number>>();
-  return (text, size) => {
-    const font = `bold ${String(size)}px ${FONT_FAMILY}`;
-    const key = `${font}|${text}`;
-    const width =
-      known.get(key) ??
-      page.evaluate(
-        ([label, style]) => {
-          const context = document.createElement('canvas').getContext('2d');
-          if (!context) throw new Error('no canvas');
-          context.font = style;
-          return context.measureText(label).width;
-        },
-        [text, font] as const,
-      );
-    known.set(key, width);
-    return width;
+  const known = <T>(record: Record<string, T>, key: string): T => {
+    const value = record[key];
+    if (value === undefined) throw new Error(`not measured: ${key}`);
+    return value;
   };
-};
-
-type Measure = (text: string, size: number) => Promise<number>;
-
-// greedy word wrap, as Phaser wraps a text with advanced wrap on
-const wrap = async (widthOf: Measure, text: string, size: number, width: number): Promise<string[]> => {
-  const lines: string[] = [];
-  for (const word of text.split(' ')) {
-    const last = lines[lines.length - 1];
-    if (last !== undefined && (await widthOf(`${last} ${word}`, size)) <= width)
-      lines[lines.length - 1] = `${last} ${word}`;
-    else lines.push(word);
-  }
-  return lines;
+  return {
+    width: (text, size) => known(measured, `${String(size)}|${text}`),
+    lines: (text, size, wrapWidth) => known(wrapped, `${String(size)}|${String(wrapWidth)}|${text}`),
+  };
 };
 
 test.describe('build and result screens', () => {
@@ -105,8 +118,37 @@ test.describe('build and result screens', () => {
     for (const locale of LOCALES) {
       test(`fit every ${locale} text with room to spare on ${name}`, async ({ page }) => {
         setLocale(locale);
-        const widthOf = await measureWith(page);
         const hud = hudLayout(size, insets);
+        const { card, title, score, scoreSize, rows, buttons } = cardLayout(size, insets);
+        const chips = levels.flatMap((level) => level.stars.map(STRINGS.goalChip));
+        const count = STRINGS.pieceCount(MAX_PIECES, MAX_PIECES);
+        const speedText = `199 ${STRINGS.speedUnit}`;
+        const outcomes = OUTCOMES.map(STRINGS.outcome);
+        const sentences = goals.map(STRINGS.goalSentence);
+        // a close score misses less than the share of the goal past NEAR_SCORE, so at most this many whole points
+        const barLabels = goals.flatMap((goal) =>
+          goal.type === 'minScore'
+            ? [STRINGS.scoreTarget(goal.value), STRINGS.pointsMissing(Math.ceil(goal.value * (1 - NEAR_SCORE)) - 1)]
+            : [],
+        );
+        const labels = buttons.map((button) => {
+          if (button.id !== 'levels' && button.id !== 'build' && button.id !== 'next') throw new Error(button.id);
+          return STRINGS[button.id];
+        });
+        const metrics = await measureAll(
+          page,
+          [
+            ...chips.map((chip): WidthRequest => [chip, TEXT_SIZE.note]),
+            [count, TEXT_SIZE.label],
+            [speedText, TEXT_SIZE.speed],
+            ...outcomes.map((label): WidthRequest => [label, TEXT_SIZE.heading]),
+            ['9999', scoreSize],
+            ...barLabels.map((label): WidthRequest => [label, TEXT_SIZE.note]),
+            ...labels.map((label): WidthRequest => [label, TEXT_SIZE.label]),
+          ],
+          rows.flatMap((row) => sentences.map((text): WrapRequest => [text, TEXT_SIZE.note, row.wrap])),
+        );
+        const widthOf = metrics.width;
         for (const level of levels) {
           const views = level.stars.map((goal) => ({ goal, chip: STRINGS.goalChip(goal) }));
           const pills = goalPills(hud.goals, views);
@@ -114,55 +156,43 @@ test.describe('build and result screens', () => {
           if (last) expect(hud.goals.x + hud.goals.width - (last.x + last.width), level.id).toBeGreaterThanOrEqual(0);
           for (const [i, pill] of pills.entries()) {
             const chip = views[i]?.chip ?? '';
-            const width = await widthOf(chip, TEXT_SIZE.note);
+            const width = widthOf(chip, TEXT_SIZE.note);
             expect(pill.rect.x + pill.rect.width - (pill.text.x + width), chip).toBeGreaterThanOrEqual(PILL_SLACK);
           }
         }
-        const count = STRINGS.pieceCount(MAX_PIECES, MAX_PIECES);
-        const countHalf = (await widthOf(count, TEXT_SIZE.label)) / 2;
+        const countHalf = widthOf(count, TEXT_SIZE.label) / 2;
         expect(hud.countText.x - countHalf - (hud.countIcon.x + COUNT_ICON_HALF), 'count left').toBeGreaterThanOrEqual(
           PILL_SLACK,
         );
         expect(hud.count.x + hud.count.width - (hud.countText.x + countHalf), 'count right').toBeGreaterThanOrEqual(
           PILL_SLACK,
         );
-        const speed = await widthOf(`199 ${STRINGS.speedUnit}`, TEXT_SIZE.speed);
+        const speed = widthOf(speedText, TEXT_SIZE.speed);
         expect(hud.speed.width - SPEED_PADDING - speed, 'speed').toBeGreaterThanOrEqual(MIN_SLACK);
 
-        const { card, title, score, scoreSize, rows, buttons } = cardLayout(size, insets);
         const column = { ...card, width: Math.min(...rows.map((row) => row.rect.x)) - card.x };
-        const centred = async (text: string, fontSize: number, centreX: number, box: Rect): Promise<void> => {
-          const half = (await widthOf(text, fontSize)) / 2;
+        const centred = (text: string, fontSize: number, centreX: number, box: Rect): void => {
+          const half = widthOf(text, fontSize) / 2;
           expect(centreX - half - box.x, `${text} left`).toBeGreaterThanOrEqual(MIN_SLACK);
           expect(box.x + box.width - (centreX + half), `${text} right`).toBeGreaterThanOrEqual(MIN_SLACK);
         };
-        for (const label of OUTCOMES.map(STRINGS.outcome)) await centred(label, TEXT_SIZE.heading, title.x, column);
-        await centred('9999', scoreSize, score.x, column);
+        for (const label of outcomes) centred(label, TEXT_SIZE.heading, title.x, column);
+        centred('9999', scoreSize, score.x, column);
 
         for (const row of rows) {
-          for (const goal of goals) {
-            const text = STRINGS.goalSentence(goal);
-            const lines = await wrap(widthOf, text, TEXT_SIZE.note, row.wrap);
+          for (const text of sentences) {
+            const lines = metrics.lines(text, TEXT_SIZE.note, row.wrap);
             expect(lines.length, text).toBeLessThanOrEqual(2);
             expect(row.rect.height - lines.length * TEXT_SIZE.note * LINE_HEIGHT, text).toBeGreaterThanOrEqual(0);
-            for (const line of lines)
-              expect(row.wrap - (await widthOf(line, TEXT_SIZE.note)), line).toBeGreaterThanOrEqual(0);
+            for (const line of lines) expect(row.wrap - widthOf(line, TEXT_SIZE.note), line).toBeGreaterThanOrEqual(0);
           }
-          for (const goal of goals.filter((g) => g.type === 'minScore')) {
-            // a close score misses less than the share of the goal past NEAR_SCORE, so at most this many whole points
-            for (const text of [
-              STRINGS.scoreTarget(goal.value),
-              STRINGS.pointsMissing(Math.ceil(goal.value * (1 - NEAR_SCORE)) - 1),
-            ]) {
-              const width = await widthOf(text, TEXT_SIZE.note);
-              expect(row.barWrap - width, `${text} on one line`).toBeGreaterThanOrEqual(0);
-            }
+          for (const text of barLabels) {
+            expect(row.barWrap - widthOf(text, TEXT_SIZE.note), `${text} on one line`).toBeGreaterThanOrEqual(0);
           }
         }
 
-        for (const button of buttons) {
-          if (button.id !== 'levels' && button.id !== 'build' && button.id !== 'next') throw new Error(button.id);
-          const width = await widthOf(STRINGS[button.id], TEXT_SIZE.label);
+        for (const [i, button] of buttons.entries()) {
+          const width = widthOf(labels[i] ?? '', TEXT_SIZE.label);
           const placed = iconLabel(button, width);
           const left = placed.icon ? placed.icon.x - LABEL_ICON.width / 2 : placed.label.x - width / 2;
           expect(left - button.x, `${button.id} left`).toBeGreaterThanOrEqual(MIN_SLACK);
@@ -191,11 +221,15 @@ test.describe('result banners', () => {
     for (const locale of LOCALES) {
       test(`fit their ${locale} rows inside the card with room to spare on ${name}`, async ({ page }) => {
         setLocale(locale);
-        const widthOf = await measureWith(page);
+        const texts = [...rewardBanners(), ...unlockBanners()];
+        const { width: widthOf } = await measureAll(
+          page,
+          texts.map((text): WidthRequest => [text, TEXT_SIZE.label]),
+        );
         const { card, banners, buttons, rows } = cardLayout(size, insets, undefined, 2);
         expect(banners).toHaveLength(2);
-        for (const text of [...rewardBanners(), ...unlockBanners()]) {
-          const width = await widthOf(text, TEXT_SIZE.label);
+        for (const text of texts) {
+          const width = widthOf(text, TEXT_SIZE.label);
           for (const rect of banners) {
             expect(rect.width - width, `${text} slack`).toBeGreaterThanOrEqual(2 * MIN_SLACK);
           }
@@ -242,16 +276,21 @@ test.describe('menu screens', () => {
       for (const locale of LOCALES) {
         test(`fits every ${locale} text of the ${label} with room to spare on ${name}`, async ({ page }) => {
           setLocale(locale);
-          const widthOf = await measureWith(page);
           const texts = progresses.flatMap((progress) =>
             layerTexts(menuView(state, menuWorlds, progress, size, insets, TEASER).base),
           );
-          const checks = texts.map(async (spec: TextSpec) => {
+          const wraps = (spec: TextSpec): boolean => spec.maxLines > 1 && spec.wrapWidth !== undefined;
+          const metrics = await measureAll(
+            page,
+            texts.filter((spec) => !wraps(spec)).map((spec): WidthRequest => [spec.text, spec.size]),
+            texts.filter(wraps).map((spec): WrapRequest => [spec.text, spec.size, spec.wrapWidth ?? 0]),
+          );
+          for (const spec of texts) {
             const { box, at, originX, size: fontSize, maxLines, wrapWidth } = spec;
-            const rows = maxLines > 1 && wrapWidth ? await wrap(widthOf, spec.text, fontSize, wrapWidth) : [spec.text];
+            const rows = wraps(spec) ? metrics.lines(spec.text, fontSize, wrapWidth ?? 0) : [spec.text];
             expect(rows.length, spec.text).toBeLessThanOrEqual(maxLines);
             for (const row of rows) {
-              const width = await widthOf(row, fontSize);
+              const width = metrics.width(row, fontSize);
               const left = at.x - width * originX;
               expect(left - box.x, `${row} left`).toBeGreaterThanOrEqual(MIN_SLACK);
               expect(box.x + box.width - (left + width), `${row} right`).toBeGreaterThanOrEqual(MIN_SLACK);
@@ -259,8 +298,7 @@ test.describe('menu screens', () => {
             const half = (rows.length * fontSize * LINE_HEIGHT) / 2;
             expect(at.y - half - box.y, `${spec.text} top`).toBeGreaterThanOrEqual(MIN_SLACK / 2);
             expect(box.y + box.height - (at.y + half), `${spec.text} bottom`).toBeGreaterThanOrEqual(MIN_SLACK / 2);
-          });
-          await Promise.all(checks);
+          }
         });
       }
     }
@@ -272,17 +310,20 @@ test.describe('trash dialog', () => {
     for (const locale of LOCALES) {
       test(`fits its ${locale} texts with room to spare on ${name}`, async ({ page }) => {
         setLocale(locale);
-        const widthOf = await measureWith(page);
-        const fits = async (text: string, size: number, centreX: number, panel: Rect): Promise<void> => {
-          const half = (await widthOf(text, size)) / 2;
+        const confirm = confirmLayout(size, insets);
+        const checks = [
+          [STRINGS.clearPrompt, TEXT_SIZE.heading, confirm.title.x, confirm.card],
+          [STRINGS.clearPieces(MAX_PIECES), TEXT_SIZE.note, confirm.body.x, confirm.card],
+          ...confirm.buttons.map((b) => [STRINGS[b.id], TEXT_SIZE.label, b.x + b.width / 2, b] as const),
+        ] as const;
+        const { width: widthOf } = await measureAll(
+          page,
+          checks.map(([text, fontSize]): WidthRequest => [text, fontSize]),
+        );
+        for (const [text, fontSize, centreX, panel] of checks) {
+          const half = widthOf(text, fontSize) / 2;
           expect(centreX - half - panel.x, `${text} left`).toBeGreaterThanOrEqual(MIN_SLACK);
           expect(panel.x + panel.width - (centreX + half), `${text} right`).toBeGreaterThanOrEqual(MIN_SLACK);
-        };
-        const confirm = confirmLayout(size, insets);
-        await fits(STRINGS.clearPrompt, TEXT_SIZE.heading, confirm.title.x, confirm.card);
-        await fits(STRINGS.clearPieces(MAX_PIECES), TEXT_SIZE.note, confirm.body.x, confirm.card);
-        for (const button of confirm.buttons) {
-          await fits(STRINGS[button.id], TEXT_SIZE.label, button.x + button.width / 2, button);
         }
       });
     }
