@@ -114,18 +114,20 @@ describe.each(cases)('HUD on a $width x $height screen with insets $safe', ({ wi
     expect(overlap(clear, hud.barPanel)).toBe(false);
   });
 
-  it('centres the confirmation with its two buttons inside the safe area', () => {
-    const { card: modal, buttons, icons, labels } = confirmLayout(size, safe);
+  it('centres the confirmation inside the safe area, the deleting button left of the safe one', () => {
+    const { card: modal, buttons, title, body } = confirmLayout(size, safe);
     expect(contains(inSafeArea, modal)).toBe(true);
-    expect(buttons.map((b) => b.id)).toEqual(['cancel', 'confirm']);
-    expect(overlap(buttons[0] as Rect, buttons[1] as Rect)).toBe(false);
+    expect(buttons.map((b) => b.id)).toEqual(['confirm', 'cancel']);
+    const [remove, keep] = buttons;
+    if (!remove || !keep) throw new Error('expected two buttons');
+    expect(remove.x + remove.width).toBeLessThan(keep.x);
+    expect(remove.y).toBe(keep.y);
     for (const b of buttons) {
       expect(contains(modal, b)).toBe(true);
-      expect(Math.min(b.width, b.height)).toBeGreaterThanOrEqual(64);
-      if (b.id !== 'cancel' && b.id !== 'confirm') throw new Error(`unexpected ${b.id}`);
-      expect(contains(b, { ...icons[b.id], width: 0, height: 0 })).toBe(true);
-      expect(contains(b, { ...labels[b.id], width: 0, height: 0 })).toBe(true);
+      expect(Math.min(b.width, b.height)).toBeGreaterThanOrEqual(MIN_TARGET);
     }
+    expect(title.y).toBeLessThan(body.y);
+    expect(body.y).toBeLessThan(remove.y);
   });
 
   it('keeps the top texts in the top bar and apart', () => {
@@ -304,7 +306,7 @@ describe('buttonLayout', () => {
   });
 
   it('shows only the confirmation buttons while confirming a clear', () => {
-    expect(buttonLayout('build', size, none, { confirming: true }).map((b) => b.id)).toEqual(['cancel', 'confirm']);
+    expect(buttonLayout('build', size, none, { confirming: true }).map((b) => b.id)).toEqual(['confirm', 'cancel']);
   });
 
   it('hits nothing outside a target', () => {

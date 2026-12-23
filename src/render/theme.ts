@@ -56,7 +56,7 @@ export const css = (colour: number): string => `#${colour.toString(16).padStart(
 export const FONT_FAMILY =
   'Nunito, ui-rounded, "SF Pro Rounded", "Varela Round", "Arial Rounded MT Bold", system-ui, sans-serif';
 
-export const TEXT_SIZE = { label: 18, body: 22, speed: 36, score: 56 } as const;
+export const TEXT_SIZE = { note: 16, label: 18, body: 22, heading: 24, speed: 36, score: 56 } as const;
 
 // the longest descenders and the Polish ogonek letters, so Phaser measures the line tall enough
 export const TEST_STRING = 'gjpy\u0105\u0119|M\u00c9q';

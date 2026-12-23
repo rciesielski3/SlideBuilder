@@ -31,6 +31,8 @@ const FILLS: Partial<Record<ButtonId, number>> = {
   ride: PALETTE.go,
   clear: PALETTE.danger,
   undo: PALETTE.undo,
+  confirm: PALETTE.danger,
+  cancel: PALETTE.go,
 };
 
 export interface ButtonLook {
@@ -117,33 +119,16 @@ export const drawIcon = (
     case 'trash':
       drawShape(gfx, TRASH_SHAPE, centre, PALETTE.ink, 1, dimmed, background);
       return;
-    case 'arrow-left':
-      gfx.lineStyle(8, tone(PALETTE.ink), 1).lineBetween(x - 4, y, x + 20, y);
-      polygon(gfx, centre, tone(PALETTE.ink), 1, [
-        [-22, 0],
-        [-2, -16],
-        [-2, 16],
-      ]);
-      return;
     case 'check':
       gfx.lineStyle(8, tone(PALETTE.go), 1).lineBetween(x - 14, y + 2, x - 4, y + 12);
       gfx.lineBetween(x - 4, y + 12, x + 16, y - 12);
-      return;
-    case 'cross':
-      gfx.lineStyle(8, tone(PALETTE.ink), 1);
-      gfx.lineBetween(x - 12, y - 12, x + 12, y + 12).lineBetween(x - 12, y + 12, x + 12, y - 12);
       return;
     default:
       drawPiece(gfx, icon, centre, slide, dimmed);
   }
 };
 
-export const drawButtons = (
-  gfx: Gfx,
-  buttons: readonly Button[],
-  { isDimmed, pressed, slide }: ButtonLook,
-  icons: Partial<Record<ButtonId, Point>> = {},
-): void => {
+export const drawButtons = (gfx: Gfx, buttons: readonly Button[], { isDimmed, pressed, slide }: ButtonLook): void => {
   for (const { id, x, y, width, height } of buttons) {
     const dimmed = isDimmed(id);
     const state = dimmed ? 'disabled' : id === pressed ? 'pressed' : 'active';
@@ -151,7 +136,7 @@ export const drawButtons = (
     drawFace(gfx, { x, y, width, height }, fill, state);
     const icon = BUTTON_ICONS[id];
     if (!icon) continue;
-    const centre = icons[id] ?? { x: x + width / 2, y: y + height / 2 };
+    const centre = { x: x + width / 2, y: y + height / 2 };
     const at = state === 'pressed' ? { x: centre.x, y: centre.y + UI.press.shift } : centre;
     drawIcon(gfx, icon, at, dimmed, slide, faceColour(fill, state));
   }

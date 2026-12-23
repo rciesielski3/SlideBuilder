@@ -20,15 +20,12 @@ const COUNT_WIDTH = 84;
 const CARD_WIDTH = 456;
 const BUTTON_GAP = 8;
 const CARD_HEIGHT = 280;
-const CONFIRM_HEIGHT = 176;
 const CARD_PADDING = 16;
 const BANNER_CARD_BOTTOM = 8;
 const BANNER_HEIGHT = 20;
 const BANNER_PITCH = 22;
 const BANNER_FIRST_Y = 166;
 const MAX_BANNERS = 2;
-const BUTTON_ICON_X = 24;
-const BUTTON_LABEL_SHIFT_X = 20;
 const OUTCOME_ICON_WIDTH = 40;
 const OUTCOME_GAP = 12;
 const GOAL_COUNT = 3;
@@ -68,10 +65,9 @@ type ConfirmButtonId = Extract<ButtonId, 'cancel' | 'confirm'>;
 
 export interface ConfirmLayout {
   readonly card: Rect;
-  readonly prompt: Point;
-  readonly buttons: readonly Button[];
-  readonly icons: Readonly<Record<ConfirmButtonId, Point>>;
-  readonly labels: Readonly<Record<ConfirmButtonId, Point>>;
+  readonly title: Point;
+  readonly body: Point;
+  readonly buttons: readonly (Button & { readonly id: ConfirmButtonId })[];
 }
 
 export interface CardLayout {
@@ -207,13 +203,6 @@ const modalButton = (card: Rect, id: ButtonId, column: number, columns = 2, bott
   };
 };
 
-const buttonIcon = ({ x, y, height }: Button): Point => ({ x: x + BUTTON_ICON_X, y: y + height / 2 });
-
-const buttonLabel = ({ x, y, width, height }: Button): Point => ({
-  x: x + width / 2 + BUTTON_LABEL_SHIFT_X,
-  y: y + height / 2,
-});
-
 // banners need the room of the card's own rows, so with any banner the score shares the stars' row,
 // the checklist moves up and the buttons sit closer to the card's bottom edge
 export const cardLayout = (
@@ -251,16 +240,30 @@ export const cardLayout = (
   };
 };
 
+// B4-dialog-trash: the deleting choice on the left, the safe one on the right
+const CONFIRM = { width: 440, height: 206, title: 40, body: 78, button: 60, padding: 16, bottom: 24 } as const;
+
 export const confirmLayout = (screen: Size, safeArea: Insets): ConfirmLayout => {
-  const card = modalRect(screen, safeArea, CONFIRM_HEIGHT);
-  const cancel = modalButton(card, 'cancel', 0);
-  const confirm = modalButton(card, 'confirm', 1);
+  const safe = floored(safeArea);
+  const width = Math.min(CONFIRM.width, screen.width - safe.left - safe.right);
+  const card = {
+    x: safe.left + (screen.width - safe.left - safe.right - width) / 2,
+    y: safe.top + (screen.height - safe.top - safe.bottom - CONFIRM.height) / 2,
+    width,
+    height: CONFIRM.height,
+  };
+  const buttonWidth = (width - 3 * CONFIRM.padding) / 2;
+  const y = card.y + card.height - CONFIRM.bottom - CONFIRM.button;
+  const at = (column: number): number => card.x + CONFIRM.padding + column * (buttonWidth + CONFIRM.padding);
+  const centre = card.x + width / 2;
   return {
     card,
-    prompt: { x: card.x + card.width / 2, y: card.y + 44 },
-    buttons: [cancel, confirm],
-    icons: { cancel: buttonIcon(cancel), confirm: buttonIcon(confirm) },
-    labels: { cancel: buttonLabel(cancel), confirm: buttonLabel(confirm) },
+    title: { x: centre, y: card.y + CONFIRM.title },
+    body: { x: centre, y: card.y + CONFIRM.body },
+    buttons: [
+      { id: 'confirm', x: at(0), y, width: buttonWidth, height: CONFIRM.button },
+      { id: 'cancel', x: at(1), y, width: buttonWidth, height: CONFIRM.button },
+    ],
   };
 };
 

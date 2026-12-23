@@ -50,6 +50,7 @@ describe('hudText', () => {
     expect(hudText({ ...flown, elapsed: sample.t + 1e-9 })).toEqual({
       speed: `${String(toKmh(sample.speed))} km/h`,
       count: '',
+      pieces: flown.draft.pieces.length,
       goals: [],
       result: undefined,
     });
@@ -94,6 +95,7 @@ describe('hudText', () => {
     expect(hudText({ ...done, elapsed: done.run.ride.time })).toEqual({
       speed: '',
       count: '',
+      pieces: 1,
       goals: [],
       result: undefined,
     });

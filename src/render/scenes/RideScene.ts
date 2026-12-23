@@ -391,7 +391,7 @@ export class RideScene extends Phaser.Scene {
     const outcomeIcon = this.texts?.update(hud, layout, card, confirm, pressed);
     if (confirm) {
       drawConfirm(modal, screen, confirm);
-      drawButtons(modal, confirm.buttons, look, confirm.icons);
+      drawButtons(modal, confirm.buttons, look);
     }
     if (hud.result && outcomeIcon && state.screen === 'score') {
       const result = { outcome: hud.result.outcome, stars: hud.result.stars, goals: state.evaluation.goals };

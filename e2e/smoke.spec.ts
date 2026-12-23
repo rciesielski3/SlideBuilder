@@ -136,7 +136,7 @@ test('clears the track at once for a short one and after confirmation for a long
   for (let i = 0; i < 3; i++) await tapButton(page, 'straight');
   await tapButton(page, 'clear');
   await expectState(page, { pieceCount: 3, confirmingClear: true });
-  expect((await debugState(page))?.buttons.map((b) => b.id)).toEqual(['cancel', 'confirm']);
+  expect((await debugState(page))?.buttons.map((b) => b.id)).toEqual(['confirm', 'cancel']);
 
   await tapButton(page, 'cancel');
   await expectState(page, { pieceCount: 3, confirmingClear: false });

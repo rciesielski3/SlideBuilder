@@ -39,12 +39,13 @@ export const createHudTexts = (add: Phaser.GameObjects.GameObjectFactory, resolu
   const score = centred(TEXT_SIZE.speed);
   const banners = [centred(TEXT_SIZE.label), centred(TEXT_SIZE.label)];
   const labels = { levels: centred(TEXT_SIZE.label), build: centred(TEXT_SIZE.label), next: centred(TEXT_SIZE.label) };
-  const prompt = centred(TEXT_SIZE.body);
+  const prompt = centred(TEXT_SIZE.heading);
+  const pieces = add.text(0, 0, '', style(TEXT_SIZE.note, PALETTE.muted)).setOrigin(0.5);
   const confirmLabels = { cancel: centred(TEXT_SIZE.label), confirm: centred(TEXT_SIZE.label) };
 
   return {
     update: (
-      { speed: current, count: pieces, goals: views, result }: Hud,
+      { speed: current, count: pieceCount, pieces: pieceTotal, goals: views, result }: Hud,
       layout: HudLayout,
       card: CardLayout,
       confirm: ConfirmLayout | undefined,
@@ -55,7 +56,7 @@ export const createHudTexts = (add: Phaser.GameObjects.GameObjectFactory, resolu
       speed.setPosition(x + width - SPEED_PADDING, y + height / 2).setText(current);
       count
         .setPosition(layout.count.x + layout.count.width / 2, layout.count.y + layout.count.height / 2)
-        .setText(pieces);
+        .setText(pieceCount);
       goals.forEach((text, i) => {
         const slot = layout.goals[i];
         const view = result ? undefined : views[i];
@@ -86,10 +87,18 @@ export const createHudTexts = (add: Phaser.GameObjects.GameObjectFactory, resolu
           )
           .setText(result && button ? STRINGS[id] : '');
       }
-      prompt.setPosition(confirm?.prompt.x ?? 0, confirm?.prompt.y ?? 0).setText(confirm ? STRINGS.clearPrompt : '');
+      prompt.setPosition(confirm?.title.x ?? 0, confirm?.title.y ?? 0).setText(confirm ? STRINGS.clearPrompt : '');
+      pieces
+        .setPosition(confirm?.body.x ?? 0, confirm?.body.y ?? 0)
+        .setText(confirm ? STRINGS.clearPieces(pieceTotal) : '');
       for (const id of ['cancel', 'confirm'] as const) {
-        const at = confirm?.labels[id];
-        confirmLabels[id].setPosition(at?.x ?? 0, (at?.y ?? 0) + pushed(id)).setText(confirm ? STRINGS[id] : '');
+        const button = confirm?.buttons.find((b) => b.id === id);
+        confirmLabels[id]
+          .setPosition(
+            (button?.x ?? 0) + (button?.width ?? 0) / 2,
+            (button?.y ?? 0) + (button?.height ?? 0) / 2 + pushed(id),
+          )
+          .setText(button ? STRINGS[id] : '');
       }
       return row.icon;
     },

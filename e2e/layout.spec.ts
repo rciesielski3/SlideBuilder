@@ -18,7 +18,6 @@ import { cardLayout, confirmLayout, hudLayout, outcomeRow, type Rect } from '../
 const screen = { width: 640, height: 360 };
 const noInsets = { top: 0, right: 0, bottom: 0, left: 0 };
 const SPEED_PADDING = 16;
-const BUTTON_ICON_HALF = 22;
 const CHECK_RIGHT_PADDING = 16;
 const GOAL_RIGHT_PADDING = 4;
 const BUTTON_LABEL_MARGIN = 8;
@@ -89,15 +88,6 @@ for (const locale of LOCALES) {
       const id = IDS.find((candidate) => candidate === button.id);
       if (!id) throw new Error(`unexpected ${button.id}`);
       await fits(STRINGS[id], TEXT_SIZE.label, button.x + button.width / 2, button);
-    }
-
-    const confirm = confirmLayout(screen, noInsets);
-    await fits(STRINGS.clearPrompt, TEXT_SIZE.body, confirm.prompt.x, confirm.card);
-    for (const button of confirm.buttons) {
-      if (button.id !== 'cancel' && button.id !== 'confirm') throw new Error(`unexpected ${button.id}`);
-      const left = confirm.icons[button.id].x + BUTTON_ICON_HALF;
-      const area = { ...button, x: left, width: button.x + button.width - left };
-      await fits(STRINGS[button.id], TEXT_SIZE.label, confirm.labels[button.id].x, area);
     }
   });
 }
@@ -248,6 +238,28 @@ test.describe('menu screens', () => {
           await Promise.all(checks);
         });
       }
+    }
+  }
+});
+
+test.describe('trash dialog', () => {
+  for (const { name, size, insets } of menuVariants) {
+    for (const locale of LOCALES) {
+      test(`fits its ${locale} texts with room to spare on ${name}`, async ({ page }) => {
+        setLocale(locale);
+        const widthOf = await measureWith(page);
+        const fits = async (text: string, size: number, centreX: number, panel: Rect): Promise<void> => {
+          const half = (await widthOf(text, size)) / 2;
+          expect(centreX - half - panel.x, `${text} left`).toBeGreaterThanOrEqual(MIN_SLACK);
+          expect(panel.x + panel.width - (centreX + half), `${text} right`).toBeGreaterThanOrEqual(MIN_SLACK);
+        };
+        const confirm = confirmLayout(size, insets);
+        await fits(STRINGS.clearPrompt, TEXT_SIZE.heading, confirm.title.x, confirm.card);
+        await fits(STRINGS.clearPieces(MAX_PIECES), TEXT_SIZE.note, confirm.body.x, confirm.card);
+        for (const button of confirm.buttons) {
+          await fits(STRINGS[button.id], TEXT_SIZE.label, button.x + button.width / 2, button);
+        }
+      });
     }
   }
 });

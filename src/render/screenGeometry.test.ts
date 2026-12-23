@@ -61,7 +61,13 @@ const PINNED: Readonly<Record<string, readonly string[]>> = {
     'icon lock @320,170.1',
     'icon lock @466,170.1',
   ],
-  '640 confirm': ['card 92,92 456x176', 'prompt 320,136', 'cancel 108,188 208x64', 'confirm 324,188 208x64'],
+  '640 confirm': [
+    'card 100,77 440x206',
+    'title 320,117',
+    'body 320,155',
+    'confirm 116,199 196x60',
+    'cancel 328,199 196x60',
+  ],
   '640 result': [
     'card 92,40 456x280',
     'levels 108,240 136x64',
@@ -128,7 +134,13 @@ const PINNED: Readonly<Record<string, readonly string[]>> = {
     'icon lock @422,186.1',
     'icon lock @568,186.1',
   ],
-  '844 confirm': ['card 214,111 456x176', 'prompt 442,155', 'cancel 230,207 208x64', 'confirm 446,207 208x64'],
+  '844 confirm': [
+    'card 222,96 440x206',
+    'title 442,136',
+    'body 442,174',
+    'confirm 238,218 196x60',
+    'cancel 450,218 196x60',
+  ],
   '844 result': [
     'card 214,59 456x280',
     'levels 230,259 136x64',
@@ -191,10 +203,11 @@ describe.each(SCREENS)('screen geometry on $name dp', ({ name, size, safe }) => 
   });
 
   it('keeps the clear confirmation where it was', () => {
-    const { card, prompt, buttons } = confirmLayout(size, safe);
+    const { card, title, body, buttons } = confirmLayout(size, safe);
     expect([
       `card ${rect(card)}`,
-      `prompt ${round(prompt.x)},${round(prompt.y)}`,
+      `title ${round(title.x)},${round(title.y)}`,
+      `body ${round(body.x)},${round(body.y)}`,
       ...buttons.map((b) => `${b.id} ${rect(b)}`),
     ]).toEqual(pinned('confirm'));
   });

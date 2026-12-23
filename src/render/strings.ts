@@ -85,6 +85,7 @@ export const STRINGS = {
   starCount: (stars: number, max: number): string => `${String(stars)}/${String(max)}`,
   hopCue: (bonus: number): string => t('hopCue', { bonus }),
   dismountCue: (bonus: number): string => t('dismountCue', { bonus }),
+  clearPieces: (n: number): string => t('clearPieces', { n }),
   pieceCount: (count: number, max: number): string => `${String(count)}/${String(max)}`,
   goalSentence,
   goalShort,

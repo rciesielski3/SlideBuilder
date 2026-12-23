@@ -22,6 +22,7 @@ export interface Result {
 export interface Hud {
   readonly speed: string;
   readonly count: string;
+  readonly pieces: number;
   readonly goals: readonly GoalView[];
   readonly result: Result | undefined;
 }
@@ -51,6 +52,7 @@ export const hudText = (state: FlowState, banners: readonly string[] = []): Hud 
     return {
       speed: '',
       count: STRINGS.pieceCount(state.draft.pieces.length, budget),
+      pieces: state.draft.pieces.length,
       goals: goalViews(state),
       result: undefined,
     };
@@ -64,9 +66,9 @@ export const hudText = (state: FlowState, banners: readonly string[] = []): Hud 
       stars: state.evaluation.stars,
       banners,
     };
-    return { speed: '', count: '', goals: goalViews(state), result };
+    return { speed: '', count: '', pieces: state.draft.pieces.length, goals: goalViews(state), result };
   }
   const playback = playbackAt(ride, crash, state.elapsed, params.gravity);
   const speed = playback.phase === 'ride' ? speedOf(Math.min(playback.rider.speed, ride.topSpeed)) : '';
-  return { speed, count: '', goals: [], result: undefined };
+  return { speed, count: '', pieces: state.draft.pieces.length, goals: [], result: undefined };
 };

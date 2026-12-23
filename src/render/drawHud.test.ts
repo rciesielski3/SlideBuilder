@@ -8,7 +8,16 @@ import { darken } from './utils/colour';
 import type { ButtonId } from './utils/flow';
 import { cardLayout } from './utils/layout';
 
-vi.mock('phaser', () => ({ Math: { Vector2: Object } }));
+vi.mock('phaser', () => ({
+  Math: {
+    Vector2: class {
+      constructor(
+        readonly x: number,
+        readonly y: number,
+      ) {}
+    },
+  },
+}));
 
 const screen = { width: 844, height: 390 };
 
@@ -95,7 +104,13 @@ describe('button look', () => {
     expect(new Set(colours('clear', true))).toEqual(new Set([faded(PALETTE.ink), faded(PALETTE.danger)]));
   });
 
-  const OWN_FILL: Partial<Record<ButtonId, number>> = { ride: PALETTE.go, clear: PALETTE.danger, undo: PALETTE.undo };
+  const OWN_FILL: Partial<Record<ButtonId, number>> = {
+    ride: PALETTE.go,
+    clear: PALETTE.danger,
+    undo: PALETTE.undo,
+    confirm: PALETTE.danger,
+    cancel: PALETTE.go,
+  };
 
   it.each(IDS)('paints the pressed %s button in its own colour darkened by 12 percent, with no gloss', (id) => {
     const own = OWN_FILL[id] ?? PALETTE.surface;
@@ -116,10 +131,12 @@ describe('button look', () => {
   });
 
   it('moves the icon of a pressed button 4 dp down with its face', () => {
-    const crossY = (pressed?: ButtonId): unknown =>
-      draw('cancel', false, pressed).find(([n]) => n === 'lineBetween')?.[2];
-    expect(Number(crossY('cancel')) - Number(crossY())).toBe(4);
-    expect(crossY('ride')).toBe(crossY());
+    const firstY = (pressed?: ButtonId): number => {
+      const points = draw('undo', false, pressed).find(([n]) => n === 'strokePoints')?.[1] as { y: number }[];
+      return points[0]?.y ?? Number.NaN;
+    };
+    expect(firstY('undo') - firstY()).toBe(4);
+    expect(firstY('ride')).toBe(firstY());
   });
 
   it('leaves the touch rect of a pressed button untouched', () => {
@@ -143,12 +160,12 @@ describe('button look', () => {
     expect(slats).toEqual([expected, expected]);
   });
 
-  it('fills only Ride with the accent colour', () => {
-    expect(IDS.filter((id) => fills(id).includes(PALETTE.go))).toEqual(['ride']);
+  it('fills Ride and the safe Keep it with the accent colour', () => {
+    expect(IDS.filter((id) => fills(id).includes(PALETTE.go))).toEqual(['cancel', 'ride']);
   });
 
-  it('fills only Clear with the delete colour, never the failure red', () => {
-    expect(IDS.filter((id) => fills(id).includes(PALETTE.danger))).toEqual(['clear']);
+  it('fills Clear and the deleting dialog button with the delete colour, never the failure red', () => {
+    expect(IDS.filter((id) => fills(id).includes(PALETTE.danger))).toEqual(['clear', 'confirm']);
     expect(PALETTE.danger).not.toBe(PALETTE.fail);
   });
 

@@ -46,6 +46,29 @@ describe('plural forms', () => {
   });
 });
 
+describe('trash dialog', () => {
+  it('agrees the verb and the noun with the number of pieces in Polish', () => {
+    expect([1, 3, 4, 5, 12, 22].map((n) => t('clearPieces', { n }))).toEqual([
+      'Zniknie 1 klocek.',
+      'Znikną 3 klocki.',
+      'Znikną 4 klocki.',
+      'Zniknie 5 klocków.',
+      'Zniknie 12 klocków.',
+      'Znikną 22 klocki.',
+    ]);
+  });
+
+  it('names the pieces in English and asks with the mockup texts in both languages', () => {
+    expect([t('clearPrompt'), t('confirm'), t('cancel')]).toEqual(['Usunąć cały tor?', 'Usuń', 'Zostaw']);
+    setLocale('en');
+    expect([1, 4].map((n) => t('clearPieces', { n }))).toEqual([
+      '1 piece will be removed.',
+      'All 4 pieces will be removed.',
+    ]);
+    expect([t('clearPrompt'), t('confirm'), t('cancel')]).toEqual(['Clear the whole track?', 'Clear', 'Keep it']);
+  });
+});
+
 describe('decimals', () => {
   it('writes a comma in Polish and a point in English', () => {
     expect(t('goal.maxTime', { value: 5.3 })).toBe('Zmieść się w 5,3 s');
