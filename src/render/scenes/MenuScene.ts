@@ -24,7 +24,7 @@ import { isTap } from '../utils/tap';
 import { showcaseView, type Size } from '../utils/view';
 
 // the backdrop and the rider sit below 0
-const DEPTH = { base: 0, previews: 0.5, overlay: 0.7, text: 1 } as const;
+const DEPTH = { sheet: 0, text: 1 } as const;
 const HINT_Y_FROM_BOTTOM = 24;
 const HINT_STROKE = 4;
 // Phaser measures a text without its drop shadow, so the shadow needs room of its own
@@ -53,6 +53,9 @@ export class MenuScene extends Phaser.Scene {
   private safeArea: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
   private gfx: Phaser.GameObjects.Graphics | undefined;
   private overlay: Phaser.GameObjects.Graphics | undefined;
+  // WebGL tessellates a Graphics again on every frame, so the cards are baked into one texture per state change
+  private sheet:
+    { readonly texture: Phaser.Textures.DynamicTexture; readonly image: Phaser.GameObjects.Image } | undefined;
   private backdrop: Backdrop | undefined;
   private rider: Rider | undefined;
   private hint: Phaser.GameObjects.Text | undefined;
@@ -74,8 +77,9 @@ export class MenuScene extends Phaser.Scene {
     this.cameras.main.setOrigin(0, 0).setZoom(ratioOf(this.scale));
     this.backdrop = new Backdrop(this);
     this.rider = new Rider(this);
-    this.gfx = this.add.graphics().setDepth(DEPTH.base);
-    this.overlay = this.add.graphics().setDepth(DEPTH.overlay);
+    this.gfx = this.make.graphics({}, false);
+    this.overlay = this.make.graphics({}, false);
+    this.sheet = undefined;
     this.hint = this.add
       .text(0, 0, '', { ...textStyle(TEXT_SIZE.label, PALETTE.star, ratioOf(this.scale)), align: 'center' })
       .setStroke(css(PALETTE.surface), HINT_STROKE)
@@ -97,6 +101,10 @@ export class MenuScene extends Phaser.Scene {
       this.rider = undefined;
       for (const image of this.previews.values()) image.destroy();
       for (const key of this.baked) this.textures.remove(key);
+      this.gfx?.destroy();
+      this.overlay?.destroy();
+      if (this.sheet) this.textures.remove(this.sheet.texture);
+      this.sheet = undefined;
       this.previews.clear();
       this.baked.clear();
     });
@@ -162,9 +170,9 @@ export class MenuScene extends Phaser.Scene {
   }
 
   // each preview is painted once per theme, look and size and then only moved
-  private placePreviews(items: readonly MenuItem[]): void {
+  private placePreviews(items: readonly MenuItem[]): Phaser.GameObjects.Image[] {
     const ratio = ratioOf(this.scale);
-    const shown = new Set<string>();
+    const shown: Phaser.GameObjects.Image[] = [];
     for (const item of items) {
       const { preview } = item;
       if (!preview) continue;
@@ -184,16 +192,36 @@ export class MenuScene extends Phaser.Scene {
         this.baked.add(key);
       }
       const shift = item.id === this.pressed && item.event !== undefined ? UI.press.shift : 0;
-      const image = this.previews.get(item.id) ?? this.add.image(0, 0, key).setOrigin(0, 0).setDepth(DEPTH.previews);
+      const image = this.previews.get(item.id) ?? this.make.image({ key }, false).setOrigin(0, 0);
       this.previews.set(item.id, image);
       image
         .setTexture(key)
         .setPosition(rect.x, rect.y + shift)
-        .setDisplaySize(rect.width, rect.height)
-        .setVisible(true);
-      shown.add(item.id);
+        .setDisplaySize(rect.width, rect.height);
+      shown.push(image);
     }
-    for (const [id, image] of this.previews) if (!shown.has(id)) image.setVisible(false);
+    return shown;
+  }
+
+  private bake(entries: readonly Phaser.GameObjects.GameObject[]): void {
+    const { width, height } = this.scale;
+    const ratio = ratioOf(this.scale);
+    const sheet = this.sheet ?? this.makeSheet(width, height);
+    this.sheet = sheet;
+    sheet.texture.setSize(width, height, false);
+    sheet.texture.camera.setOrigin(0, 0).setZoom(ratio);
+    sheet.texture
+      .clear()
+      .draw([...entries])
+      .render();
+    sheet.image.setScale(1 / ratio);
+  }
+
+  private makeSheet(width: number, height: number): NonNullable<MenuScene['sheet']> {
+    const key = sceneKey(this, 'sheet');
+    const texture = this.textures.addDynamicTexture(key, width, height, false);
+    if (!texture) throw new Error(`texture ${key} already exists`);
+    return { texture, image: this.add.image(0, 0, texture).setOrigin(0, 0).setDepth(DEPTH.sheet) };
   }
 
   private render(): void {
@@ -205,8 +233,9 @@ export class MenuScene extends Phaser.Scene {
     gfx.clear();
     overlay.clear();
     drawItems(gfx, view.base, screen, this.pressed);
-    this.placePreviews(view.base.items);
+    const previews = this.placePreviews(view.base.items);
     drawOverlay(overlay, view.base, this.pressed);
+    this.bake([gfx, ...previews, overlay]);
     this.placeTexts(view.base);
     this.hint?.setPosition(screen.width / 2, screen.height - this.safeArea.bottom - HINT_Y_FROM_BOTTOM);
     this.publish(view);
