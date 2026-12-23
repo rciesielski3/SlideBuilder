@@ -71,18 +71,11 @@ describe('button look', () => {
     expect(alphas.filter((alpha) => alpha !== 1)).toEqual([GLOSS]);
   });
 
-  it.each(IDS)(
-    'fades a disabled %s button into the bar, so no part of it is see-through but the gloss and icon',
-    (id) => {
-      const calls = styles(id, true);
-      const translucent = calls.filter((call) => call.at(-1) !== 1).map((call) => call.at(-1));
-      expect(translucent.every((alpha) => alpha === GLOSS * UI.disabledStrength || alpha === UI.disabledStrength)).toBe(
-        true,
-      );
-      expect(calls.slice(0, 4).map((call) => call.at(-1))).toEqual([1, 1, 1, 1]);
-      expect(styles(id, true)[0]?.[1]).not.toBe(styles(id, false)[0]?.[1]);
-    },
-  );
+  it.each(IDS)('draws a disabled %s button without any see-through part but the gloss', (id) => {
+    const alphas = styles(id, true).map((call) => call.at(-1));
+    expect(alphas.filter((alpha) => alpha !== 1)).toEqual([GLOSS * UI.disabledStrength]);
+    expect(styles(id, true)[0]?.[1]).not.toBe(styles(id, false)[0]?.[1]);
+  });
 
   it('fades the face of a disabled button to a blend with the bar', () => {
     expect(fills('ride', true)).toContain(faded(PALETTE.go));
@@ -90,14 +83,15 @@ describe('button look', () => {
     expect(faded(PALETTE.go)).not.toBe(PALETTE.go);
   });
 
-  it('fades the icon of a disabled button as well', () => {
-    const alphas = (dimmed: boolean): unknown[] =>
-      draw('undo', dimmed)
+  it('blends the icon of a disabled button into the bar as well, slats included', () => {
+    const colours = (id: ButtonId, dimmed: boolean): unknown[] =>
+      draw(id, dimmed)
         .filter(([name]) => name === 'lineStyle')
         .slice(2)
-        .map((call) => call.at(-1));
-    expect(new Set(alphas(false))).toEqual(new Set([1]));
-    expect(new Set(alphas(true))).toEqual(new Set([UI.disabledStrength]));
+        .map((call) => call[2]);
+    expect(new Set(colours('undo', false))).toEqual(new Set([PALETTE.ink]));
+    expect(new Set(colours('undo', true))).toEqual(new Set([faded(PALETTE.ink)]));
+    expect(new Set(colours('clear', true))).toEqual(new Set([faded(PALETTE.ink), faded(PALETTE.danger)]));
   });
 
   it('paints the pressed button with its own colour and no gloss', () => {

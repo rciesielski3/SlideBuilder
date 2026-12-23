@@ -67,7 +67,7 @@ const drawMenuIcon = (gfx: Gfx, icon: IconSpec): void => {
       drawSwitch(gfx, icon.at, icon.on);
       return;
     case 'back':
-      drawIcon(gfx, 'arrow-left', icon.at, 1);
+      drawIcon(gfx, 'arrow-left', icon.at);
   }
 };
 

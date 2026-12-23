@@ -262,7 +262,7 @@ describe('piece grid', () => {
         .map((b) => b.y),
     ).size;
 
-  it('wraps into rows instead of shrinking on a narrow screen', () => {
+  it('shrinks the buttons to 56 dp first and wraps into rows only when even those do not fit', () => {
     expect([rows(844), rows(512), rows(511), rows(390)]).toEqual([1, 1, 2, 3]);
   });
 
