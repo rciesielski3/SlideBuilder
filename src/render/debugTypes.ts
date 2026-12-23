@@ -2,7 +2,7 @@ import type { Outcome, PieceKind, Progress } from '../core';
 import type { FlowState } from './utils/flow';
 import type { Button, Rect } from './utils/layout';
 import type { MenuState } from './utils/menuFlow';
-import type { ItemLook } from './utils/menuView';
+import type { ItemLook } from './ui/types';
 
 export interface MenuDebugItem extends Rect {
   readonly id: string;

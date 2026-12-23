@@ -69,6 +69,22 @@ describe('theme', () => {
     expect(textStyle(20)).toMatchObject({ fontSize: 20, fontStyle: 'bold', color: css(PALETTE.ink) });
     expect(textStyle(20).fontFamily).toContain('ui-rounded');
   });
+
+  it('styles every Text of the render code through textStyle', () => {
+    const creators = Object.entries(sources).filter(([, source]) => /\.text\(|setStyle\(/.test(source));
+    expect(creators.map(([file]) => file).sort()).toEqual(['./hudTexts.ts', './scenes/MenuScene.ts']);
+    for (const [, source] of creators) expect(source).toContain('textStyle(');
+  });
+
+  it('measures the line with the tallest descenders and the Polish ogonek letters', () => {
+    for (const letter of ['g', 'j', 'p', 'y', '\u0105', '\u0119']) expect(textStyle(20).testString).toContain(letter);
+  });
+
+  it('pads the top and the bottom equally, so centred text keeps its place and descenders are not cut', () => {
+    const { top, bottom } = textStyle(20).padding;
+    expect(bottom).toBeGreaterThan(0);
+    expect(top).toBe(bottom);
+  });
 });
 
 const luminance = (colour: number): number => {

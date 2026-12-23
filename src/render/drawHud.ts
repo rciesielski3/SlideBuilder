@@ -1,8 +1,12 @@
 import type { Goal, Outcome, PieceKind, Point } from '../core';
 import { vectors, type Gfx } from './draw';
-import { PALETTE } from './theme';
+import { PALETTE, UI } from './theme';
+import { drawDialog } from './ui/dialog';
+import { drawFace, faceColour, faded } from './ui/face';
+import { mix } from './utils/colour';
 import type { ButtonId } from './utils/flow';
 import { BUTTON_ICONS, type IconId } from './utils/icons';
+import { GOAL_ICON_SCALE, GOAL_SHAPES, PLAY_SHAPE, TRASH_SHAPE, UNDO_SHAPE, type Shape } from './utils/iconShapes';
 import type { Button, CardLayout, ConfirmLayout, Rect } from './utils/layout';
 import { pieceIcon } from './utils/pieceIcon';
 import type { Size } from './utils/view';
@@ -21,10 +25,6 @@ const STAR: [number, number][] = [
 ];
 const STAR_SCALE = 0.75;
 const RING_RADIUS = 7;
-const RADIUS = 14;
-const PANEL_ALPHA = 0.75;
-const BACKDROP_ALPHA = 0.55;
-const DISABLED_ALPHA = 0.3;
 const ICON_SIZE = 48;
 
 const FILLS: Partial<Record<ButtonId, number>> = {
@@ -36,10 +36,12 @@ const FILLS: Partial<Record<ButtonId, number>> = {
 export interface ButtonLook {
   readonly isDimmed: (id: ButtonId) => boolean;
   readonly pressed: ButtonId | undefined;
+  // the slide colour of the world, for the piece icons
+  readonly slide: number;
 }
 
 export const drawPanel = (gfx: Gfx, { x, y, width, height }: Rect): void => {
-  gfx.fillStyle(PALETTE.surface, PANEL_ALPHA).fillRoundedRect(x, y, width, height, RADIUS);
+  gfx.fillStyle(PALETTE.surface, UI.panelAlpha).fillRoundedRect(x, y, width, height, UI.radius);
 };
 
 export const drawStrips = (gfx: Gfx, strips: readonly Rect[]): void => {
@@ -52,68 +54,106 @@ const polygon = (gfx: Gfx, { x, y }: Point, colour: number, alpha: number, offse
   gfx.fillStyle(colour, alpha).fillPoints(vectors(points), true);
 };
 
-const drawPiece = (gfx: Gfx, kind: PieceKind, { x, y }: Point, alpha: number): void => {
-  const points = pieceIcon(kind, ICON_SIZE).map((p) => ({ x: x + p.x - ICON_SIZE / 2, y: y + p.y - ICON_SIZE / 2 }));
-  gfx.lineStyle(6, PALETTE.track, alpha).strokePoints(vectors(points));
-  gfx.fillStyle(PALETTE.ink, alpha);
-  for (const end of [...points.slice(0, 1), ...points.slice(-1)]) gfx.fillCircle(end.x, end.y, 4);
+const PIECE_OUTLINE = 12;
+const PIECE_WIDTH = 7.5;
+const PIECE_SHEEN = { width: 1.8, lift: 1.6, mix: 0.5 };
+
+// a disabled piece is blended into the bar like the button behind it, because its outline would show through a translucent line
+const drawPiece = (gfx: Gfx, kind: PieceKind, { x, y }: Point, colour: number, dimmed: boolean): void => {
+  const at = pieceIcon(kind, ICON_SIZE).map((p) => ({ x: x + p.x - ICON_SIZE / 2, y: y + p.y - ICON_SIZE / 2 }));
+  const points = vectors(at);
+  const tone = (c: number): number => (dimmed ? faded(c) : c);
+  gfx.lineStyle(PIECE_OUTLINE, tone(PALETTE.ink), 1).strokePoints(points);
+  gfx.lineStyle(PIECE_WIDTH, tone(colour), 1).strokePoints(points);
+  gfx
+    .lineStyle(PIECE_SHEEN.width, tone(mix(colour, PALETTE.surface, PIECE_SHEEN.mix)), 1)
+    .strokePoints(vectors(at.map((p) => ({ x: p.x, y: p.y - PIECE_SHEEN.lift }))));
 };
 
-export const drawIcon = (gfx: Gfx, icon: IconId, centre: Point, alpha: number): void => {
+// a disabled icon is blended into the bar like its button, so the parts of one icon stay opaque and match the face behind
+const drawShape = (
+  gfx: Gfx,
+  shape: Shape,
+  { x, y }: Point,
+  colour: number,
+  scale = 1,
+  dimmed = false,
+  background: number = PALETTE.surface,
+): void => {
+  for (const part of shape) {
+    const base = part.cutout ? background : (part.colour ?? colour);
+    const tone = dimmed ? faded(base) : base;
+    const at = (p: Point): Point => ({ x: x + p.x * scale, y: y + p.y * scale });
+    switch (part.kind) {
+      case 'line':
+        gfx.lineStyle(part.width * scale, tone, 1).strokePoints(vectors(part.points.map(at)), part.closed);
+        break;
+      case 'fill':
+        gfx.fillStyle(tone, 1).fillPoints(vectors(part.points.map(at)), true);
+        break;
+      case 'dot':
+        gfx.fillStyle(tone, 1).fillCircle(x + part.at.x * scale, y + part.at.y * scale, part.radius * scale);
+    }
+  }
+};
+
+export const drawIcon = (
+  gfx: Gfx,
+  icon: IconId,
+  centre: Point,
+  dimmed = false,
+  slide: number = PALETTE.track,
+  background: number = PALETTE.surface,
+): void => {
   const { x, y } = centre;
+  const tone = (colour: number): number => (dimmed ? faded(colour) : colour);
   switch (icon) {
     case 'play':
-      polygon(gfx, centre, PALETTE.surface, alpha, [
-        [-15, -23],
-        [23, 0],
-        [-15, 23],
-      ]);
+      drawShape(gfx, PLAY_SHAPE, centre, PALETTE.goIcon, 1, dimmed);
+      return;
+    case 'undo':
+      drawShape(gfx, UNDO_SHAPE, centre, PALETTE.ink, 1, dimmed);
+      return;
+    case 'trash':
+      drawShape(gfx, TRASH_SHAPE, centre, PALETTE.ink, 1, dimmed, background);
       return;
     case 'arrow-left':
-      gfx.lineStyle(8, PALETTE.ink, alpha).lineBetween(x - 4, y, x + 20, y);
-      polygon(gfx, centre, PALETTE.ink, alpha, [
+      gfx.lineStyle(8, tone(PALETTE.ink), 1).lineBetween(x - 4, y, x + 20, y);
+      polygon(gfx, centre, tone(PALETTE.ink), 1, [
         [-22, 0],
         [-2, -16],
         [-2, 16],
       ]);
       return;
-    case 'trash':
-      gfx.lineStyle(5, PALETTE.surface, alpha).lineBetween(x - 15, y - 12, x + 15, y - 12);
-      gfx.lineBetween(x - 5, y - 12, x - 5, y - 19).lineBetween(x + 5, y - 12, x + 5, y - 19);
-      gfx.lineBetween(x - 5, y - 19, x + 5, y - 19);
-      polygon(gfx, centre, PALETTE.surface, alpha, [
-        [-11, -7],
-        [11, -7],
-        [8, 19],
-        [-8, 19],
-      ]);
-      return;
     case 'check':
-      gfx.lineStyle(8, PALETTE.go, alpha).lineBetween(x - 14, y + 2, x - 4, y + 12);
+      gfx.lineStyle(8, tone(PALETTE.go), 1).lineBetween(x - 14, y + 2, x - 4, y + 12);
       gfx.lineBetween(x - 4, y + 12, x + 16, y - 12);
       return;
     case 'cross':
-      gfx.lineStyle(8, PALETTE.ink, alpha);
+      gfx.lineStyle(8, tone(PALETTE.ink), 1);
       gfx.lineBetween(x - 12, y - 12, x + 12, y + 12).lineBetween(x - 12, y + 12, x + 12, y - 12);
       return;
     default:
-      drawPiece(gfx, icon, centre, alpha);
+      drawPiece(gfx, icon, centre, slide, dimmed);
   }
 };
 
 export const drawButtons = (
   gfx: Gfx,
   buttons: readonly Button[],
-  { isDimmed, pressed }: ButtonLook,
+  { isDimmed, pressed, slide }: ButtonLook,
   icons: Partial<Record<ButtonId, Point>> = {},
 ): void => {
   for (const { id, x, y, width, height } of buttons) {
-    const alpha = isDimmed(id) ? DISABLED_ALPHA : 1;
+    const dimmed = isDimmed(id);
+    const state = dimmed ? 'disabled' : id === pressed ? 'pressed' : 'active';
     const fill = FILLS[id] ?? PALETTE.surface;
-    gfx.fillStyle(id === pressed ? PALETTE.head : fill, alpha).fillRoundedRect(x, y, width, height, RADIUS);
-    gfx.lineStyle(2, PALETTE.ink, alpha).strokeRoundedRect(x, y, width, height, RADIUS);
+    drawFace(gfx, { x, y, width, height }, fill, state);
     const icon = BUTTON_ICONS[id];
-    if (icon) drawIcon(gfx, icon, icons[id] ?? { x: x + width / 2, y: y + height / 2 }, alpha);
+    if (!icon) continue;
+    const centre = icons[id] ?? { x: x + width / 2, y: y + height / 2 };
+    const at = state === 'pressed' ? { x: centre.x, y: centre.y + UI.press.shift } : centre;
+    drawIcon(gfx, icon, at, dimmed, slide, faceColour(fill, state));
   }
 };
 
@@ -135,11 +175,6 @@ const drawOutcome = (gfx: Gfx, outcome: Outcome, centre: Point): void => {
       gfx.lineStyle(4, PALETTE.ink, 1).strokeCircle(x, y, 17);
       gfx.lineBetween(x, y, x, y - 11).lineBetween(x, y, x + 9, y);
   }
-};
-
-export const drawModal = (gfx: Gfx, screen: Size, { x, y, width, height }: Rect): void => {
-  gfx.fillStyle(PALETTE.ink, BACKDROP_ALPHA).fillRect(0, 0, screen.width, screen.height);
-  gfx.fillStyle(PALETTE.surface, 1).fillRoundedRect(x, y, width, height, RADIUS);
 };
 
 export interface CardResult {
@@ -170,7 +205,7 @@ export const drawCard = (
   result: CardResult,
   icon: Point,
 ): void => {
-  drawModal(gfx, screen, card);
+  drawDialog(gfx, screen, card);
   drawOutcome(gfx, result.outcome, icon);
   stars.forEach((centre, i) => {
     drawStar(gfx, centre, i < result.stars);
@@ -184,44 +219,9 @@ export const drawCard = (
 };
 
 export const drawConfirm = (gfx: Gfx, screen: Size, { card }: ConfirmLayout): void => {
-  drawModal(gfx, screen, card);
+  drawDialog(gfx, screen, card);
 };
 
 export const drawGoalIcon = (gfx: Gfx, goal: Goal, centre: Point): void => {
-  const { x, y } = centre;
-  gfx.lineStyle(3, PALETTE.ink, 1);
-  switch (goal.type) {
-    case 'finish':
-      gfx.lineBetween(x - 6, y - 10, x - 6, y + 10);
-      polygon(gfx, centre, PALETTE.ink, 1, [
-        [-6, -10],
-        [10, -5],
-        [-6, 0],
-      ]);
-      return;
-    case 'minHops':
-      gfx.beginPath();
-      gfx.arc(x, y + 6, 10, Math.PI, 0).strokePath();
-      return;
-    case 'minTopSpeed':
-      gfx.lineBetween(x - 10, y - 7, x - 2, y).lineBetween(x - 2, y, x - 10, y + 7);
-      gfx.lineBetween(x + 1, y - 7, x + 9, y).lineBetween(x + 9, y, x + 1, y + 7);
-      return;
-    case 'landOnFeet':
-      gfx.fillStyle(PALETTE.ink, 1);
-      for (const dx of [-8, 2]) gfx.fillRect(x + dx, y - 3, 6, 12);
-      return;
-    case 'maxTime':
-      gfx.strokeCircle(x, y, 10);
-      gfx.lineBetween(x, y, x, y - 6).lineBetween(x, y, x + 5, y);
-      return;
-    case 'minScore':
-      polygon(
-        gfx,
-        centre,
-        PALETTE.star,
-        1,
-        STAR.map(([dx, dy]): [number, number] => [dx * 0.55, dy * 0.55]),
-      );
-  }
+  drawShape(gfx, GOAL_SHAPES[goal.type], centre, PALETTE.ink, GOAL_ICON_SCALE);
 };

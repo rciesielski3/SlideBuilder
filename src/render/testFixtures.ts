@@ -1,4 +1,5 @@
 import { levelContext, MAX_PIECES, PIECES, type LevelDef, type PieceKind, type WorldDef } from '../core';
+import type { Gfx } from './draw';
 import { startFlow, type FlowState, type LevelSession } from './utils/flow';
 
 const ALL = Object.keys(PIECES) as PieceKind[];
@@ -30,3 +31,21 @@ export const testSession = (levelIndex = 0): LevelSession => {
 };
 
 export const initialFlow: FlowState = startFlow(testSession());
+
+// every call a drawing function makes on a Graphics object, as [method, ...arguments]
+export const recordCalls = (draw: (gfx: Gfx) => void): unknown[][] => {
+  const calls: unknown[][] = [];
+  const gfx: object = new Proxy(
+    {},
+    {
+      get:
+        (_target, name) =>
+        (...args: unknown[]): object => {
+          calls.push([name, ...args]);
+          return gfx;
+        },
+    },
+  );
+  draw(gfx as Gfx);
+  return calls;
+};

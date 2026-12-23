@@ -16,6 +16,7 @@ import {
   type TrackNode,
   type WorldDef,
 } from '../../core';
+import { themeOf } from '../../content/themes';
 import { WORLDS } from '../../content/worlds';
 import { readSafeArea, type Insets } from '../../platform/safeArea';
 import { logRagdollTime, logRagdollWorkerError, logRideTime, publishState } from '../debugState';
@@ -360,7 +361,7 @@ export class RideScene extends Phaser.Scene {
     const { context } = state.session;
     const isDimmed = (id: ButtonId): boolean => !isEnabled(id, state.draft, context);
     const pressed = this.pressed !== undefined && !isDimmed(this.pressed) ? this.pressed : undefined;
-    const look = { isDimmed, pressed };
+    const look = { isDimmed, pressed, slide: themeOf(themeId).slide };
     if (state.screen === 'build') {
       drawPanel(gfx, layout.barPanel);
       drawButtons(gfx, layout.barButtons, look);
@@ -372,7 +373,7 @@ export class RideScene extends Phaser.Scene {
     const confirm = this.confirming ? confirmLayout(screen, safeArea) : undefined;
     if (hud.speed) drawPanel(gfx, layout.speed);
     if (hud.count) drawPanel(gfx, layout.count);
-    const outcomeIcon = this.texts?.update(hud, layout, card, confirm);
+    const outcomeIcon = this.texts?.update(hud, layout, card, confirm, pressed);
     if (confirm) {
       drawConfirm(modal, screen, confirm);
       drawButtons(modal, confirm.buttons, look, confirm.icons);

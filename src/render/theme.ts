@@ -22,6 +22,23 @@ export const PALETTE = {
   head: 0xffc59b,
 } as const;
 
+// sizes shared by the drawn UI; dp, like the layout
+export const UI = {
+  radius: 16,
+  outline: 3,
+  lip: 6,
+  // a pressed button is its own colour darkened by this share and pushed down over its lip
+  press: { shade: 0.12, shift: 4 },
+  gloss: { alpha: 0.55, inset: 8, top: 5, height: 7 },
+  // a disabled button keeps this share of its colours; the rest fades into the bar behind it
+  disabledStrength: 0.38,
+  dim: 0.55,
+  panelAlpha: 0.75,
+  lock: { width: 24, height: 18, shackle: 8, corner: 4, stroke: 4 },
+  gear: { radius: 11, tooth: { from: 12, to: 18, count: 8 }, stroke: 4 },
+  row: { track: { width: 60, height: 32 }, knob: 12, chevron: 8, stroke: 2.5 },
+} as const;
+
 export const css = (colour: number): string => `#${colour.toString(16).padStart(6, '0')}`;
 
 export const FONT_FAMILY =
@@ -29,14 +46,27 @@ export const FONT_FAMILY =
 
 export const TEXT_SIZE = { label: 18, body: 22, speed: 36, score: 56 } as const;
 
-export const textStyle = (
-  size: number,
-  colour: number = PALETTE.ink,
-  resolution = 1,
-): { fontFamily: string; fontSize: number; fontStyle: string; color: string; resolution: number } => ({
+// the longest descenders and the Polish ogonek letters, so Phaser measures the line tall enough
+export const TEST_STRING = 'gjpy\u0105\u0119|M\u00c9q';
+// Phaser truncates the canvas height to whole pixels, which cuts the descender; padding on both sides keeps centred text in place
+const VERTICAL_PADDING = 2;
+
+export interface TextStyleSpec {
+  readonly fontFamily: string;
+  readonly fontSize: number;
+  readonly fontStyle: string;
+  readonly color: string;
+  readonly resolution: number;
+  readonly testString: string;
+  readonly padding: { readonly top: number; readonly bottom: number };
+}
+
+export const textStyle = (size: number, colour: number = PALETTE.ink, resolution = 1): TextStyleSpec => ({
   fontFamily: FONT_FAMILY,
   fontSize: size,
   fontStyle: 'bold',
   color: css(colour),
   resolution,
+  testString: TEST_STRING,
+  padding: { top: VERTICAL_PADDING, bottom: VERTICAL_PADDING },
 });
