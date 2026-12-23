@@ -8,6 +8,7 @@ import { MenuScene } from './render/scenes/MenuScene';
 import { HINT_EVENT, RideScene } from './render/scenes/RideScene';
 import { createNavigator } from './render/utils/navigator';
 import { loadUiFonts } from './render/utils/fonts';
+import { detectLocale, setLocale } from './render/locale';
 import { STRINGS } from './render/strings';
 import { backingSize, pixelRatio } from './render/utils/density';
 import { PALETTE } from './render/theme';
@@ -15,6 +16,7 @@ import { PALETTE } from './render/theme';
 const EXIT_WINDOW_MS = 2000;
 
 const boot = async (): Promise<void> => {
+  setLocale(detectLocale(navigator.languages));
   const store = createProgressStore();
   const [{ progress }] = await Promise.all([store.loadStoredProgress(), loadUiFonts(document.fonts)]);
   const nav = createNavigator({

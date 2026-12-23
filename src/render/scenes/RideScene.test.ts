@@ -613,7 +613,7 @@ describe('RideScene', () => {
     expect(draw.drawCard).toHaveBeenCalled();
     expect(onScreen()).toEqual(
       expect.arrayContaining([
-        STRINGS.outcome.finished,
+        STRINGS.outcome('finished'),
         STRINGS.build,
         STRINGS.levels,
         'Dojedź do mety',

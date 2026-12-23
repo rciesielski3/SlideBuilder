@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { setLocale } from '../locale';
 import { freshProgress, type Progress, type WorldDef } from '../../core';
 import { STRINGS } from '../strings';
 import { TEST_WORLD } from '../testFixtures';
@@ -29,6 +30,10 @@ const byId = (list: readonly MenuItem[], id: string): MenuItem => {
   if (!found) throw new Error(`no ${id} item`);
   return found;
 };
+
+afterEach(() => {
+  setLocale('pl');
+});
 
 describe('home view', () => {
   it('has a Play button and a gear and no settings panel', () => {
@@ -137,5 +142,17 @@ describe('level select view', () => {
 
   it('shows nothing for a world that is still locked', () => {
     expect(items({ screen: 'levelSelect', worldId: 'w2' })).toEqual([]);
+  });
+});
+
+describe('English menu', () => {
+  it('words the home screen, the world map and the level header in English', () => {
+    setLocale('en');
+    const texts = (state: Parameters<typeof menuView>[0]): string[] =>
+      layerTexts(menuView(state, worlds, freshProgress(), screen, safe).base).map((t) => t.text);
+    expect(texts(HOME)).toEqual(expect.arrayContaining(['Play']));
+    expect(texts({ screen: 'worldMap' })).toEqual(expect.arrayContaining(['Worlds']));
+    expect(texts({ screen: 'levelSelect', worldId: 'tw' })).toContain(TEST_WORLD.name);
+    expect(texts({ screen: 'worldMap' })).toContain('Park');
   });
 });

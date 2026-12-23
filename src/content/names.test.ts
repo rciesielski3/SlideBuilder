@@ -1,0 +1,29 @@
+import { describe, expect, it } from 'vitest';
+import { LEVEL_NAMES, REWARD_NAMES, WORLD_NAMES, type LocalizedName } from './names';
+import { WORLDS } from './worlds';
+
+const complete = (name: LocalizedName | undefined): void => {
+  expect(name?.pl.trim()).toBeTruthy();
+  expect(name?.en.trim()).toBeTruthy();
+};
+
+describe('localised names', () => {
+  it.each(WORLDS.map((world) => [world.id, world.name] as const))('names world %s in both languages', (id, plName) => {
+    complete(WORLD_NAMES[id]);
+    expect(WORLD_NAMES[id]?.pl).toBe(plName);
+  });
+
+  it.each(WORLDS.flatMap((world) => world.levels.map((level) => [level.id, level.name] as const)))(
+    'names level %s in both languages',
+    (id, plName) => {
+      complete(LEVEL_NAMES[id]);
+      expect(LEVEL_NAMES[id]?.pl).toBe(plName);
+    },
+  );
+
+  it.each([
+    ...new Set(WORLDS.flatMap((world) => world.levels.flatMap((level) => (level.reward ? [level.reward.id] : [])))),
+  ])('names reward %s in both languages', (id) => {
+    complete(REWARD_NAMES[id]);
+  });
+});

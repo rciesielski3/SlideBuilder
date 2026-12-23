@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { setLocale } from '../locale';
 import { playbackAt, type PieceKind } from '../../core';
 import { initialFlow, testSession } from '../testFixtures';
 import { reduceFlow, startFlow, type ButtonId, type FlowState } from './flow';
@@ -14,6 +15,10 @@ const riding = (...pieces: PieceKind[]): Extract<FlowState, { screen: 'playing' 
   if (state.screen !== 'playing') throw new Error('expected a ride');
   return state;
 };
+
+afterEach(() => {
+  setLocale('pl');
+});
 
 describe('hudText', () => {
   const flown = riding(...CRASH_PIECES);
@@ -112,7 +117,7 @@ describe('resultBanners', () => {
 
   it('names the reward first, then the unlocked world', () => {
     expect(resultBanners({ newRewards: [reward], unlockedWorlds: [other] })).toEqual([
-      'Nowa nagroda: czapka',
+      'Nowa nagroda: Czapka z daszkiem',
       'Odblokowano świat: Park',
     ]);
   });
@@ -127,5 +132,18 @@ describe('resultBanners', () => {
     expect(hudText(initialFlow, ['x']).result).toBeUndefined();
     const done = tap(tap(riding('straight')));
     expect(hudText(done, ['x']).result?.banners).toEqual(['x']);
+  });
+});
+
+describe('English hud', () => {
+  it('words the goals, the outcome and the banners in English', () => {
+    setLocale('en');
+    const hud = hudText(startFlow(testSession(1)));
+    expect(hud.goals.map((g) => g.short)).toEqual(['Finish', '1 hop', '300 pts']);
+    expect(hud.goals.map((g) => g.sentence)).toEqual(['Reach the finish', 'Hop once', 'Score 300 points']);
+    const reward = { kind: 'skin', id: 'cap', when: 'complete' } as const;
+    expect(
+      resultBanners({ newRewards: [reward], unlockedWorlds: [{ ...TEST_WORLD, id: 'w2', name: 'Parkowy' }] }),
+    ).toEqual(['New reward: Cap', 'World unlocked: Park']);
   });
 });

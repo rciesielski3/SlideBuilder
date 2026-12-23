@@ -14,6 +14,8 @@ const COUNT_STAR_OFFSET = 30;
 const COUNT_TEXT_OFFSET = 10;
 const BAR_HEIGHT = 12;
 const BAR_INSET = 16;
+// smaller than label so the longest English world name fits three cards across a 568 dp screen
+const CARD_NAME_SIZE = 15;
 const CARD_ROWS = { name: 0.25, icon: 0.5, count: 0.68 } as const;
 const CELL_ROWS = { number: 0.3, stars: 0.7 } as const;
 
@@ -164,7 +166,10 @@ const worldCard = (world: WorldDef, rect: Rect, worlds: readonly WorldDef[], pro
       look: 'locked',
       missing,
       bar: { rect: bar, fraction: (need - missing) / need },
-      texts: [centred(world.name, TEXT_SIZE.body, rect, at(CARD_ROWS.name), PALETTE.muted, 2), count.text],
+      texts: [
+        centred(STRINGS.worldName(world), CARD_NAME_SIZE, rect, at(CARD_ROWS.name), PALETTE.muted, 2),
+        count.text,
+      ],
       icons: [{ kind: 'lock', at: at(CARD_ROWS.icon) }, count.star],
     };
   }
@@ -176,7 +181,7 @@ const worldCard = (world: WorldDef, rect: Rect, worlds: readonly WorldDef[], pro
     look: 'card',
     stars,
     bar: { rect: bar, fraction: stars / max },
-    texts: [centred(world.name, TEXT_SIZE.body, rect, at(CARD_ROWS.name), PALETTE.ink, 2), count.text],
+    texts: [centred(STRINGS.worldName(world), CARD_NAME_SIZE, rect, at(CARD_ROWS.name), PALETTE.ink, 2), count.text],
     icons: [count.star],
   };
 };
@@ -195,7 +200,7 @@ const worldMapView = (worlds: readonly WorldDef[], progress: Progress, screen: S
           id: 'soon',
           rect: soon,
           look: 'soon',
-          texts: [withinCentre(STRINGS.soon, TEXT_SIZE.label, soon, PALETTE.muted)],
+          texts: [centred(STRINGS.soon, TEXT_SIZE.label, soon, centre(soon), PALETTE.muted, 2)],
           icons: [],
         },
       ]
@@ -242,7 +247,11 @@ const levelSelectView = (
   const world = worlds.find((w) => w.id === worldId);
   if (!world || !isWorldUnlocked(worlds, worldId, progress)) return EMPTY;
   const layout = levelSelectLayout(screen, safe, world.levels.length);
-  const head = header(layout.header, world.name, STRINGS.starCount(totalStars(progress, [world]), maxStars(world)));
+  const head = header(
+    layout.header,
+    STRINGS.worldName(world),
+    STRINGS.starCount(totalStars(progress, [world]), maxStars(world)),
+  );
   const cells = layout.slots.map((rect, i) => levelCell(world, i, rect, progress, worlds));
   return { ...head, items: [...head.items, ...cells] };
 };

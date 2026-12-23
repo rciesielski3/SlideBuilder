@@ -1,93 +1,101 @@
 import type { Goal, Outcome, Reward } from '../core';
+import { REWARD_NAMES, WORLD_NAMES, type LocalizedName } from '../content/names';
+import { getLocale } from './locale';
 import { toKmh } from './utils/speed';
+import { t } from './uiStrings';
 
-const OUTCOMES: Readonly<Record<Outcome, string>> = {
-  finished: 'Meta!',
-  'flew-off': 'Wywrotka!',
-  stalled: 'Utknął',
-  timeout: 'Koniec czasu',
-};
-
-// placeholder until the content carries PL/EN names
-const REWARD_NAMES: Readonly<Record<string, string>> = {
-  cap: 'czapka',
-  hoodie: 'bluza',
-  ponytail: 'kucyk',
-  crown: 'korona',
-  emo: 'grzywka',
-  'explorer-hat': 'kapelusz odkrywcy',
-  bald: 'na łyso',
-  'explorer-jacket': 'kurtka odkrywcy',
-};
-
-const plural = (n: number, one: string, few: string, many: string): string => {
-  const lastTwo = n % 100;
-  const last = n % 10;
-  if (n === 1) return one;
-  return last >= 2 && last <= 4 && (lastTwo < 12 || lastTwo > 14) ? few : many;
-};
-
-const decimal = (n: number): string => String(n).replace('.', ',');
+const named = (names: Readonly<Record<string, LocalizedName>>, id: string, fallback: string): string =>
+  names[id]?.[getLocale()] ?? fallback;
 
 const goalSentence = (goal: Goal): string => {
   switch (goal.type) {
     case 'finish':
-      return 'Dojedź do mety';
+      return t('goal.finish');
     case 'minHops':
-      return `Zrób ${String(goal.value)} ${plural(goal.value, 'hop', 'hopy', 'hopów')}`;
+      return t('goal.minHops', { n: goal.value });
     case 'minTopSpeed':
-      return `Rozpędź się do ${String(toKmh(goal.value))} km/h`;
+      return t('goal.minTopSpeed', { value: toKmh(goal.value) });
     case 'landOnFeet':
-      return 'Stań na nogach';
+      return t('goal.landOnFeet');
     case 'maxTime':
-      return `Zmieść się w ${decimal(goal.value)} s`;
+      return t('goal.maxTime', { value: goal.value });
     case 'minScore':
-      return `Zdobądź ${String(goal.value)} ${plural(goal.value, 'punkt', 'punkty', 'punktów')}`;
+      return t('goal.minScore', { n: goal.value });
   }
 };
 
 const goalShort = (goal: Goal): string => {
   switch (goal.type) {
     case 'finish':
-      return 'Meta';
+      return t('goal.finish.short');
     case 'minHops':
-      return `${String(goal.value)} ${plural(goal.value, 'hop', 'hopy', 'hopów')}`;
+      return t('goal.minHops.short', { n: goal.value });
     case 'minTopSpeed':
-      return `${String(toKmh(goal.value))} km/h`;
+      return t('goal.minTopSpeed.short', { value: toKmh(goal.value) });
     case 'landOnFeet':
-      return 'Na nogi';
+      return t('goal.landOnFeet.short');
     case 'maxTime':
-      return `${decimal(goal.value)} s`;
+      return t('goal.maxTime.short', { value: goal.value });
     case 'minScore':
-      return `${String(goal.value)} pkt`;
+      return t('goal.minScore.short', { n: goal.value });
   }
 };
 
+// getters keep call sites reading the current locale on every access
 export const STRINGS = {
-  title: 'Slide Builder',
-  play: 'Graj',
-  worlds: 'Światy',
-  soon: 'Wkrótce',
-  settings: 'Ustawienia',
-  ok: 'OK',
+  get title(): string {
+    return t('title');
+  },
+  get play(): string {
+    return t('play');
+  },
+  get worlds(): string {
+    return t('worlds');
+  },
+  get soon(): string {
+    return t('soon');
+  },
+  get settings(): string {
+    return t('settings');
+  },
+  get ok(): string {
+    return t('ok');
+  },
+  get exitHint(): string {
+    return t('exitHint');
+  },
+  get build(): string {
+    return t('build');
+  },
+  get levels(): string {
+    return t('levels');
+  },
+  get next(): string {
+    return t('next');
+  },
+  get clearPrompt(): string {
+    return t('clearPrompt');
+  },
+  get confirm(): string {
+    return t('confirm');
+  },
+  get cancel(): string {
+    return t('cancel');
+  },
+  get speedUnit(): string {
+    return t('speedUnit');
+  },
   starCount: (stars: number, max: number): string => `${String(stars)}/${String(max)}`,
-  exitHint: 'Naciśnij wstecz jeszcze raz, aby wyjść',
-  build: 'Popraw tor',
-  levels: 'Poziomy',
-  next: 'Dalej',
-  clearPrompt: 'Wyczyścić cały tor?',
-  confirm: 'Wyczyść',
-  cancel: 'Anuluj',
-  speedUnit: 'km/h',
-  hopCue: (bonus: number): string => `Hop! +${String(bonus)}`,
-  dismountCue: (bonus: number): string => `Na nogi! +${String(bonus)}`,
+  hopCue: (bonus: number): string => t('hopCue', { bonus }),
+  dismountCue: (bonus: number): string => t('dismountCue', { bonus }),
   pieceCount: (count: number, max: number): string => `${String(count)}/${String(max)}`,
   goalSentence,
   goalShort,
-  rewardBanner: ({ id }: Reward): string => `Nowa nagroda: ${REWARD_NAMES[id] ?? id}`,
+  worldName: ({ id, name }: { readonly id: string; readonly name: string }): string => named(WORLD_NAMES, id, name),
+  rewardBanner: ({ id }: Reward): string => t('banner.reward', { name: named(REWARD_NAMES, id, id) }),
   unlockBanner: (names: readonly string[]): string => {
     const [first = '', ...rest] = names;
-    return `Odblokowano świat: ${first}${rest.length > 0 ? ` +${String(rest.length)}` : ''}`;
+    return `${t('banner.unlock', { name: first })}${rest.length > 0 ? ` +${String(rest.length)}` : ''}`;
   },
-  outcome: OUTCOMES,
+  outcome: (outcome: Outcome): string => t(`outcome.${outcome}`),
 } as const;
