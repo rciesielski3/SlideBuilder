@@ -9,10 +9,12 @@ import {
   paintStage,
   paintSun,
   paintTower,
-  paintTrack,
+  paintTrackBack,
+  paintTrackFront,
   propsBox,
   type Paint,
 } from './paintBackdrop';
+import { addCanvasTexture } from './canvasTexture';
 import { mix } from './utils/colour';
 import { ratioOf } from './utils/density';
 import {
@@ -32,7 +34,15 @@ import { jointsOf, trackBox, trackStale, type TrackKey } from './utils/trackLaye
 import { trackStroke } from './utils/trackStroke';
 import type { Size, ViewTransform } from './utils/view';
 
-const DEPTH = { sun: -9.95, planes: -10, ground: -9.3, tower: -4, props: -3.5, track: -3 } as const;
+export const DEPTH = {
+  sun: -9.95,
+  planes: -10,
+  ground: -9.3,
+  tower: -4,
+  props: -3.5,
+  trackBack: -3,
+  trackFront: -2,
+} as const;
 const MAX_TRACK_PIXELS = 3_000_000;
 // the ground band sits under the stage band, overlapping it so no seam shows between them
 const GROUND_OVERLAP_DP = 4;
@@ -78,11 +88,11 @@ interface Layers {
   readonly propsTexel: number;
 }
 
+// the riding rider is drawn between the two images, so the near wall covers the seat
 interface TrackImage {
-  readonly image: Phaser.GameObjects.Image;
-  readonly key: string;
+  readonly images: readonly Phaser.GameObjects.Image[];
+  readonly keys: readonly string[];
   readonly built: TrackKey;
-  readonly texel: number;
 }
 
 export class Backdrop {
@@ -152,7 +162,7 @@ export class Backdrop {
     if (track) {
       const box = trackBox(nodes, groundY, view.scale);
       const at = view.toScreen({ x: box.left, y: box.top });
-      track.image.setPosition(snap(at.x, ratio), snap(at.y, ratio));
+      for (const image of track.images) image.setPosition(snap(at.x, ratio), snap(at.y, ratio));
     }
   }
 
@@ -163,19 +173,30 @@ export class Backdrop {
     const texel = texelRatio(ratio, 1, box, MAX_TRACK_PIXELS);
     const pixels = textureSize(box, texel);
     this.trackSerial += 1;
-    const name = `backdrop:track:${String(this.trackSerial)}`;
-    this.texture(
-      name,
-      pixels,
-      { x: texel, y: texel },
-      paintTrack(themeOf(themeId), trackStroke(nodes, scale), jointsOf(pieces, nodes), supportOf(nodes), box, scale),
-    );
+    const theme = themeOf(themeId);
+    const stroke = trackStroke(nodes, scale);
+    const walls = [
+      {
+        name: 'back',
+        depth: DEPTH.trackBack,
+        paint: paintTrackBack(theme, stroke, supportOf(nodes), box, scale),
+      },
+      {
+        name: 'front',
+        depth: DEPTH.trackFront,
+        paint: paintTrackFront(theme, stroke, jointsOf(pieces, nodes), box, scale),
+      },
+    ];
     const previous = this.track;
-    const image =
-      previous?.image.setTexture(name) ?? this.scene.add.image(0, 0, name).setOrigin(0, 0).setDepth(DEPTH.track);
-    image.setScale(1 / texel);
-    if (previous) this.scene.textures.remove(previous.key);
-    this.track = { image, key: name, built: key, texel };
+    const keys = walls.map(({ name }) => `backdrop:track:${name}:${String(this.trackSerial)}`);
+    const images = walls.map(({ depth, paint }, i) => {
+      const key = keys[i] ?? '';
+      this.texture(key, pixels, { x: texel, y: texel }, paint);
+      const image = previous?.images[i]?.setTexture(key) ?? this.scene.add.image(0, 0, key).setOrigin(0, 0);
+      return image.setDepth(depth).setScale(1 / texel);
+    });
+    for (const key of previous?.keys ?? []) this.scene.textures.remove(key);
+    this.track = { images, keys, built: key };
   }
 
   destroy(): void {
@@ -202,25 +223,15 @@ export class Backdrop {
       object.destroy();
     }
     for (const key of layers.keys) this.scene.textures.remove(key);
-    this.track?.image.destroy();
-    if (this.track) this.scene.textures.remove(this.track.key);
+    for (const image of this.track?.images ?? []) image.destroy();
+    for (const key of this.track?.keys ?? []) this.scene.textures.remove(key);
     this.track = undefined;
     this.layers = undefined;
     this.screen = { width: 0, height: 0 };
   }
 
   private texture(key: string, pixels: Size, scale: { x: number; y: number }, paint: Paint): void {
-    const canvas = document.createElement('canvas');
-    canvas.width = pixels.width;
-    canvas.height = pixels.height;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('2d canvas is unavailable');
-    ctx.scale(scale.x, scale.y);
-    paint(ctx);
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, pixels.width, 1);
-    ctx.clearRect(0, pixels.height - 1, pixels.width, 1);
-    this.scene.textures.addCanvas(key, canvas);
+    addCanvasTexture(this.scene, key, pixels, scale, paint);
   }
 
   private build(themeId: string, ratio: number, towerHeightM: number): void {

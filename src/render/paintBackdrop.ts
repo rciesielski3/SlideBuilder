@@ -287,20 +287,19 @@ const strokePath = (
 const CLAMP_WIDTH_DP = 3;
 const CLAMP_OVERHANG_DP = 1.5;
 
-/** Painted in dp at the view scale: a darker far wall behind the near wall, plus the support. */
-export const paintTrack =
-  (
-    theme: Theme,
-    hung: readonly Point[],
-    joints: readonly TrackNode[],
-    support: Support | undefined,
-    box: TrackBox,
-    scale: number,
-  ): Paint =>
+type ToImage = (p: Point) => Point;
+
+const trackContext = (ctx: CanvasRenderingContext2D, box: TrackBox, scale: number): ToImage => {
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  return (p) => ({ x: (p.x - box.left) * scale, y: (box.top - p.y) * scale });
+};
+
+/** Painted in dp at the view scale: the support and the darker far wall, behind the rider. */
+export const paintTrackBack =
+  (theme: Theme, hung: readonly Point[], support: Support | undefined, box: TrackBox, scale: number): Paint =>
   (ctx) => {
-    const at = (p: Point): Point => ({ x: (p.x - box.left) * scale, y: (box.top - p.y) * scale });
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
+    const at = trackContext(ctx, box, scale);
     if (support) {
       const x = at({ x: support.x, y: support.top }).x - SUPPORT_WIDTH_DP / 2;
       const top = at({ x: 0, y: support.top }).y;
@@ -313,6 +312,13 @@ export const paintTrack =
     }
     strokePath(ctx, hung, TRACK_WIDTH_PX + TOWER_OUTLINE_DP * 2, PALETTE.ink, at, FAR_WALL_DP);
     strokePath(ctx, hung, TRACK_WIDTH_PX, mix(theme.slide, PALETTE.ink, 0.35), at, FAR_WALL_DP);
+  };
+
+/** The near wall with its sheen and joints, in front of the rider. */
+export const paintTrackFront =
+  (theme: Theme, hung: readonly Point[], joints: readonly TrackNode[], box: TrackBox, scale: number): Paint =>
+  (ctx) => {
+    const at = trackContext(ctx, box, scale);
     strokePath(ctx, hung, TRACK_WIDTH_PX + TOWER_OUTLINE_DP * 2, PALETTE.ink, at);
     strokePath(ctx, hung, TRACK_WIDTH_PX, theme.slide, at);
     const sheen = mix(theme.slide, PALETTE.surface, 0.55);

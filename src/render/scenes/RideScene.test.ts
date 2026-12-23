@@ -13,6 +13,7 @@ import {
 import { STRINGS } from '../strings';
 import { TEST_WORLD } from '../testFixtures';
 import { hudLayout, type Button } from '../utils/layout';
+import { DRAW_ORDER, type Figure, type Parts } from '../utils/riderPose';
 import { TAP_SLOP_PX } from '../utils/tap';
 import { runRagdollTask, type RagdollWorkerRequest, type RagdollWorkerResponse } from '../workers/ragdollTask';
 import { HINT_EVENT, RideScene, type SceneDeps } from './RideScene';
@@ -39,7 +40,7 @@ const publishState = vi.hoisted(() =>
 );
 
 const insets = vi.hoisted(() => ({ top: 0, right: 0, bottom: 0, left: 0 }));
-const world = vi.hoisted(() => ({ drawRider: vi.fn() }));
+const riders = vi.hoisted(() => [] as { draw: ReturnType<typeof vi.fn>; destroy: ReturnType<typeof vi.fn> }[]);
 const draw = vi.hoisted(() => ({
   drawButtons:
     vi.fn<
@@ -60,7 +61,26 @@ vi.mock('../debugState', () => ({
   logRagdollTime: vi.fn(),
   logRagdollWorkerError: vi.fn(),
 }));
-vi.mock('../draw', () => world);
+vi.mock('../rider', () => ({
+  Rider: class {
+    draw = vi.fn();
+    destroy = vi.fn();
+    constructor() {
+      riders.push(this);
+    }
+  },
+}));
+const motions = vi.hoisted(() => ({ built: vi.fn() }));
+vi.mock('../utils/riderPose', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../utils/riderPose')>();
+  return {
+    ...actual,
+    rideMotion: (ride: Parameters<typeof actual.rideMotion>[0]): ReturnType<typeof actual.rideMotion> => {
+      motions.built(ride);
+      return actual.rideMotion(ride);
+    },
+  };
+});
 const backdrops = vi.hoisted(() => [] as { draw: ReturnType<typeof vi.fn> }[]);
 vi.mock('../backdrop', () => ({
   Backdrop: class {
@@ -726,12 +746,50 @@ describe('RideScene', () => {
     expect(pressed()).toBeUndefined();
   });
 
-  it('paints the opaque strips over the track and the rider', () => {
+  it('seats the rider on the deck while building, then draws it riding and ragdolled', async () => {
     const scene = start();
-    tap(scene, 'straight', 'ride');
-    for (const under of [world.drawRider]) {
-      expect(under.mock.invocationCallOrder.at(-1)).toBeLessThan(draw.drawStrips.mock.invocationCallOrder.at(-1) ?? 0);
+    const figure = (): string | undefined => (riders.at(-1)?.draw.mock.lastCall?.[0] as { kind: string }).kind;
+    expect(figure()).toBe('seated');
+    tap(scene, ...CRASH_PIECES, 'ride');
+    expect(figure()).toBe('seated');
+    await vi.waitFor(() => {
+      scene.update(0, 2000);
+      expect(figure()).toBe('ragdoll');
+    });
+    scene.events.emit('shutdown');
+    expect(riders.at(-1)?.destroy).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the held rider moving until the ragdoll arrives, then hands over without a jump', async () => {
+    TestWorker.autoReply = false;
+    motions.built.mockClear();
+    const scene = start();
+    const figure = (): Figure => riders.at(-1)?.draw.mock.lastCall?.[0] as Figure;
+    const partsNow = (): Parts => {
+      const now = figure();
+      if (now.kind === 'standing') throw new Error('standing figure');
+      return now.parts;
+    };
+    tap(scene, ...CRASH_PIECES, 'ride');
+    await Promise.resolve();
+    const worker = TestWorker.instance;
+    const request = worker?.requests[0];
+    const draft = rideDraft({ pieces: CRASH_PIECES });
+    if (!worker || !request || !draft) throw new Error('expected a crashing ride');
+    scene.update(0, draft.ride.time * 1000);
+    const early = partsNow();
+    scene.update(0, 100);
+    const held = partsNow();
+    expect(figure().kind).toBe('seated');
+    expect(held.arm.angle).not.toBeCloseTo(early.arm.angle, 3);
+    worker.respond({ type: 'result', requestId: request.requestId, crash: runRagdollTask(request), computeMs: 12 });
+    await Promise.resolve();
+    scene.update(0, 1);
+    expect(figure().kind).toBe('ragdoll');
+    for (const name of DRAW_ORDER) {
+      expect(Math.hypot(partsNow()[name].x - held[name].x, partsNow()[name].y - held[name].y)).toBeLessThan(0.05);
     }
+    expect(motions.built).toHaveBeenCalledOnce();
   });
 
   it('shows the score and the checklist, then goes back to build with the track kept', () => {

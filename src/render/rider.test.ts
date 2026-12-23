@@ -1,0 +1,216 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildTrack, TRACK_START } from '../core';
+import { DEPTH } from './backdrop';
+import { Rider, RIDER_DEPTH } from './rider';
+import { deckFigure, DRAW_ORDER, riderRadius, type Figure } from './utils/riderPose';
+import { MAX_BUILD_SCALE, type ViewTransform } from './utils/view';
+
+vi.mock('phaser', () => ({}));
+
+const view: ViewTransform = { scale: 30, toScreen: ({ x, y }) => ({ x: x * 30, y: -y * 30 }) };
+
+interface FakeImage {
+  key: string;
+  depth: number;
+  visible: boolean;
+  position: [number, number];
+  rotation: number;
+  scale: number;
+  destroyed: boolean;
+  depthCalls: number;
+}
+
+interface Setup {
+  rider: Rider;
+  images: FakeImage[];
+  keys: Set<string>;
+  screen: { zoom: number };
+}
+
+const setup = (): Setup => {
+  const images: FakeImage[] = [];
+  const keys = new Set<string>();
+  const image = (_x: number, _y: number, key: string): object => {
+    const fake: FakeImage = {
+      key,
+      depth: 0,
+      visible: true,
+      position: [0, 0],
+      rotation: 0,
+      scale: 1,
+      destroyed: false,
+      depthCalls: 0,
+    };
+    images.push(fake);
+    const self: object = new Proxy(fake, {
+      get: (target, prop: string): unknown => {
+        if (prop === 'setDepth')
+          return (depth: number): object => {
+            target.depth = depth;
+            target.depthCalls += 1;
+            return self;
+          };
+        if (prop === 'setVisible')
+          return (visible: boolean): object => {
+            target.visible = visible;
+            return self;
+          };
+        if (prop === 'setPosition')
+          return (x: number, y: number): object => {
+            target.position = [x, y];
+            return self;
+          };
+        if (prop === 'setRotation')
+          return (rotation: number): object => {
+            target.rotation = rotation;
+            return self;
+          };
+        if (prop === 'setScale')
+          return (factor: number): object => {
+            target.scale = factor;
+            return self;
+          };
+        if (prop === 'setTexture')
+          return (next: string): object => {
+            target.key = next;
+            return self;
+          };
+        if (prop === 'destroy')
+          return (): void => {
+            target.destroyed = true;
+          };
+        return (): object => self;
+      },
+    });
+    return self;
+  };
+  const screen = { zoom: 0.5 };
+  const scene = {
+    scale: screen,
+    textures: {
+      addCanvas: (key: string): void => void keys.add(key),
+      remove: (key: string): void => void keys.delete(key),
+    },
+    add: { image },
+  };
+  return { rider: new Rider(scene as never), images, keys, screen };
+};
+
+const [start] = buildTrack({ ...TRACK_START, pieces: [] });
+if (!start) throw new Error('no start node');
+const seated = deckFigure(start, view.scale);
+const parts = seated.kind === 'standing' ? undefined : seated.parts;
+if (!parts) throw new Error('no parts');
+
+const shown = (images: FakeImage[]): [string, number][] => images.filter((i) => i.visible).map((i) => [i.key, i.depth]);
+
+class FakePath {
+  ellipse(): void {
+    return;
+  }
+}
+
+beforeEach(() => {
+  vi.stubGlobal('document', {
+    createElement: (): object => ({
+      getContext: (): object => ({
+        scale: vi.fn(),
+        setTransform: vi.fn(),
+        clearRect: vi.fn(),
+        translate: vi.fn(),
+        fill: vi.fn(),
+        stroke: vi.fn(),
+      }),
+    }),
+  });
+  vi.stubGlobal('Path2D', FakePath);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('Rider', () => {
+  it('layers the rider between the track walls while seated and above them once off the slide', () => {
+    expect(RIDER_DEPTH.seated).toBeGreaterThan(DEPTH.trackBack);
+    expect(RIDER_DEPTH.seated).toBeLessThan(DEPTH.trackFront);
+    for (const depth of [RIDER_DEPTH.ragdoll, RIDER_DEPTH.standing]) {
+      expect(depth).toBeGreaterThan(DEPTH.trackFront);
+      expect(depth).toBeLessThan(0);
+    }
+  });
+
+  it('shows the parts for a seated or ragdoll figure and only the standing art after a landing', () => {
+    const { rider, images } = setup();
+    rider.draw(seated, view);
+    expect(shown(images)).toEqual(DRAW_ORDER.map((n) => [`rider:${n}`, RIDER_DEPTH.seated]));
+
+    rider.draw({ kind: 'ragdoll', parts }, view);
+    expect(shown(images)).toEqual(
+      DRAW_ORDER.map((n) => [n === 'head' ? 'rider:headSurprised' : `rider:${n}`, RIDER_DEPTH.ragdoll]),
+    );
+
+    const standing: Figure = { kind: 'standing', at: start };
+    rider.draw(standing, view);
+    expect(shown(images)).toEqual([['rider:standing', RIDER_DEPTH.standing]]);
+  });
+
+  it('places and turns each part with its pose', () => {
+    const { rider, images } = setup();
+    rider.draw(seated, view);
+    DRAW_ORDER.forEach((name, i) => {
+      const { x, y } = view.toScreen(parts[name]);
+      expect(images[i]?.position).toEqual([x, y]);
+      expect(images[i]?.rotation).toBe(-parts[name].angle);
+    });
+    rider.draw({ kind: 'standing', at: start }, view);
+    const feet = view.toScreen(start);
+    expect(images.at(-1)?.position).toEqual([feet.x, feet.y]);
+  });
+
+  it('scales the art with the rider radius, down to its floor', () => {
+    const { rider, images } = setup();
+    const scaleAt = (scale: number): number => {
+      rider.draw(seated, { ...view, scale });
+      return images[0]?.scale ?? 0;
+    };
+    expect(scaleAt(60) / scaleAt(30)).toBeCloseTo(riderRadius(60) / riderRadius(30), 9);
+    expect(scaleAt(10)).toBe(scaleAt(20));
+    expect(scaleAt(MAX_BUILD_SCALE)).toBeCloseTo(1 / 2, 9);
+  });
+
+  it('bakes the art once and removes it on destroy', () => {
+    const { rider, images, keys } = setup();
+    rider.draw(seated, view);
+    rider.draw(seated, view);
+    expect(images).toHaveLength(DRAW_ORDER.length + 1);
+    expect(keys.size).toBe(7);
+    rider.destroy();
+    expect(keys.size).toBe(0);
+  });
+
+  it('sets the part depths only when the figure kind changes', () => {
+    const { rider, images } = setup();
+    const calls = (): number[] => images.slice(0, DRAW_ORDER.length).map((i) => i.depthCalls);
+    rider.draw(seated, view);
+    rider.draw(seated, view);
+    expect(calls()).toEqual(DRAW_ORDER.map(() => 1));
+    rider.draw({ kind: 'ragdoll', parts }, view);
+    rider.draw({ kind: 'ragdoll', parts }, view);
+    expect(calls()).toEqual(DRAW_ORDER.map(() => 2));
+  });
+
+  it('bakes again for a new pixel ratio and destroys the old images', () => {
+    const { rider, images, keys, screen } = setup();
+    rider.draw(seated, view);
+    const old = [...images];
+    screen.zoom = 0.25;
+    rider.draw(seated, view);
+    const fresh = images.slice(old.length);
+    expect(keys.size).toBe(7);
+    expect(old.every((i) => i.destroyed)).toBe(true);
+    expect(fresh).toHaveLength(old.length);
+    expect(fresh.some((i) => i.destroyed)).toBe(false);
+    expect(shown(fresh.slice(0, DRAW_ORDER.length))).toEqual(DRAW_ORDER.map((n) => [`rider:${n}`, RIDER_DEPTH.seated]));
+  });
+});

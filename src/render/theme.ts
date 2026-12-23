@@ -20,6 +20,12 @@ export const PALETTE = {
   arm: 0xe08a00,
   legs: 0x2b3f73,
   head: 0xffc59b,
+  helmetBand: 0xb3261e,
+  helmetShine: 0xff9b93,
+  hair: 0x6b4326,
+  cheek: 0xff9d7d,
+  tongue: 0xff7a6b,
+  shade: 0x101830,
 } as const;
 
 // sizes shared by the drawn UI; dp, like the layout
