@@ -9,7 +9,6 @@ const config: CapacitorConfig = {
     webContentsDebuggingEnabled: process.env.SLIDE_WEBVIEW_DEBUG === '1',
   },
   plugins: {
-    SplashScreen: { launchFadeOutDuration: 200 },
     SystemBars: { hidden: true },
   },
 };
