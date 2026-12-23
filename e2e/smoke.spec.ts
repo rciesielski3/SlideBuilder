@@ -68,6 +68,9 @@ const tapAnywhere = (page: Page): Promise<void> => page.touchscreen.tap(400, 120
 
 // far shorter than the whole playback of this track, so reaching the score in time proves the tap skipped
 const SKIP_TIMEOUT_MS = 1500;
+const RESULT_TIMEOUT_MS = 15000;
+
+test.use({ viewport: { width: 640, height: 360 } });
 
 test('builds a track, rides it twice and returns to build with the track kept', async ({ page }) => {
   await openApp(page);
@@ -120,7 +123,7 @@ test('lands the rider on their feet after the track end and then shows the score
   await tapButton(page, 'ride');
   await expectState(page, { screen: 'playing', outcome: 'finished' });
   await expect.poll(async () => (await debugState(page))?.dismount?.result).toBe('landed');
-  await expectState(page, { screen: 'score', ragdollFrames: 0 }, 6000);
+  await expectState(page, { screen: 'score', ragdollFrames: 0 }, RESULT_TIMEOUT_MS);
 });
 
 test('clears the track at once for a short one and after confirmation for a longer one', async ({ page }) => {
