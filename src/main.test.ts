@@ -75,6 +75,7 @@ beforeEach(async () => {
     fonts: fakeFonts,
     getElementById: (id: string): unknown => (id === 'game' ? host : null),
   });
+  vi.stubGlobal('navigator', { languages: ['pl-PL', 'en-US'] });
   vi.stubGlobal('window', { devicePixelRatio: 2.625, screen: { width: 914, height: 412 } });
   vi.stubGlobal(
     'ResizeObserver',
@@ -139,6 +140,17 @@ describe('app bootstrap', () => {
   it('shows the exit hint for exactly as long as a second press can exit', () => {
     backOptions().onHint();
     expect(mocks.emit).toHaveBeenCalledWith(HINT_EVENT, STRINGS.exitHint, backOptions().windowMs);
+  });
+
+  it('shows the exit hint in English when the system language is not Polish', async () => {
+    vi.stubGlobal('navigator', { languages: ['en-GB'] });
+    vi.resetModules();
+    await import('./main');
+    await vi.waitFor(() => {
+      expect(mocks.registerBackToExit).toHaveBeenCalledTimes(2);
+    });
+    mocks.registerBackToExit.mock.calls[1]?.[0].onHint();
+    expect(mocks.emit).toHaveBeenCalledWith(HINT_EVENT, 'Press back again to exit', 2000);
   });
 
   it('lets the menu scene consume the back press first while the menu is on screen', () => {

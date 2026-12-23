@@ -1,0 +1,82 @@
+import { getLocale, type Locale } from './locale';
+
+type Category = 'one' | 'few' | 'many' | 'other';
+type Template = string | Readonly<Partial<Record<Category, string>>>;
+type Param = string | number;
+
+const entry = (pl: Template, en: Template): Readonly<Record<Locale, Template>> => ({ pl, en });
+
+export const UI_STRINGS = {
+  title: entry('Slide Builder', 'Slide Builder'),
+  play: entry('Graj', 'Play'),
+  worlds: entry('Światy', 'Worlds'),
+  soon: entry('Wkrótce', 'Coming soon'),
+  settings: entry('Ustawienia', 'Settings'),
+  ok: entry('OK', 'OK'),
+  exitHint: entry('Naciśnij wstecz jeszcze raz, aby wyjść', 'Press back again to exit'),
+  build: entry('Popraw tor', 'Fix track'),
+  levels: entry('Poziomy', 'Levels'),
+  next: entry('Dalej', 'Next'),
+  clearPrompt: entry('Wyczyścić cały tor?', 'Clear the whole track?'),
+  confirm: entry('Wyczyść', 'Clear'),
+  cancel: entry('Anuluj', 'Cancel'),
+  speedUnit: entry('km/h', 'km/h'),
+  hopCue: entry('Hop! +{bonus}', 'Hop! +{bonus}'),
+  dismountCue: entry('Na nogi! +{bonus}', 'On your feet! +{bonus}'),
+  'goal.finish': entry('Dojedź do mety', 'Reach the finish'),
+  'goal.minHops': entry(
+    { one: 'Zrób {n} hop', few: 'Zrób {n} hopy', many: 'Zrób {n} hopów' },
+    { one: 'Do {n} hop', other: 'Do {n} hops' },
+  ),
+  'goal.minTopSpeed': entry('Rozpędź się do {value} km/h', 'Hit {value} km/h'),
+  'goal.landOnFeet': entry('Stań na nogach', 'Land on your feet'),
+  'goal.maxTime': entry('Zmieść się w {value} s', 'Finish in {value} s'),
+  'goal.minScore': entry(
+    { one: 'Zdobądź {n} punkt', few: 'Zdobądź {n} punkty', many: 'Zdobądź {n} punktów' },
+    { one: 'Score {n} point', other: 'Score {n} points' },
+  ),
+  'goal.finish.short': entry('Meta', 'Finish'),
+  'goal.minHops.short': entry(
+    { one: '{n} hop', few: '{n} hopy', many: '{n} hopów' },
+    { one: '{n} hop', other: '{n} hops' },
+  ),
+  'goal.minTopSpeed.short': entry('{value} km/h', '{value} km/h'),
+  'goal.landOnFeet.short': entry('Na nogi', 'On feet'),
+  'goal.maxTime.short': entry('{value} s', '{value} s'),
+  'goal.minScore.short': entry('{n} pkt', '{n} pts'),
+  'outcome.finished': entry('Meta!', 'Finish!'),
+  'outcome.flew-off': entry('Wywrotka!', 'Wipeout!'),
+  'outcome.stalled': entry('Bez ruchu', 'Stalled'),
+  'outcome.timeout': entry('Koniec czasu', "Time's up"),
+  'banner.reward': entry('Nowa nagroda: {name}', 'New reward: {name}'),
+  'banner.unlock': entry('Odblokowano świat: {name}', 'World unlocked: {name}'),
+} as const satisfies Readonly<Record<string, Readonly<Record<Locale, Template>>>>;
+
+export type UiKey = keyof typeof UI_STRINGS;
+
+const category = (locale: Locale, n: number): Category => {
+  if (n === 1) return 'one';
+  if (locale === 'en') return 'other';
+  const lastTwo = n % 100;
+  const last = n % 10;
+  return last >= 2 && last <= 4 && (lastTwo < 12 || lastTwo > 14) ? 'few' : 'many';
+};
+
+export const formatNumber = (n: number, locale: Locale = getLocale()): string =>
+  locale === 'pl' ? String(n).replace('.', ',') : String(n);
+
+export const templateTexts = (template: Template): readonly string[] =>
+  typeof template === 'string' ? [template] : Object.values(template);
+
+export const t = (key: UiKey, params: Readonly<Record<string, Param>> = {}): string => {
+  const locale = getLocale();
+  const template: Template = UI_STRINGS[key][locale];
+  const text =
+    typeof template === 'string'
+      ? template
+      : (template[category(locale, Number(params.n))] ?? template.other ?? template.many ?? '');
+  return text.replace(/\{(\w+)\}/g, (placeholder, name: string) => {
+    const value = params[name];
+    return value === undefined ? placeholder : typeof value === 'number' ? formatNumber(value, locale) : value;
+  });
+};

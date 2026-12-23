@@ -394,7 +394,7 @@ test.describe('result banners', () => {
   test('crossing 16 stars unlocks world 2 and grants the reward once', async ({ page }) => {
     await seedProgress(page, threeStars(FIRST_FIVE), ['skin:cap']);
     await playLevel(page, 5);
-    expect(await bannerTexts(page)).toEqual(['Nowa nagroda: bluza', 'Odblokowano świat: Park']);
+    expect(await bannerTexts(page)).toEqual(['Nowa nagroda: Bluza z kapturem', 'Odblokowano świat: Park']);
 
     await tapButton(page, 'build');
     await expectState(page, { screen: 'build' });
@@ -422,7 +422,7 @@ test.describe('result banners', () => {
   test('a world already open at 16 stars is not announced again', async ({ page }) => {
     await seedProgress(page, { ...threeStars(FIRST_FIVE), 'w1-l06': 1 }, ['skin:cap']);
     await playLevel(page, 5);
-    expect(await bannerTexts(page)).toEqual(['Nowa nagroda: bluza']);
+    expect(await bannerTexts(page)).toEqual(['Nowa nagroda: Bluza z kapturem']);
   });
 
   test('a zero-star result on a rewarded level shows no banners and grants nothing', async ({ page }) => {

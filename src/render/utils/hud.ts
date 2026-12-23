@@ -42,7 +42,7 @@ export const resultBanners = ({
   unlockedWorlds,
 }: Pick<GameState, 'newRewards' | 'unlockedWorlds'>): string[] => [
   ...newRewards.slice(0, 1).map(STRINGS.rewardBanner),
-  ...(unlockedWorlds.length > 0 ? [STRINGS.unlockBanner(unlockedWorlds.map((w) => w.name))] : []),
+  ...(unlockedWorlds.length > 0 ? [STRINGS.unlockBanner(unlockedWorlds.map(STRINGS.worldName))] : []),
 ];
 
 export const hudText = (state: FlowState, banners: readonly string[] = []): Hud => {
@@ -59,7 +59,7 @@ export const hudText = (state: FlowState, banners: readonly string[] = []): Hud 
   if (state.screen === 'score') {
     const result = {
       outcome: ride.outcome,
-      outcomeLabel: STRINGS.outcome[ride.outcome],
+      outcomeLabel: STRINGS.outcome(ride.outcome),
       score: String(score),
       stars: state.evaluation.stars,
       banners,
