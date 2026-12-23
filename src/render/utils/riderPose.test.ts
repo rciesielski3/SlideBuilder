@@ -22,6 +22,7 @@ import {
   DRAW_ORDER,
   figureAt,
   riderRadius,
+  ragdollParts,
   rideMotion,
   seatedParts,
   type Figure,
@@ -107,6 +108,17 @@ describe('rideMotion', () => {
     const early = motion(0.4);
     const late = motion(ride.time - (ride.dismount?.result === 'landed' ? ride.dismount.airtime : 0) - 0.05);
     expect(late.torso).toBeGreaterThan(early.torso + 0.1);
+  });
+
+  it('balances the torso against the way the track bends', () => {
+    const [, ride] = rideOn({ pieces: ['straight', 'straight', 'straight'] });
+    const bent = (rate: number): RideResult => ({
+      ...ride,
+      samples: ride.samples.map((s) => ({ ...s, heading: s.heading + rate * s.t })),
+    });
+    const torso = (rate: number): number => rideMotion(bent(rate))(0.8).torso;
+    expect(torso(1)).toBeLessThan(torso(0) - 0.05);
+    expect(torso(-1)).toBeGreaterThan(torso(0) + 0.05);
   });
 
   it('throws the arms out and up in the air', () => {
@@ -206,15 +218,41 @@ describe('figureAt', () => {
     });
   });
 
-  it('has almost no offset left 0.25 s into the crash', () => {
+  it.each([
+    ['a fly-off', FLY_OFF],
+    ['a fast dismount that fell', FELL],
+  ])('moves no part faster than %s flies across the handover', (_, pieces) => {
+    const { nodes, ride } = run(pieces);
+    const input = figureOf(ride, crashOf(nodes, ride));
+    const step = 1 / 60;
+    const speed = Math.hypot(ride.exitVelocity.x, ride.exitVelocity.y);
+    const jump = largestJump(partsOf(drawn(input, ride.time - step)), partsOf(drawn(input, ride.time + step)));
+    expect(jump).toBeLessThan(speed * step * 2 + 0.15);
+  });
+
+  it('has about a tenth of the handover offset left after 0.25 s', () => {
     const { nodes, ride } = run(FELL);
     const crash = crashOf(nodes, ride);
-    const input = figureOf(ride, crash);
-    const playback = playbackAt(ride, crash, ride.time + 0.25);
-    const at = partsOf(figureAt(input, playback, ride.time + 0.25, 0, SCALE));
-    const other = partsOf(figureAt(input, playback, ride.time + 0.25, 1, SCALE));
-    expect(largestJump(at, other)).toBeLessThan(0.12);
-    expect(largestJump(partsOf(drawn(input, ride.time)), partsOf(drawn(input, ride.time, 1)))).toBeGreaterThan(0.12);
+    const last = ride.samples.at(-1);
+    const frame = crash.frames.find(({ t }) => t >= 0.25);
+    if (!last || !frame) throw new Error('crash too short');
+    const from = seatedParts(last, rideMotion(ride)(ride.time), SCALE);
+    const offsetAt = (t: number): number =>
+      largestJump(
+        ragdollParts(crash, frame.pose, t, from, SCALE),
+        ragdollParts(crash, frame.pose, Number.POSITIVE_INFINITY, from, SCALE),
+      );
+    expect(offsetAt(0)).toBeGreaterThan(0.1);
+    expect(offsetAt(0.25) / offsetAt(0)).toBeLessThan(0.11);
+  });
+
+  it('tilts the ragdoll head relative to the first crash frame', () => {
+    const { nodes, ride } = run(FLY_OFF);
+    const crash = crashOf(nodes, ride);
+    const settled = partsOf(drawn(figureOf(ride, crash), Number.POSITIVE_INFINITY));
+    const tilt = (crash.frames.at(-1)?.pose.head.angle ?? 0) - (crash.frames[0]?.pose.head.angle ?? 0);
+    expect(Math.abs(tilt)).toBeGreaterThan(0.1);
+    expect(settled.head.angle).toBeCloseTo(tilt, 9);
   });
 
   it('never draws the ragdoll under the ground', () => {

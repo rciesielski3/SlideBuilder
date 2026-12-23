@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildTrack, TRACK_START } from '../core';
+import { DEPTH } from './backdrop';
 import { Rider, RIDER_DEPTH } from './rider';
 import { deckFigure, DRAW_ORDER, type Figure } from './utils/riderPose';
 import type { ViewTransform } from './utils/view';
@@ -89,11 +90,10 @@ afterEach(() => {
 
 describe('Rider', () => {
   it('layers the rider between the track walls while seated and above them once off the slide', () => {
-    // the track images sit at -3 and -2, the HUD graphics at 0
-    expect(RIDER_DEPTH.seated).toBeGreaterThan(-3);
-    expect(RIDER_DEPTH.seated).toBeLessThan(-2);
+    expect(RIDER_DEPTH.seated).toBeGreaterThan(DEPTH.trackBack);
+    expect(RIDER_DEPTH.seated).toBeLessThan(DEPTH.trackFront);
     for (const depth of [RIDER_DEPTH.ragdoll, RIDER_DEPTH.standing]) {
-      expect(depth).toBeGreaterThan(-2);
+      expect(depth).toBeGreaterThan(DEPTH.trackFront);
       expect(depth).toBeLessThan(0);
     }
   });

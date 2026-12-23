@@ -34,7 +34,15 @@ import { jointsOf, trackBox, trackStale, type TrackKey } from './utils/trackLaye
 import { trackStroke } from './utils/trackStroke';
 import type { Size, ViewTransform } from './utils/view';
 
-const DEPTH = { sun: -9.95, planes: -10, ground: -9.3, tower: -4, props: -3.5, trackBack: -3, trackFront: -2 } as const;
+export const DEPTH = {
+  sun: -9.95,
+  planes: -10,
+  ground: -9.3,
+  tower: -4,
+  props: -3.5,
+  trackBack: -3,
+  trackFront: -2,
+} as const;
 const MAX_TRACK_PIXELS = 3_000_000;
 // the ground band sits under the stage band, overlapping it so no seam shows between them
 const GROUND_OVERLAP_DP = 4;
