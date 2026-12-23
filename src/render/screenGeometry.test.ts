@@ -3,7 +3,8 @@ import { freshProgress, type WorldDef } from '../core';
 import { TEST_WORLD } from './testFixtures';
 import { cardLayout, confirmLayout } from './utils/layout';
 import { HOME } from './utils/menuFlow';
-import { layerIcons, layerTexts, menuView, type MenuLayer } from './utils/menuView';
+import type { MenuLayer } from './ui/types';
+import { layerIcons, layerTexts, menuView } from './utils/menuView';
 
 // explicit numbers, so a change to the shared screen templates cannot move a screen unnoticed
 const PINNED: Readonly<Record<string, readonly string[]>> = {

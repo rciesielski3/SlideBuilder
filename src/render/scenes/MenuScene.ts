@@ -7,7 +7,8 @@ import { dpSize, ratioOf, toDp } from '../utils/density';
 import { css, PALETTE, TEXT_SIZE, textStyle } from '../theme';
 import { HINT_EVENT } from './RideScene';
 import { handlesBack, type MenuEvent } from '../utils/menuFlow';
-import { layerTexts, menuView, tapEvent, type MenuLayer, type TextSpec } from '../utils/menuView';
+import type { MenuLayer, TextSpec } from '../ui/types';
+import { hitItem, layerTexts, menuView, tapEvent } from '../utils/menuView';
 import type { Navigator } from '../utils/navigator';
 import { isTap } from '../utils/tap';
 import type { Size } from '../utils/view';
@@ -138,9 +139,7 @@ export class MenuScene extends Phaser.Scene {
 
   private readonly handlePress = (pointer: Phaser.Input.Pointer): void => {
     const { x, y } = toDp(pointer, this.scale);
-    const hit = (this.view.overlay ?? this.view.base).items.find(
-      ({ rect }) => x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height,
-    );
+    const hit = hitItem(this.view, { x, y });
     this.pressed = hit?.event ? hit.id : undefined;
     if (this.pressed) this.render();
   };

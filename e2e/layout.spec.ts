@@ -10,7 +10,8 @@ import { STRINGS } from '../src/render/strings';
 import { FONT_FAMILY, TEXT_SIZE } from '../src/render/theme';
 import { FONT_SAMPLE, UI_FONT } from '../src/render/utils/fonts';
 import { HOME, type MenuState } from '../src/render/utils/menuFlow';
-import { menuView, layerTexts, type MenuLayer, type TextSpec } from '../src/render/utils/menuView';
+import type { MenuLayer, TextSpec } from '../src/render/ui/types';
+import { menuView, layerTexts } from '../src/render/utils/menuView';
 import { cardLayout, confirmLayout, hudLayout, outcomeRow, type Rect } from '../src/render/utils/layout';
 
 const screen = { width: 640, height: 360 };

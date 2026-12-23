@@ -1,6 +1,7 @@
 import type { Goal, Outcome, PieceKind, Point } from '../core';
 import { vectors, type Gfx } from './draw';
 import { PALETTE, UI } from './theme';
+import { drawDialog } from './ui/dialog';
 import { drawFace, faded } from './ui/face';
 import { mix } from './utils/colour';
 import type { ButtonId } from './utils/flow';
@@ -24,9 +25,6 @@ const STAR: [number, number][] = [
 ];
 const STAR_SCALE = 0.75;
 const RING_RADIUS = 7;
-const RADIUS = 14;
-const PANEL_ALPHA = 0.75;
-const BACKDROP_ALPHA = 0.55;
 const DISABLED_ALPHA = UI.disabledStrength;
 const ICON_SIZE = 48;
 
@@ -44,7 +42,7 @@ export interface ButtonLook {
 }
 
 export const drawPanel = (gfx: Gfx, { x, y, width, height }: Rect): void => {
-  gfx.fillStyle(PALETTE.surface, PANEL_ALPHA).fillRoundedRect(x, y, width, height, RADIUS);
+  gfx.fillStyle(PALETTE.surface, UI.panelAlpha).fillRoundedRect(x, y, width, height, UI.radius);
 };
 
 export const drawStrips = (gfx: Gfx, strips: readonly Rect[]): void => {
@@ -163,11 +161,6 @@ const drawOutcome = (gfx: Gfx, outcome: Outcome, centre: Point): void => {
   }
 };
 
-export const drawModal = (gfx: Gfx, screen: Size, { x, y, width, height }: Rect): void => {
-  gfx.fillStyle(PALETTE.ink, BACKDROP_ALPHA).fillRect(0, 0, screen.width, screen.height);
-  gfx.fillStyle(PALETTE.surface, 1).fillRoundedRect(x, y, width, height, RADIUS);
-};
-
 export interface CardResult {
   readonly outcome: Outcome;
   readonly stars: number;
@@ -196,7 +189,7 @@ export const drawCard = (
   result: CardResult,
   icon: Point,
 ): void => {
-  drawModal(gfx, screen, card);
+  drawDialog(gfx, screen, card);
   drawOutcome(gfx, result.outcome, icon);
   stars.forEach((centre, i) => {
     drawStar(gfx, centre, i < result.stars);
@@ -210,7 +203,7 @@ export const drawCard = (
 };
 
 export const drawConfirm = (gfx: Gfx, screen: Size, { card }: ConfirmLayout): void => {
-  drawModal(gfx, screen, card);
+  drawDialog(gfx, screen, card);
 };
 
 export const drawGoalIcon = (gfx: Gfx, goal: Goal, centre: Point): void => {

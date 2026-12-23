@@ -4,7 +4,8 @@ import { freshProgress, type Progress, type WorldDef } from '../../core';
 import { STRINGS } from '../strings';
 import { TEST_WORLD } from '../testFixtures';
 import { HOME } from './menuFlow';
-import { layerTexts, menuView, tapEvent, type MenuItem } from './menuView';
+import type { MenuItem } from '../ui/types';
+import { hitItem, layerTexts, menuView, tapEvent } from './menuView';
 
 const screen = { width: 640, height: 360 };
 const safe = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -59,6 +60,16 @@ describe('home view', () => {
     const view = menuView({ screen: 'home', settingsOpen: true }, worlds, freshProgress(), screen, safe);
     const gear = byId(menuView(HOME, worlds, freshProgress(), screen, safe).base.items, 'settings');
     expect(tapEvent(view, { x: gear.rect.x + 1, y: gear.rect.y + 1 })).toBeUndefined();
+  });
+});
+
+describe('hit test', () => {
+  it('finds the item under the point, the panel in front first, and nothing outside any item', () => {
+    const view = menuView({ screen: 'home', settingsOpen: true }, worlds, freshProgress(), screen, safe);
+    const close = byId(view.overlay?.items ?? [], 'close');
+    expect(hitItem(view, { x: close.rect.x + 1, y: close.rect.y + 1 })?.id).toBe('close');
+    expect(hitItem(view, { x: close.rect.x + close.rect.width, y: close.rect.y })).toBeUndefined();
+    expect(hitItem(view, { x: -1, y: -1 })).toBeUndefined();
   });
 });
 

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Goal, Outcome } from '../core';
-import type { Gfx } from './draw';
 import { drawButtons, drawCard, drawGoalIcon } from './drawHud';
+import { recordCalls } from './testFixtures';
 import { PALETTE, UI } from './theme';
 import { faded } from './ui/face';
 import type { ButtonId } from './utils/flow';
@@ -11,22 +11,7 @@ vi.mock('phaser', () => ({ Math: { Vector2: Object } }));
 
 const screen = { width: 844, height: 390 };
 
-const record = (draw: (gfx: Gfx) => void): unknown[][] => {
-  const calls: unknown[][] = [];
-  const gfx: object = new Proxy(
-    {},
-    {
-      get:
-        (_target, name) =>
-        (...args: unknown[]): object => {
-          calls.push([name, ...args]);
-          return gfx;
-        },
-    },
-  );
-  draw(gfx as Gfx);
-  return calls;
-};
+const record = recordCalls;
 
 const cardCalls = (outcome: Outcome): unknown[][] =>
   record((gfx) => {
