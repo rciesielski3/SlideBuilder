@@ -9,6 +9,7 @@ import { publishState } from '../debugState';
 import { drawItems, drawOverlay } from '../drawMenu';
 import { paintPreview } from '../paintPreview';
 import { Rider } from '../rider';
+import { Sheet } from '../sheet';
 import { dpSize, ratioOf, toDp } from '../utils/density';
 import { css, PALETTE, TEXT_SIZE, textStyle, UI } from '../theme';
 import { HINT_EVENT } from './RideScene';
@@ -53,9 +54,7 @@ export class MenuScene extends Phaser.Scene {
   private safeArea: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
   private gfx: Phaser.GameObjects.Graphics | undefined;
   private overlay: Phaser.GameObjects.Graphics | undefined;
-  // WebGL tessellates a Graphics again on every frame, so the cards are baked into one texture per state change
-  private sheet:
-    { readonly texture: Phaser.Textures.DynamicTexture; readonly image: Phaser.GameObjects.Image } | undefined;
+  private sheet: Sheet | undefined;
   private backdrop: Backdrop | undefined;
   private rider: Rider | undefined;
   private hint: Phaser.GameObjects.Text | undefined;
@@ -79,7 +78,7 @@ export class MenuScene extends Phaser.Scene {
     this.rider = new Rider(this);
     this.gfx = this.make.graphics({}, false);
     this.overlay = this.make.graphics({}, false);
-    this.sheet = undefined;
+    this.sheet = new Sheet(this, 'sheet', DEPTH.sheet);
     this.hint = this.add
       .text(0, 0, '', { ...textStyle(TEXT_SIZE.label, PALETTE.star, ratioOf(this.scale)), align: 'center' })
       .setStroke(css(PALETTE.surface), HINT_STROKE)
@@ -106,7 +105,7 @@ export class MenuScene extends Phaser.Scene {
       for (const key of this.baked) this.textures.remove(key);
       this.gfx?.destroy();
       this.overlay?.destroy();
-      if (this.sheet) this.textures.remove(this.sheet.texture);
+      this.sheet?.destroy();
       this.sheet = undefined;
       this.previews.clear();
       this.baked.clear();
@@ -206,27 +205,6 @@ export class MenuScene extends Phaser.Scene {
     return shown;
   }
 
-  private bake(entries: readonly Phaser.GameObjects.GameObject[]): void {
-    const { width, height } = this.scale;
-    const ratio = ratioOf(this.scale);
-    const sheet = this.sheet ?? this.makeSheet(width, height);
-    this.sheet = sheet;
-    sheet.texture.setSize(width, height, false);
-    sheet.texture.camera.setOrigin(0, 0).setZoom(ratio);
-    sheet.texture
-      .clear()
-      .draw([...entries])
-      .render();
-    sheet.image.setScale(1 / ratio);
-  }
-
-  private makeSheet(width: number, height: number): NonNullable<MenuScene['sheet']> {
-    const key = sceneKey(this, 'sheet');
-    const texture = this.textures.addDynamicTexture(key, width, height, false);
-    if (!texture) throw new Error(`texture ${key} already exists`);
-    return { texture, image: this.add.image(0, 0, texture).setOrigin(0, 0).setDepth(DEPTH.sheet) };
-  }
-
   private render(): void {
     const { gfx, overlay } = this;
     if (!gfx || !overlay) return;
@@ -238,7 +216,7 @@ export class MenuScene extends Phaser.Scene {
     drawItems(gfx, view.base, screen, this.pressed);
     const previews = this.placePreviews(view.base.items);
     drawOverlay(overlay, view.base, this.pressed);
-    this.bake([gfx, ...previews, overlay]);
+    this.sheet?.bake([gfx, ...previews, overlay]);
     this.placeTexts(view.base);
     this.hint?.setPosition(screen.width / 2, screen.height - this.safeArea.bottom - HINT_Y_FROM_BOTTOM);
     this.publish(view);
