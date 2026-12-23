@@ -17,7 +17,7 @@ export interface TextSpec {
 export type IconSpec =
   | { readonly kind: 'star'; readonly at: Point; readonly filled: boolean }
   | { readonly kind: 'switch'; readonly at: Point; readonly on: boolean }
-  | { readonly kind: 'lock' | 'gear' | 'back' | 'chevron'; readonly at: Point };
+  | { readonly kind: 'lock' | 'back' | 'chevron'; readonly at: Point };
 
 export type ItemLook = 'button' | 'card' | 'locked' | 'soon' | 'selected' | 'row';
 
@@ -35,7 +35,6 @@ export interface MenuItem {
 }
 
 export interface MenuLayer {
-  readonly card?: Rect;
   readonly items: readonly MenuItem[];
   readonly texts: readonly TextSpec[];
   readonly icons: readonly IconSpec[];
@@ -43,5 +42,4 @@ export interface MenuLayer {
 
 export interface MenuView {
   readonly base: MenuLayer;
-  readonly overlay?: MenuLayer;
 }

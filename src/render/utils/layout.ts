@@ -45,7 +45,6 @@ const PLAY_WIDTH = 240;
 const WORLD_CARD_MAX = { width: 220, height: 200 };
 const LEVEL_COLUMNS = 5;
 const LEVEL_CELL_MAX_HEIGHT = 140;
-const SETTINGS_HEIGHT = 200;
 
 export interface Rect extends Point, Size {}
 
@@ -319,19 +318,11 @@ export interface HeaderLayout {
 export interface HomeLayout {
   readonly title: Rect;
   readonly play: Rect;
-  readonly settings: Rect;
 }
 
 export interface MenuGridLayout {
   readonly header: HeaderLayout;
   readonly slots: readonly Rect[];
-}
-
-export interface SettingsLayout {
-  readonly card: Rect;
-  readonly title: Rect;
-  readonly body: Rect;
-  readonly ok: Rect;
 }
 
 const headerLayout = (screen: Size, safe: Insets): HeaderLayout => {
@@ -357,29 +348,7 @@ export const homeLayout = (screen: Size, safeArea: Insets): HomeLayout => {
     width: usable,
     height: play.y - safe.top - TOP_ROW_HEIGHT,
   };
-  const settings = {
-    x: screen.width - safe.right - TOP_ROW_HEIGHT,
-    y: safe.top,
-    width: TOP_ROW_HEIGHT,
-    height: TOP_ROW_HEIGHT,
-  };
-  return { title, play, settings };
-};
-
-export const settingsLayout = (screen: Size, safeArea: Insets): SettingsLayout => {
-  const card = modalRect(screen, safeArea, SETTINGS_HEIGHT);
-  const row = { x: card.x, width: card.width, height: TOP_ROW_HEIGHT };
-  return {
-    card,
-    title: { ...row, y: card.y + CARD_PADDING },
-    body: { ...row, y: card.y + CARD_PADDING + TOP_ROW_HEIGHT },
-    ok: {
-      x: card.x + CARD_PADDING,
-      y: card.y + card.height - CARD_PADDING - BUTTON_SIZE,
-      width: card.width - 2 * CARD_PADDING,
-      height: BUTTON_SIZE,
-    },
-  };
+  return { title, play };
 };
 
 const gridLayout = (

@@ -7,7 +7,7 @@ import { cardItem } from '../ui/card';
 import { buttonItem, centre, centred, withinCentre } from '../ui/items';
 import { screenHeader } from '../ui/screen';
 import type { IconSpec, MenuItem, MenuLayer, MenuView, TextSpec } from '../ui/types';
-import { homeLayout, levelSelectLayout, settingsLayout, worldMapLayout, type Rect } from './layout';
+import { homeLayout, levelSelectLayout, worldMapLayout, type Rect } from './layout';
 import type { MenuEvent, MenuState } from './menuFlow';
 import type { Size } from './view';
 
@@ -24,23 +24,10 @@ const CELL_ROWS = { number: 0.3, stars: 0.7 } as const;
 const EMPTY: MenuLayer = { items: [], texts: [], icons: [] };
 
 const homeView = (screen: Size, safe: Insets): MenuLayer => {
-  const { title, play, settings } = homeLayout(screen, safe);
+  const { title, play } = homeLayout(screen, safe);
   return {
-    items: [
-      buttonItem('play', play, { type: 'play' }, [withinCentre(STRINGS.play, TEXT_SIZE.body, play)]),
-      buttonItem('settings', settings, { type: 'settings' }, [], [{ kind: 'gear', at: centre(settings) }]),
-    ],
+    items: [buttonItem('play', play, { type: 'play' }, [withinCentre(STRINGS.play, TEXT_SIZE.body, play)])],
     texts: [withinCentre(STRINGS.title, TEXT_SIZE.score, title)],
-    icons: [],
-  };
-};
-
-const settingsView = (screen: Size, safe: Insets): MenuLayer => {
-  const { card, title, body, ok } = settingsLayout(screen, safe);
-  return {
-    card,
-    items: [buttonItem('close', ok, { type: 'closeSettings' }, [withinCentre(STRINGS.ok, TEXT_SIZE.body, ok)])],
-    texts: [withinCentre(STRINGS.settings, TEXT_SIZE.body, title), withinCentre(STRINGS.soon, TEXT_SIZE.label, body)],
     icons: [],
   };
 };
@@ -130,7 +117,7 @@ const levelCell = (
     id: `level:${String(index)}`,
     rect,
     state: unlocked ? 'available' : 'locked',
-    event: { type: 'level', index },
+    ...(unlocked && { event: { type: 'level', index } as const }),
     stars,
     texts: [centred(String(index + 1), TEXT_SIZE.body, rect, at(CELL_ROWS.number), colour)],
     icons: unlocked
@@ -171,7 +158,7 @@ export const menuView = (
 ): MenuView => {
   switch (state.screen) {
     case 'home':
-      return { base: homeView(screen, safe), ...(state.settingsOpen && { overlay: settingsView(screen, safe) }) };
+      return { base: homeView(screen, safe) };
     case 'worldMap':
       return { base: worldMapView(worlds, progress, screen, safe) };
     case 'levelSelect':
@@ -196,8 +183,6 @@ export const layerIcons = (layer: MenuLayer): readonly IconSpec[] => [
 ];
 
 export const hitItem = (view: MenuView, { x, y }: Point): MenuItem | undefined =>
-  (view.overlay ?? view.base).items.find(
-    ({ rect }) => x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height,
-  );
+  view.base.items.find(({ rect }) => x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height);
 
 export const tapEvent = (view: MenuView, at: Point): MenuEvent | undefined => hitItem(view, at)?.event;

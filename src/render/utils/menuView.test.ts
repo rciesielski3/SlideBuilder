@@ -37,38 +37,19 @@ afterEach(() => {
 });
 
 describe('home view', () => {
-  it('has a Play button and a gear and no settings panel', () => {
+  it('has only the Play button, so no button leads to an empty screen', () => {
     const view = menuView(HOME, worlds, freshProgress(), screen, safe);
-    expect(view.base.items.map((i) => i.id)).toEqual(['play', 'settings']);
+    expect(view.base.items.map((i) => i.id)).toEqual(['play']);
     expect(byId(view.base.items, 'play').texts[0]?.text).toBe(STRINGS.play);
-    expect(view.overlay).toBeUndefined();
-  });
-
-  it('opens a placeholder panel with a single button that closes it', () => {
-    const view = menuView({ screen: 'home', settingsOpen: true }, worlds, freshProgress(), screen, safe);
-    expect(view.overlay?.items.map((i) => i.id)).toEqual(['close']);
-    expect(layerTexts(view.overlay ?? view.base).map((t) => t.text)).toEqual([
-      STRINGS.settings,
-      STRINGS.soon,
-      STRINGS.ok,
-    ]);
-    const close = byId(view.overlay?.items ?? [], 'close');
-    expect(tapEvent(view, { x: close.rect.x + 1, y: close.rect.y + 1 })).toEqual({ type: 'closeSettings' });
-  });
-
-  it('does not forward taps to the buttons under the panel', () => {
-    const view = menuView({ screen: 'home', settingsOpen: true }, worlds, freshProgress(), screen, safe);
-    const gear = byId(menuView(HOME, worlds, freshProgress(), screen, safe).base.items, 'settings');
-    expect(tapEvent(view, { x: gear.rect.x + 1, y: gear.rect.y + 1 })).toBeUndefined();
   });
 });
 
 describe('hit test', () => {
-  it('finds the item under the point, the panel in front first, and nothing outside any item', () => {
-    const view = menuView({ screen: 'home', settingsOpen: true }, worlds, freshProgress(), screen, safe);
-    const close = byId(view.overlay?.items ?? [], 'close');
-    expect(hitItem(view, { x: close.rect.x + 1, y: close.rect.y + 1 })?.id).toBe('close');
-    expect(hitItem(view, { x: close.rect.x + close.rect.width, y: close.rect.y })).toBeUndefined();
+  it('finds the item under the point and nothing outside any item', () => {
+    const view = menuView(HOME, worlds, freshProgress(), screen, safe);
+    const play = byId(view.base.items, 'play');
+    expect(hitItem(view, { x: play.rect.x + 1, y: play.rect.y + 1 })?.id).toBe('play');
+    expect(hitItem(view, { x: play.rect.x + play.rect.width, y: play.rect.y })).toBeUndefined();
     expect(hitItem(view, { x: -1, y: -1 })).toBeUndefined();
   });
 });
@@ -144,9 +125,10 @@ describe('level select view', () => {
     expect(cell.icons.map((i) => (i.kind === 'star' ? i.filled : i.kind))).toEqual([true, true, false]);
   });
 
-  it('locks a level until the one before has a star', () => {
+  it('locks a level until the one before has a star, without a tap event while locked', () => {
     const fresh = byId(items(select), 'level:1');
     expect(fresh.look).toBe('locked');
+    expect(fresh.event).toBeUndefined();
     expect(fresh.icons.map((i) => i.kind)).toEqual(['lock']);
     expect(byId(items(select, progressOf({ t1: 1 })), 'level:1').look).toBe('card');
   });

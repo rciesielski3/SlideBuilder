@@ -55,12 +55,6 @@ export const STRINGS = {
   get soon(): string {
     return t('soon');
   },
-  get settings(): string {
-    return t('settings');
-  },
-  get ok(): string {
-    return t('ok');
-  },
   get exitHint(): string {
     return t('exitHint');
   },

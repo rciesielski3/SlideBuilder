@@ -276,8 +276,8 @@ test('returns to the level select with Levels, keeps the earned stars and opens 
 test.describe('menus', () => {
   test('walks home, world map and level select, and starts level 1 in the ride scene', async ({ page }) => {
     await page.goto('/');
-    await expectMenu(page, { scene: 'menu', screen: 'home', settingsOpen: false });
-    expect((await menuState(page))?.items.map((i) => i.id)).toEqual(['play', 'settings']);
+    await expectMenu(page, { scene: 'menu', screen: 'home' });
+    expect((await menuState(page))?.items.map((i) => i.id)).toEqual(['play']);
 
     await tapMenu(page, 'play');
     await expectMenu(page, { screen: 'worldMap' });
@@ -291,16 +291,6 @@ test.describe('menus', () => {
     await tapButton(page, 'straight');
     await tapButton(page, 'ride');
     await expectState(page, { screen: 'playing' });
-  });
-
-  test('opens a placeholder from the gear and closes it again', async ({ page }) => {
-    await page.goto('/');
-    await expectMenu(page, { screen: 'home' });
-    await tapMenu(page, 'settings');
-    await expectMenu(page, { screen: 'home', settingsOpen: true });
-    expect((await menuState(page))?.items.map((i) => i.id)).toEqual(['close']);
-    await tapMenu(page, 'close');
-    await expectMenu(page, { screen: 'home', settingsOpen: false });
   });
 
   test('keeps a locked level closed and does not react to the coming soon card', async ({ page }) => {
@@ -317,7 +307,7 @@ test.describe('menus', () => {
     await tapMenu(page, 'world:w1');
     await expectMenu(page, { screen: 'levelSelect' });
     const locked = (await menuState(page))?.items.find((i) => i.id === 'level:1');
-    expect(locked).toMatchObject({ look: 'locked' });
+    expect(locked).toMatchObject({ look: 'locked', tappable: false });
     await tapMenu(page, 'level:1');
     // a started level would have replaced the menu, so its back button would no longer exist
     await tapMenu(page, 'back');

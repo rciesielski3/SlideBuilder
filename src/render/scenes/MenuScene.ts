@@ -13,7 +13,7 @@ import type { Navigator } from '../utils/navigator';
 import { isTap } from '../utils/tap';
 import type { Size } from '../utils/view';
 
-const DEPTH = { base: 0, baseText: 1, overlay: 2, overlayText: 3 } as const;
+const DEPTH = { base: 0, text: 1 } as const;
 const HINT_Y_FROM_BOTTOM = 24;
 const HINT_STROKE = 4;
 
@@ -24,29 +24,26 @@ export interface MenuDeps {
 
 export class MenuScene extends Phaser.Scene {
   private safeArea: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
-  private base: Phaser.GameObjects.Graphics | undefined;
-  private overlay: Phaser.GameObjects.Graphics | undefined;
+  private gfx: Phaser.GameObjects.Graphics | undefined;
   private hint: Phaser.GameObjects.Text | undefined;
   private hintTimer: Phaser.Time.TimerEvent | undefined;
   private pressed: string | undefined;
-  private readonly pools: Record<'base' | 'overlay', Phaser.GameObjects.Text[]> = { base: [], overlay: [] };
+  private pool: Phaser.GameObjects.Text[] = [];
 
   constructor(private readonly deps: MenuDeps) {
     super('menu');
   }
 
   create(): void {
-    this.pools.base = [];
-    this.pools.overlay = [];
+    this.pool = [];
     this.pressed = undefined;
     this.cameras.main.setOrigin(0, 0).setZoom(ratioOf(this.scale));
-    this.base = this.add.graphics().setDepth(DEPTH.base);
-    this.overlay = this.add.graphics().setDepth(DEPTH.overlay);
+    this.gfx = this.add.graphics().setDepth(DEPTH.base);
     this.hint = this.add
       .text(0, 0, '', { ...textStyle(TEXT_SIZE.label, PALETTE.star, ratioOf(this.scale)), align: 'center' })
       .setStroke(css(PALETTE.surface), HINT_STROKE)
       .setOrigin(0.5)
-      .setDepth(DEPTH.overlayText);
+      .setDepth(DEPTH.text);
     this.input.on('pointerdown', this.handlePress);
     this.input.on('pointerup', this.handleTap);
     this.scale.on('resize', this.handleResize);
@@ -83,11 +80,11 @@ export class MenuScene extends Phaser.Scene {
     if (this.deps.nav.dispatch(event) && this.deps.nav.scene() === 'menu') this.render();
   }
 
-  private placeTexts(layer: MenuLayer | undefined, key: 'base' | 'overlay', depth: number): void {
-    const specs: readonly TextSpec[] = layer ? layerTexts(layer, this.pressed) : [];
-    const pool = this.pools[key];
+  private placeTexts(layer: MenuLayer): void {
+    const specs: readonly TextSpec[] = layerTexts(layer, this.pressed);
+    const { pool } = this;
     specs.forEach((spec, i) => {
-      const text = pool[i] ?? this.add.text(0, 0, '').setDepth(depth);
+      const text = pool[i] ?? this.add.text(0, 0, '').setDepth(DEPTH.text);
       pool[i] = text;
       text
         .setStyle({ ...textStyle(spec.size, spec.colour, ratioOf(this.scale)), align: 'center' })
@@ -102,27 +99,23 @@ export class MenuScene extends Phaser.Scene {
   }
 
   private render(): void {
-    const { base, overlay } = this;
-    if (!base || !overlay) return;
+    const { gfx } = this;
+    if (!gfx) return;
     const view = this.view;
     const screen = this.screenSize;
-    base.clear();
-    overlay.clear();
-    drawLayer(base, view.base, screen, this.pressed);
-    if (view.overlay) drawLayer(overlay, view.overlay, screen, this.pressed);
-    this.placeTexts(view.base, 'base', DEPTH.baseText);
-    this.placeTexts(view.overlay, 'overlay', DEPTH.overlayText);
+    gfx.clear();
+    drawLayer(gfx, view.base, this.pressed);
+    this.placeTexts(view.base);
     this.hint?.setPosition(screen.width / 2, screen.height - this.safeArea.bottom - HINT_Y_FROM_BOTTOM);
     this.publish(view);
   }
 
   private publish(view: ReturnType<typeof menuView>): void {
     const state = this.deps.nav.state();
-    const layer = view.overlay ?? view.base;
+    const layer = view.base;
     publishState({
       scene: 'menu',
       screen: state.screen,
-      settingsOpen: state.screen === 'home' && state.settingsOpen,
       ...(state.screen === 'levelSelect' && { worldId: state.worldId }),
       progress: this.progress,
       items: layer.items.map(({ id, rect, look, event, stars, missing, texts }) => ({

@@ -10,17 +10,8 @@ import { layerIcons, layerTexts, menuView } from './utils/menuView';
 const PINNED: Readonly<Record<string, readonly string[]>> = {
   '640 home': [
     'item play button 200,214.4 240x64',
-    'item settings button 584,8 48x48',
     'text Slide Builder @320,135.2 o0.5 size56 wrap600 lines1',
     'text Graj @320,246.4 o0.5 size22 wrap216 lines1',
-    'icon gear @608,32',
-  ],
-  '640 settings': [
-    'card 92,80 456x200',
-    'item close button 108,200 424x64',
-    'text Ustawienia @320,120 o0.5 size22 wrap432 lines1',
-    'text Wkrótce @320,168 o0.5 size18 wrap432 lines1',
-    'text OK @320,232 o0.5 size22 wrap400 lines1',
   ],
   '640 worldMap': [
     'item back button 8,8 48x48',
@@ -75,17 +66,8 @@ const PINNED: Readonly<Record<string, readonly string[]>> = {
   ],
   '844 home': [
     'item play button 322,234 240x64',
-    'item settings button 788,24 48x48',
     'text Slide Builder @442,153 o0.5 size56 wrap764 lines1',
     'text Graj @442,266 o0.5 size22 wrap216 lines1',
-    'icon gear @812,48',
-  ],
-  '844 settings': [
-    'card 214,99 456x200',
-    'item close button 230,219 424x64',
-    'text Ustawienia @442,139 o0.5 size22 wrap432 lines1',
-    'text Wkrótce @442,187 o0.5 size18 wrap432 lines1',
-    'text OK @442,251 o0.5 size22 wrap400 lines1',
   ],
   '844 worldMap': [
     'item back button 48,24 48x48',
@@ -155,7 +137,6 @@ const rect = (b: { x: number; y: number; width: number; height: number }): strin
   `${round(b.x)},${round(b.y)} ${round(b.width)}x${round(b.height)}`;
 
 const layerLines = (layer: MenuLayer): string[] => [
-  ...(layer.card ? [`card ${rect(layer.card)}`] : []),
   ...layer.items.map((i) => `item ${i.id} ${i.look} ${rect(i.rect)}${i.bar ? ` bar ${rect(i.bar.rect)}` : ''}`),
   ...layerTexts(layer).map(
     (t) =>
@@ -176,12 +157,6 @@ describe.each(SCREENS)('screen geometry on $name dp', ({ name, size, safe }) => 
 
   it('keeps the home screen where it was', () => {
     expect(layerLines(view(HOME).base)).toEqual(pinned('home'));
-  });
-
-  it('keeps the settings window where it was', () => {
-    expect(
-      layerLines(view({ screen: 'home', settingsOpen: true }).overlay ?? { items: [], texts: [], icons: [] }),
-    ).toEqual(pinned('settings'));
   });
 
   it('keeps the world map where it was', () => {

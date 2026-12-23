@@ -8,11 +8,9 @@ import type { IconSpec, ItemLook, MenuItem, MenuLayer } from './ui/types';
 
 vi.mock('phaser', () => ({ Math: { Vector2: Object } }));
 
-const screen = { width: 844, height: 390 };
-
 const draw = (layer: MenuLayer, pressedId?: string): unknown[][] =>
   recordCalls((gfx: Gfx) => {
-    drawLayer(gfx, layer, screen, pressedId);
+    drawLayer(gfx, layer, pressedId);
   });
 
 const fills = (look: ItemLook, pressed: boolean): unknown[] => {

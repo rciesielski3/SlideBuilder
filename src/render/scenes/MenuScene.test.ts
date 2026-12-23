@@ -29,14 +29,6 @@ describe('menu scene back handling', () => {
     expect(nav.state().screen).toBe('home');
   });
 
-  it('closes the settings placeholder first and keeps the app on home', () => {
-    const { scene, nav } = setup();
-    nav.dispatch({ type: 'settings' });
-    expect(scene.handleBack()).toBe(true);
-    expect(nav.state()).toEqual({ screen: 'home', settingsOpen: false });
-    expect(scene.handleBack()).toBe(false);
-  });
-
   it('goes from the world map to home', () => {
     const { scene, nav } = setup();
     nav.dispatch({ type: 'play' });

@@ -2,11 +2,9 @@ import type { Point } from '../core';
 import type { Gfx } from './draw';
 import { drawIcon, drawStar } from './drawHud';
 import { PALETTE, UI } from './theme';
-import { drawDialog } from './ui/dialog';
 import { drawFace } from './ui/face';
 import type { IconSpec, MenuItem, MenuLayer } from './ui/types';
 import type { Rect } from './utils/layout';
-import type { Size } from './utils/view';
 
 const drawLock = (gfx: Gfx, { x, y }: Point): void => {
   const { width, height, shackle, corner, stroke } = UI.lock;
@@ -14,18 +12,6 @@ const drawLock = (gfx: Gfx, { x, y }: Point): void => {
   gfx.beginPath();
   gfx.arc(x, y - height / 2, shackle, Math.PI, 0).strokePath();
   gfx.fillStyle(PALETTE.muted, 1).fillRoundedRect(x - width / 2, y - corner, width, height, corner);
-};
-
-const drawGear = (gfx: Gfx, { x, y }: Point): void => {
-  const { radius, tooth, stroke } = UI.gear;
-  gfx.lineStyle(stroke, PALETTE.ink, 1);
-  for (let i = 0; i < tooth.count; i++) {
-    const angle = (i * 2 * Math.PI) / tooth.count;
-    const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
-    gfx.lineBetween(x + cos * tooth.from, y + sin * tooth.from, x + cos * tooth.to, y + sin * tooth.to);
-  }
-  gfx.fillStyle(PALETTE.ink, 1).fillCircle(x, y, radius);
-  gfx.fillStyle(PALETTE.surface, 1).fillCircle(x, y, radius / 2);
 };
 
 const drawChevron = (gfx: Gfx, { x, y }: Point): void => {
@@ -56,9 +42,6 @@ const drawMenuIcon = (gfx: Gfx, icon: IconSpec): void => {
       return;
     case 'lock':
       drawLock(gfx, icon.at);
-      return;
-    case 'gear':
-      drawGear(gfx, icon.at);
       return;
     case 'chevron':
       drawChevron(gfx, icon.at);
@@ -92,8 +75,7 @@ const drawItem = (gfx: Gfx, { rect, look, bar }: MenuItem, pressed: boolean): vo
   if (bar) drawBar(gfx, bar, muted ? PALETTE.muted : PALETTE.star);
 };
 
-export const drawLayer = (gfx: Gfx, layer: MenuLayer, screen: Size, pressedId: string | undefined): void => {
-  if (layer.card) drawDialog(gfx, screen, layer.card);
+export const drawLayer = (gfx: Gfx, layer: MenuLayer, pressedId: string | undefined): void => {
   for (const item of layer.items) drawItem(gfx, item, item.id === pressedId && item.event !== undefined);
   for (const item of layer.items) {
     const shift = item.id === pressedId && item.event !== undefined ? UI.press.shift : 0;

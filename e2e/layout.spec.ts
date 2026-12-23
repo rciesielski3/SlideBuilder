@@ -10,7 +10,7 @@ import { STRINGS } from '../src/render/strings';
 import { FONT_FAMILY, TEXT_SIZE } from '../src/render/theme';
 import { FONT_SAMPLE, UI_FONT } from '../src/render/utils/fonts';
 import { HOME, type MenuState } from '../src/render/utils/menuFlow';
-import type { MenuLayer, TextSpec } from '../src/render/ui/types';
+import type { TextSpec } from '../src/render/ui/types';
 import { menuView, layerTexts } from '../src/render/utils/menuView';
 import { cardLayout, confirmLayout, hudLayout, outcomeRow, type Rect } from '../src/render/utils/layout';
 
@@ -191,7 +191,6 @@ const otherWorld = (id: string, order: number, name: string): WorldDef => ({
 const menuWorlds = [world1, otherWorld('w2', 2, 'Park'), otherWorld('w3', 3, 'Zima')];
 const menuStates: readonly (readonly [string, MenuState])[] = [
   ['home', HOME],
-  ['settings placeholder', { screen: 'home', settingsOpen: true }],
   ['world map', { screen: 'worldMap' }],
   ['level select', { screen: 'levelSelect', worldId: 'w1' }],
 ];
@@ -204,36 +203,33 @@ test.describe('menu screens', () => {
           setLocale(locale);
           const widthOf = await measureWith(page);
           const view = menuView(state, menuWorlds, freshProgress(), size, insets);
-          const layers: MenuLayer[] = [view.base, ...(view.overlay ? [view.overlay] : [])];
-          const checks = layers
-            .flatMap((layer) => layerTexts(layer))
-            .map(async (spec: TextSpec) => {
-              const { box, at, originX, size: fontSize, maxLines, wrapWidth } = spec;
-              const words = spec.text.split(' ');
-              const lines: string[] = [];
-              for (const word of words) {
-                const last = lines[lines.length - 1];
-                if (
-                  maxLines > 1 &&
-                  wrapWidth &&
-                  last !== undefined &&
-                  (await widthOf(`${last} ${word}`, fontSize)) <= wrapWidth
-                ) {
-                  lines[lines.length - 1] = `${last} ${word}`;
-                } else if (maxLines > 1 && wrapWidth) lines.push(word);
-              }
-              const rows = maxLines > 1 && wrapWidth ? lines : [spec.text];
-              expect(rows.length, spec.text).toBeLessThanOrEqual(maxLines);
-              for (const row of rows) {
-                const width = await widthOf(row, fontSize);
-                const left = at.x - width * originX;
-                expect(left - box.x, `${row} left`).toBeGreaterThanOrEqual(MIN_SLACK);
-                expect(box.x + box.width - (left + width), `${row} right`).toBeGreaterThanOrEqual(MIN_SLACK);
-              }
-              const half = (rows.length * fontSize * LINE_HEIGHT) / 2;
-              expect(at.y - half - box.y, `${spec.text} top`).toBeGreaterThanOrEqual(MIN_SLACK / 2);
-              expect(box.y + box.height - (at.y + half), `${spec.text} bottom`).toBeGreaterThanOrEqual(MIN_SLACK / 2);
-            });
+          const checks = layerTexts(view.base).map(async (spec: TextSpec) => {
+            const { box, at, originX, size: fontSize, maxLines, wrapWidth } = spec;
+            const words = spec.text.split(' ');
+            const lines: string[] = [];
+            for (const word of words) {
+              const last = lines[lines.length - 1];
+              if (
+                maxLines > 1 &&
+                wrapWidth &&
+                last !== undefined &&
+                (await widthOf(`${last} ${word}`, fontSize)) <= wrapWidth
+              ) {
+                lines[lines.length - 1] = `${last} ${word}`;
+              } else if (maxLines > 1 && wrapWidth) lines.push(word);
+            }
+            const rows = maxLines > 1 && wrapWidth ? lines : [spec.text];
+            expect(rows.length, spec.text).toBeLessThanOrEqual(maxLines);
+            for (const row of rows) {
+              const width = await widthOf(row, fontSize);
+              const left = at.x - width * originX;
+              expect(left - box.x, `${row} left`).toBeGreaterThanOrEqual(MIN_SLACK);
+              expect(box.x + box.width - (left + width), `${row} right`).toBeGreaterThanOrEqual(MIN_SLACK);
+            }
+            const half = (rows.length * fontSize * LINE_HEIGHT) / 2;
+            expect(at.y - half - box.y, `${spec.text} top`).toBeGreaterThanOrEqual(MIN_SLACK / 2);
+            expect(box.y + box.height - (at.y + half), `${spec.text} bottom`).toBeGreaterThanOrEqual(MIN_SLACK / 2);
+          });
           await Promise.all(checks);
         });
       }

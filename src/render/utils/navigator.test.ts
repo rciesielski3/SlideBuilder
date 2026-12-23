@@ -13,7 +13,7 @@ const setup = (progress: Progress = freshProgress()): { show: Show; nav: Navigat
 describe('navigator', () => {
   it('opens on home in the menu scene', () => {
     const { nav } = setup();
-    expect(nav.state()).toEqual({ screen: 'home', settingsOpen: false });
+    expect(nav.state()).toEqual({ screen: 'home' });
     expect(nav.scene()).toBe('menu');
     expect(nav.launch()).toBeUndefined();
   });

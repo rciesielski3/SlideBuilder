@@ -41,7 +41,6 @@ export const UI = {
   dim: 0.55,
   panelAlpha: 0.75,
   lock: { width: 24, height: 18, shackle: 8, corner: 4, stroke: 4 },
-  gear: { radius: 11, tooth: { from: 12, to: 18, count: 8 }, stroke: 4 },
   row: { track: { width: 60, height: 32 }, knob: 12, chevron: 8, stroke: 2.5 },
 } as const;
 

@@ -17,7 +17,6 @@ import {
   outcomeRow,
   RIDE_GAP,
   TIGHT_BUTTON_SIZE,
-  settingsLayout,
   worldInsets,
   worldMapLayout,
   type Rect,
@@ -404,9 +403,7 @@ describe('every interactive rectangle', () => {
       ...confirmLayout(size, insets).buttons,
       ...cardLayout(size, insets).buttons,
       homeLayout(size, insets).play,
-      homeLayout(size, insets).settings,
       worldMapLayout(size, insets, 3).header.back,
-      settingsLayout(size, insets).ok,
     ];
     for (const rect of rects) expect(Math.min(rect.width, rect.height)).toBeGreaterThanOrEqual(48);
   });
@@ -445,16 +442,9 @@ describe('menu layouts', () => {
 
   describe.each(sizes)('on $name', ({ size, insets }) => {
     it('keeps the home buttons on screen and apart', () => {
-      const { play, settings, title } = homeLayout(size, insets);
-      for (const rect of [play, settings, title]) expect(inside(rect, size, insets)).toBe(true);
-      expect(apart(play, settings)).toBe(true);
+      const { play, title } = homeLayout(size, insets);
+      for (const rect of [play, title]) expect(inside(rect, size, insets)).toBe(true);
       expect(apart(title, play)).toBe(true);
-    });
-
-    it('keeps the settings card and its button on screen', () => {
-      const { card, ok } = settingsLayout(size, insets);
-      expect(inside(card, size, insets)).toBe(true);
-      expect(inside(ok, size, insets)).toBe(true);
     });
 
     it.each([1, 2, 4])('fits %i world cards in a row below the header', (count) => {

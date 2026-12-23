@@ -23,17 +23,6 @@ describe('menu flow transitions', () => {
     expect(step(HOME, { type: 'play' })).toEqual(worldMap);
   });
 
-  it('opens the settings placeholder from home with the gear and closes it again', () => {
-    const open = step(HOME, { type: 'settings' });
-    expect(open).toEqual({ screen: 'home', settingsOpen: true });
-    expect(step(open, { type: 'closeSettings' })).toEqual(HOME);
-  });
-
-  it('ignores Play while the settings placeholder covers home', () => {
-    const open: MenuState = { screen: 'home', settingsOpen: true };
-    expect(step(open, { type: 'play' })).toBe(open);
-  });
-
   it('opens an unlocked world from the map', () => {
     expect(step(worldMap, { type: 'world', worldId: 'tw' })).toEqual(select);
   });
@@ -73,16 +62,10 @@ describe('menu flow transitions', () => {
     expect(step(lockedSelect, { type: 'level', index: 0 })).toBe(lockedSelect);
   });
 
-  it('keeps the settings placeholder open when the gear is tapped again', () => {
-    const open: MenuState = { screen: 'home', settingsOpen: true };
-    expect(step(open, { type: 'settings' })).toEqual(open);
-  });
-
   it('ignores events that do not belong to the current screen', () => {
     expect(step(HOME, { type: 'level', index: 0 })).toBe(HOME);
     expect(step(worldMap, { type: 'play' })).toBe(worldMap);
-    expect(step(select, { type: 'settings' })).toBe(select);
-    expect(step(select, { type: 'closeSettings' })).toBe(select);
+    expect(step(select, { type: 'play' })).toBe(select);
     expect(step(playing, { type: 'world', worldId: 'tw' })).toBe(playing);
   });
 });
@@ -91,12 +74,6 @@ describe('menu flow back table', () => {
   it('leaves home to the app so the exit hint can show', () => {
     expect(handlesBack(HOME)).toBe(false);
     expect(step(HOME, { type: 'back' })).toBe(HOME);
-  });
-
-  it('closes the settings placeholder before anything else', () => {
-    const open: MenuState = { screen: 'home', settingsOpen: true };
-    expect(handlesBack(open)).toBe(true);
-    expect(step(open, { type: 'back' })).toEqual(HOME);
   });
 
   it('goes from the world map to home', () => {
