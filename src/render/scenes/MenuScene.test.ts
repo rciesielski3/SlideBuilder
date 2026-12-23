@@ -9,6 +9,7 @@ import { MenuScene } from './MenuScene';
 vi.mock('phaser', () => ({
   Scene: Object,
   Scenes: { Events: { SHUTDOWN: 'shutdown' } },
+  Renderer: { Events: { RESTORE_WEBGL: 'restorewebgl' } },
   Math: { Vector2: Object },
 }));
 vi.mock('../debugState', () => ({ publishState: vi.fn() }));
@@ -211,7 +212,7 @@ describe('menu scene density', () => {
         },
       },
       input: events,
-      game: { events },
+      game: { events, renderer: events },
       events,
     });
     scene.create();
@@ -280,6 +281,22 @@ describe('menu scene density', () => {
       expect(sheet?.drawn.at(-1)).toHaveLength(2 + 3);
       expect(sheet?.sizes.at(-1)).toEqual([640, 360, false]);
       expect(scenery.sheets.at(-1)).toBe(sheet);
+    });
+
+    it('bakes the sheet again when a lost WebGL context comes back, and stops listening on shutdown', () => {
+      const { scene } = make();
+      const { game, events } = scene as unknown as {
+        game: { renderer: { on: ReturnType<typeof vi.fn>; off: ReturnType<typeof vi.fn> } };
+        events: { once: ReturnType<typeof vi.fn> };
+      };
+      const restore = game.renderer.on.mock.calls.find(([name]) => name === 'restorewebgl')?.[1] as
+        (() => void) | undefined;
+      const sheet = scenery.sheets.at(-1);
+      const before = sheet?.renders ?? 0;
+      restore?.();
+      expect(sheet?.renders).toBe(before + 1);
+      (events.once.mock.lastCall?.[1] as () => void)();
+      expect(game.renderer.off).toHaveBeenCalledWith('restorewebgl', restore);
     });
 
     it('bakes the sheet again for the press feedback and the release', () => {

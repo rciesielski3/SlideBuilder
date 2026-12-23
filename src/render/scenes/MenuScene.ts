@@ -88,11 +88,14 @@ export class MenuScene extends Phaser.Scene {
     this.input.on('pointerdown', this.handlePress);
     this.input.on('pointerup', this.handleTap);
     this.scale.on('resize', this.handleResize);
+    // a lost WebGL context wipes the baked sheet; Phaser restores canvas textures but not dynamic ones
+    this.game.renderer.on(Phaser.Renderer.Events.RESTORE_WEBGL, this.handleResize);
     this.game.events.on(HINT_EVENT, this.showHint);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.input.off('pointerdown', this.handlePress);
       this.input.off('pointerup', this.handleTap);
       this.scale.off('resize', this.handleResize);
+      this.game.renderer.off(Phaser.Renderer.Events.RESTORE_WEBGL, this.handleResize);
       this.game.events.off(HINT_EVENT, this.showHint);
       this.hintTimer?.remove();
       this.backdrop?.destroy();
