@@ -2,6 +2,7 @@ import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { LEVEL_NAMES, REWARD_NAMES, WORLD_NAMES } from '../content/names';
 import { FONT_SAMPLE } from './utils/fonts';
+import { TEST_STRING } from './theme';
 import { templateTexts, UI_STRINGS } from './uiStrings';
 
 const WORDS = /\p{L}{2,}\s+\p{L}{2,}/u;
@@ -36,7 +37,13 @@ const strayTexts = (source: string): string[] => {
       ts.isTemplateMiddle(node) ||
       ts.isTemplateTail(node)
     ) {
-      if (isPlayerFacing(node.text) && !FONT_SPEC.test(node.text) && node.text !== FONT_SAMPLE) found.push(node.text);
+      if (
+        isPlayerFacing(node.text) &&
+        !FONT_SPEC.test(node.text) &&
+        node.text !== FONT_SAMPLE &&
+        node.text !== TEST_STRING
+      )
+        found.push(node.text);
     }
     ts.forEachChild(node, visit);
   };

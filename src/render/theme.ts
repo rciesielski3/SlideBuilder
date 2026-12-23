@@ -29,14 +29,27 @@ export const FONT_FAMILY =
 
 export const TEXT_SIZE = { label: 18, body: 22, speed: 36, score: 56 } as const;
 
-export const textStyle = (
-  size: number,
-  colour: number = PALETTE.ink,
-  resolution = 1,
-): { fontFamily: string; fontSize: number; fontStyle: string; color: string; resolution: number } => ({
+// the longest descenders and the Polish ogonek letters, so Phaser measures the line tall enough
+export const TEST_STRING = 'gjpy\u0105\u0119|M\u00c9q';
+// Phaser truncates the canvas height to whole pixels, which cuts the descender; padding on both sides keeps centred text in place
+const VERTICAL_PADDING = 2;
+
+export interface TextStyleSpec {
+  readonly fontFamily: string;
+  readonly fontSize: number;
+  readonly fontStyle: string;
+  readonly color: string;
+  readonly resolution: number;
+  readonly testString: string;
+  readonly padding: { readonly top: number; readonly bottom: number };
+}
+
+export const textStyle = (size: number, colour: number = PALETTE.ink, resolution = 1): TextStyleSpec => ({
   fontFamily: FONT_FAMILY,
   fontSize: size,
   fontStyle: 'bold',
   color: css(colour),
   resolution,
+  testString: TEST_STRING,
+  padding: { top: VERTICAL_PADDING, bottom: VERTICAL_PADDING },
 });
