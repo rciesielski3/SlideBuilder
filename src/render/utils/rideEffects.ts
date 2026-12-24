@@ -10,7 +10,9 @@ import {
   type Ragdoll,
   type RagdollPose,
   type RideResult,
+  type RideSample,
 } from '../../core';
+import { GAUGE_WARN_KMH } from './gauge';
 
 export const HOP_CUE_MIN_BONUS = 20;
 
@@ -166,3 +168,51 @@ export const hopPath = (ride: RideResult, hop: Hop): HopPath => {
 /** How many trail dots of a hop are laid at `t`: none unless the hop is airborne. */
 export const trailDots = (hop: Hop, t: number, total: number): number =>
   t < hop.takeoffT || t >= hop.landingT ? 0 : Math.min(total, Math.floor((t - hop.takeoffT) / TRAIL_STEP_S) + 1);
+
+// the gauge turns orange at this speed, so the streaks start where the dial warns
+export const SPEED_LINES_MIN_SPEED = GAUGE_WARN_KMH / 3.6;
+export const SPEED_LINES_FULL_SPEED = SPEED_LINES_MIN_SPEED + 4;
+export const SPEED_LINE_COUNT = 4;
+export const SPEED_LINE = { width: 4, minLength: 18, extraLength: 22 } as const;
+
+const STREAK_SCROLL_DP_PER_S = 260;
+const STREAK_SCROLL_RANGE_DP = 30;
+
+export interface Streak {
+  /** Screen px from the rider to the middle of the streak. */
+  x: number;
+  y: number;
+  length: number;
+  /** Screen angle of the direction of travel, radians, y down. */
+  angle: number;
+}
+
+/** Streak `i` trailing a rider moving at `speed` along `heading`; false at or below the speed where streaks start. */
+export const streakAt = (i: number, clock: number, speed: number, heading: number, out: Streak): boolean => {
+  if (speed <= SPEED_LINES_MIN_SPEED) return false;
+  const share = Math.min(1, (speed - SPEED_LINES_MIN_SPEED) / (SPEED_LINES_FULL_SPEED - SPEED_LINES_MIN_SPEED));
+  const behind = 34 + i * 9 + ((clock * STREAK_SCROLL_DP_PER_S + i * 37) % STREAK_SCROLL_RANGE_DP);
+  const aside = -14 - i * 13;
+  const angle = -heading;
+  const ux = Math.cos(angle);
+  const uy = Math.sin(angle);
+  const length = SPEED_LINE.minLength + SPEED_LINE.extraLength * share;
+  const reach = behind + length / 2;
+  out.x = -ux * reach - uy * aside;
+  out.y = -uy * reach + ux * aside;
+  out.length = length;
+  out.angle = angle;
+  return true;
+};
+
+/** The sample in force at `t`: the last one at or before it, or the first. */
+export const sampleAt = (samples: readonly RideSample[], t: number): RideSample | undefined => {
+  let low = 0;
+  let high = samples.length - 1;
+  while (low < high) {
+    const mid = (low + high + 1) >> 1;
+    if ((samples[mid]?.t ?? 0) <= t) low = mid;
+    else high = mid - 1;
+  }
+  return samples[low];
+};

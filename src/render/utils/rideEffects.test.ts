@@ -19,11 +19,17 @@ import {
   PUFF_LIFE,
   puffAt,
   rnd,
+  sampleAt,
+  SPEED_LINE,
+  SPEED_LINES_FULL_SPEED,
+  SPEED_LINES_MIN_SPEED,
+  streakAt,
   trailDots,
   TRAIL_STEP_S,
   type CueFrame,
   type Disc,
   type Piece,
+  type Streak,
 } from './rideEffects';
 
 const cue = (age: number, reduced = false): CueFrame | undefined => {
@@ -224,5 +230,106 @@ describe('the impact of a fall', () => {
   it('gives no impact for a ragdoll that never reaches the ground', () => {
     const floating: Ragdoll = { ...crash, groundY: -1000 };
     expect(impactOf(floating)).toBeUndefined();
+  });
+});
+
+describe('speed streaks', () => {
+  const out = (): Streak => ({ x: 0, y: 0, length: 0, angle: 0 });
+
+  it('starts where the gauge turns orange, 30 km/h', () => {
+    expect(SPEED_LINES_MIN_SPEED * 3.6).toBeCloseTo(30, 9);
+  });
+
+  it('draws none at or below the minimum speed and four above it', () => {
+    expect(streakAt(0, 1, SPEED_LINES_MIN_SPEED, 0, out())).toBe(false);
+    expect(streakAt(0, 1, 0, 0, out())).toBe(false);
+    expect(streakAt(3, 1, SPEED_LINES_MIN_SPEED + 0.1, 0, out())).toBe(true);
+  });
+
+  it('grows from 18 to 40 dp with speed and stops growing at full speed', () => {
+    const s = out();
+    streakAt(0, 0, SPEED_LINES_MIN_SPEED + 0.001, 0, s);
+    expect(s.length).toBeCloseTo(SPEED_LINE.minLength, 1);
+    streakAt(0, 0, SPEED_LINES_FULL_SPEED, 0, s);
+    expect(s.length).toBe(SPEED_LINE.minLength + SPEED_LINE.extraLength);
+    streakAt(0, 0, SPEED_LINES_FULL_SPEED + 10, 0, s);
+    expect(s.length).toBe(40);
+  });
+
+  it('puts the streaks of a level rider 34 dp behind plus half the length, 14 dp above, 13 dp higher for each next', () => {
+    const s = out();
+    const v = SPEED_LINES_MIN_SPEED + 2;
+    const length = 18 + 22 * 0.5;
+    streakAt(0, 0, v, 0, s);
+    expect(s.length).toBeCloseTo(length, 9);
+    expect(s.x).toBeCloseTo(-(34 + length / 2), 9);
+    expect(s.y).toBeCloseTo(-14, 9);
+    expect(s.angle).toBeCloseTo(0, 9);
+    streakAt(3, 0, v, 0, s);
+    expect(s.x).toBeCloseTo(-(34 + 27 + 21 + length / 2), 9);
+    expect(s.y).toBeCloseTo(-14 - 39, 9);
+  });
+
+  it('scrolls each streak by 260 dp a second within a 30 dp window', () => {
+    const a = out();
+    const b = out();
+    const v = SPEED_LINES_MIN_SPEED + 2;
+    streakAt(0, 0.05, v, 0, a);
+    streakAt(0, 0.06, v, 0, b);
+    expect(a.x - b.x).toBeCloseTo(2.6, 9);
+    streakAt(0, 0.05 + 30 / 260, v, 0, b);
+    expect(b.x).toBeCloseTo(a.x, 9);
+    streakAt(1, 0, v, 0, a);
+    streakAt(1, 0.0001, v, 0, b);
+    expect(a.x - b.x).toBeCloseTo(0.026, 9);
+  });
+
+  it('offsets along the true perpendicular of the heading, level or climbing', () => {
+    const s = out();
+    const v = SPEED_LINES_MIN_SPEED + 2;
+    for (const heading of [0, Math.PI / 4, -0.6, 1.2]) {
+      for (let i = 0; i < 4; i++) {
+        streakAt(i, 0.3, v, heading, s);
+        const ux = Math.cos(heading);
+        const uy = -Math.sin(heading);
+        const behind = 34 + i * 9 + ((0.3 * 260 + i * 37) % 30) + s.length / 2;
+        expect(-(s.x * ux + s.y * uy)).toBeCloseTo(behind, 9);
+        expect(-s.x * uy + s.y * ux).toBeCloseTo(-14 - i * 13, 9);
+        expect(s.angle).toBeCloseTo(-heading, 9);
+      }
+    }
+  });
+
+  it('trails behind and above a rider climbing at 45 degrees', () => {
+    const s = out();
+    streakAt(0, 0, 12, Math.PI / 4, s);
+    expect(s.x).toBeLessThan(0);
+    expect(s.y).toBeGreaterThan(0);
+  });
+
+  it('leaves the frame untouched when it draws nothing', () => {
+    const s = { x: 1, y: 2, length: 3, angle: 4 };
+    expect(streakAt(0, 0, SPEED_LINES_MIN_SPEED, 0, s)).toBe(false);
+    expect(s).toEqual({ x: 1, y: 2, length: 3, angle: 4 });
+  });
+
+  it('slides the streaks along over time and repeats the same frame for the same moment', () => {
+    const a = out();
+    const b = out();
+    const c = out();
+    streakAt(1, 0.01, 12, 0, a);
+    streakAt(1, 0.02, 12, 0, b);
+    streakAt(1, 0.01, 12, 0, c);
+    expect(b.x).not.toBe(a.x);
+    expect(c).toEqual(a);
+  });
+
+  it('finds the sample in force at a time, the first before the ride and the last after it', () => {
+    const samples = [0, 0.1, 0.2, 0.3].map((t) => ({ t, x: t, y: 0, speed: 1, heading: 0 }));
+    expect(sampleAt(samples, -1)?.t).toBe(0);
+    expect(sampleAt(samples, 0.15)?.t).toBe(0.1);
+    expect(sampleAt(samples, 0.2)?.t).toBe(0.2);
+    expect(sampleAt(samples, 9)?.t).toBe(0.3);
+    expect(sampleAt([], 1)).toBeUndefined();
   });
 });

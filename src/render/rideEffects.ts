@@ -22,6 +22,10 @@ import {
   PUFF_CIRCLES,
   PUFF_LIFE,
   puffAt,
+  sampleAt,
+  SPEED_LINE,
+  SPEED_LINE_COUNT,
+  streakAt,
   trailDots,
   type Bounds,
   type CueFrame,
@@ -29,6 +33,7 @@ import {
   type HopPath,
   type Impact,
   type Piece,
+  type Streak,
 } from './utils/rideEffects';
 import { impactLife, ragdollTimeAt } from './utils/replay';
 import type { ViewTransform } from './utils/view';
@@ -43,6 +48,10 @@ const STROKE_SHARE = 0.24;
 const CUE_TILT_DEG = -5;
 const PUFF_SLOTS = 3;
 const TRAIL_SLOTS = 48;
+// one switch for the speed streaks, the first thing to drop if the ride stops fitting the frame budget
+const SPEED_LINES_ENABLED = true;
+const STREAK_BASE_DP = 32;
+const STREAK_ALPHA = 0.9;
 
 const ORIGIN: Point = { x: 0, y: 0 };
 
@@ -97,6 +106,7 @@ interface Parts {
   readonly hopCue: CueSprite;
   readonly endCue: CueSprite;
   readonly impactCue: CueSprite;
+  readonly streaks: Pool;
 }
 
 const paintDisc = (ctx: CanvasRenderingContext2D): void => {
@@ -110,6 +120,14 @@ const paintPiece = (ctx: CanvasRenderingContext2D): void => {
   ctx.fillStyle = css(PALETTE.surface);
   ctx.beginPath();
   ctx.roundRect(0, 0, PIECE_DP.width, PIECE_DP.height, 1.5);
+  ctx.fill();
+};
+
+const paintStreak = (ctx: CanvasRenderingContext2D): void => {
+  ctx.globalAlpha = STREAK_ALPHA;
+  ctx.fillStyle = css(PALETTE.surface);
+  ctx.beginPath();
+  ctx.roundRect(0, 0, STREAK_BASE_DP, SPEED_LINE.width, SPEED_LINE.width / 2);
   ctx.fill();
 };
 
@@ -156,6 +174,7 @@ export class RideEffects {
   private readonly cue: CueFrame = { alpha: 1, rise: 0, scale: 1 };
   private readonly disc: Disc = { x: 0, y: 0, radius: 0 };
   private readonly piece: Piece = { x: 0, y: 0, angle: 0 };
+  private readonly streak: Streak = { x: 0, y: 0, length: 0, angle: 0 };
   private ox = 0;
   private oy = 0;
   private zoom = 1;
@@ -183,10 +202,12 @@ export class RideEffects {
     let dots = 0;
     let puffs = 0;
     let cueHop = -1;
+    let inAir = false;
     for (let index = 0; index < ride.hops.length; index++) {
       const hop = ride.hops[index];
       if (!hop) continue;
       const airborne = trailDots(hop, clock, TRAIL_SLOTS) > 0;
+      inAir ||= airborne;
       const age = clock - hop.landingT;
       const dusting = age >= 0 && age <= PUFF_LIFE;
       if (airborne || dusting) {
@@ -204,6 +225,7 @@ export class RideEffects {
       if (age >= 0 && age <= HOP_CUE.life && hopCueBonus(hop.airtime, index) !== undefined) cueHop = index;
     }
     parts.trail.show(dots);
+    this.streaks(parts, ride, clock, inAir || reducedMotion);
 
     const landed = ride.dismount?.result === 'landed';
     const last = ride.samples.at(-1);
@@ -243,10 +265,12 @@ export class RideEffects {
     this.dropCues();
     const { parts } = this;
     if (!parts) return;
-    for (const pool of [parts.dust, parts.trail, parts.confetti]) for (const image of pool.images) image.destroy();
+    for (const pool of [parts.dust, parts.trail, parts.confetti, parts.streaks])
+      for (const image of pool.images) image.destroy();
     for (const cue of [parts.hopCue, parts.endCue, parts.impactCue]) cue.image.destroy();
     this.scene.textures.remove(this.key('disc'));
     this.scene.textures.remove(this.key('piece'));
+    this.scene.textures.remove(this.key('streak'));
     this.parts = undefined;
     this.paths = undefined;
     this.impact = undefined;
@@ -284,6 +308,29 @@ export class RideEffects {
         ?.setPosition(x + disc.x, y + disc.y)
         .setScale((disc.radius * 2) / (DISC_DP * parts.ratio));
     }
+  }
+
+  private streaks(parts: Parts, ride: RideResult, clock: number, suppressed: boolean): void {
+    const riding = !suppressed && clock >= 0 && clock < ride.time;
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- a switch, flipped by editing the constant
+    const sample = SPEED_LINES_ENABLED && riding ? sampleAt(ride.samples, clock) : undefined;
+    if (!sample) {
+      parts.streaks.show(0);
+      return;
+    }
+    const { streak } = this;
+    const x = this.sx(sample.x);
+    const y = this.sy(sample.y);
+    let count = 0;
+    for (let i = 0; i < SPEED_LINE_COUNT; i++) {
+      if (!streakAt(i, clock, sample.speed, sample.heading, streak)) break;
+      parts.streaks.images[i]
+        ?.setPosition(x + streak.x, y + streak.y)
+        .setRotation(streak.angle)
+        .setScale(streak.length / (STREAK_BASE_DP * parts.ratio), 1 / parts.ratio);
+      count++;
+    }
+    parts.streaks.show(count);
   }
 
   private confetti(parts: Parts, u: number, x: number, y: number, reducedMotion: boolean): void {
@@ -338,7 +385,7 @@ export class RideEffects {
   private hide(): void {
     const { parts } = this;
     if (!parts) return;
-    for (const pool of [parts.dust, parts.trail, parts.confetti]) pool.show(0);
+    for (const pool of [parts.dust, parts.trail, parts.confetti, parts.streaks]) pool.show(0);
     for (const cue of [parts.hopCue, parts.endCue, parts.impactCue]) this.hideCue(cue);
   }
 
@@ -442,6 +489,13 @@ export class RideEffects {
       { x: ratio, y: ratio },
       paintPiece,
     );
+    addCanvasTexture(
+      this.scene,
+      this.key('streak'),
+      { width: Math.ceil(STREAK_BASE_DP * ratio), height: Math.ceil(SPEED_LINE.width * ratio) },
+      { x: ratio, y: ratio },
+      paintStreak,
+    );
     const { add } = this.scene;
     const pool = (count: number, texture: string, tints: (i: number) => number, scale: number): Pool =>
       new Pool(
@@ -472,6 +526,7 @@ export class RideEffects {
       hopCue: cue(),
       endCue: cue(),
       impactCue: cue(),
+      streaks: pool(SPEED_LINE_COUNT, 'streak', () => PALETTE.surface, 1 / ratio),
     };
     return this.parts;
   }

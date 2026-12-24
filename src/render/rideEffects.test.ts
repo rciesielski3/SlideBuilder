@@ -19,6 +19,9 @@ import {
   hopPath,
   impactOf,
   PUFF_CIRCLES,
+  SPEED_LINE_COUNT,
+  SPEED_LINES_MIN_SPEED,
+  streakAt,
 } from './utils/rideEffects';
 
 vi.mock('phaser', () => ({}));
@@ -44,8 +47,11 @@ class Sprite {
   setTint(): this {
     return this;
   }
-  setScale(scale: number): this {
+  scaleY = 1;
+  rotation = 0;
+  setScale(scale: number, scaleY = scale): this {
     this.scale = scale;
+    this.scaleY = scaleY;
     return this;
   }
   setDepth(): this {
@@ -55,7 +61,8 @@ class Sprite {
     this.angle = angle;
     return this;
   }
-  setRotation(): this {
+  setRotation(rotation: number): this {
+    this.rotation = rotation;
     return this;
   }
   setAlpha(alpha: number): this {
@@ -137,6 +144,7 @@ const DUST = { from: 0, count: 3 * PUFF_CIRCLES };
 const TRAIL = { from: DUST.count, count: 48 };
 const CONFETTI = { from: DUST.count + TRAIL.count, count: CONFETTI_COUNT };
 const CUES = DUST.count + TRAIL.count + CONFETTI_COUNT;
+const STREAKS = { from: CUES + 3, count: SPEED_LINE_COUNT };
 
 beforeEach(() => {
   baked.keys.length = 0;
@@ -491,5 +499,146 @@ describe('RideEffects', () => {
     expect(baked.keys.some((key) => key.includes('Hop! +'))).toBe(false);
     effects.update(frame(hopped, 0));
     expect(baked.keys.some((key) => key.includes(`Hop! +${String(hopBonusShown)}|`))).toBe(true);
+  });
+});
+
+describe('speed streaks', () => {
+  const airborneAt = (t: number): boolean => hopped.hops.some((h) => t >= h.takeoffT && t < h.landingT);
+  const fast = hopped.samples.find((sample) => sample.speed > SPEED_LINES_MIN_SPEED + 1 && !airborneAt(sample.t));
+  if (!fast) throw new Error('expected a fast ride on the ground');
+
+  it('shows four streaks while riding fast on the ground, from one pooled texture', () => {
+    const { effects, sprites } = setup();
+    effects.update(frame(hopped, fast.t));
+    expect(visible(sprites, STREAKS.from, STREAKS.count)).toBe(4);
+    expect(new Set(sprites.slice(STREAKS.from, STREAKS.from + 4).map((s) => s.texture)).size).toBe(1);
+  });
+
+  it('shows no streaks at or below the speed where the gauge turns orange', () => {
+    const slow = hopped.samples.find((s) => s.speed <= SPEED_LINES_MIN_SPEED && s.t < hopped.time);
+    if (!slow) throw new Error('expected a slow sample');
+    const { effects, sprites } = setup();
+    effects.update(frame(hopped, slow.t));
+    expect(visible(sprites, STREAKS.from, STREAKS.count)).toBe(0);
+  });
+
+  it('shows no streaks in the air', () => {
+    const { effects, sprites } = setup();
+    effects.update(frame(hopped, hop.takeoffT + 0.05));
+    expect(visible(sprites, STREAKS.from, STREAKS.count)).toBe(0);
+  });
+
+  it('shows no streaks under reduced motion', () => {
+    const { effects, sprites } = setup();
+    effects.update(frame(hopped, fast.t, true));
+    expect(visible(sprites, STREAKS.from, STREAKS.count)).toBe(0);
+  });
+
+  it('hides the streaks when the ride is over and when the ride is left', () => {
+    const { effects, sprites } = setup();
+    effects.update(frame(hopped, fast.t));
+    effects.update(frame(hopped, hopped.time + 0.1));
+    expect(visible(sprites, STREAKS.from, STREAKS.count)).toBe(0);
+    effects.update(frame(hopped, fast.t));
+    effects.update(undefined);
+    expect(visible(sprites, STREAKS.from, STREAKS.count)).toBe(0);
+  });
+
+  it('shows no streaks during the slow-motion replay of a fall', () => {
+    const { effects, sprites } = setup();
+    effects.update(frame(FLEW.ride, FLEW.ride.time + 0.2, false, FLEW.crash));
+    expect(visible(sprites, STREAKS.from, STREAKS.count)).toBe(0);
+  });
+
+  const synthetic = (
+    speed: (t: number) => number,
+    hops: RideResult['hops'] = [],
+    time = 3,
+    heading = 0,
+  ): RideResult => ({
+    ...landed,
+    time,
+    hops,
+    dismount: undefined,
+    samples: Array.from({ length: 31 }, (_, k) => ({ t: k / 10, x: k / 10, y: 0, speed: speed(k / 10), heading })),
+  });
+
+  it('draws longer streaks at higher speed, and the same length from full speed up', () => {
+    const lengthAt = (speed: number): number => {
+      const { effects, sprites } = setup();
+      effects.update(
+        frame(
+          synthetic(() => speed),
+          1,
+        ),
+      );
+      return (sprites[STREAKS.from]?.scale ?? 0) * 32;
+    };
+    const slower = lengthAt(SPEED_LINES_MIN_SPEED + 1);
+    const faster = lengthAt(SPEED_LINES_MIN_SPEED + 3);
+    expect(slower).toBeCloseTo(18 + 22 * 0.25, 9);
+    expect(faster).toBeCloseTo(18 + 22 * 0.75, 9);
+    expect(lengthAt(SPEED_LINES_MIN_SPEED + 4)).toBeCloseTo(40, 9);
+    expect(lengthAt(SPEED_LINES_MIN_SPEED + 9)).toBeCloseTo(40, 9);
+  });
+
+  it('places each streak with the pure geometry around the rider and keeps their thickness', () => {
+    const ride = synthetic(() => SPEED_LINES_MIN_SPEED + 2, [], 3, 0.5);
+    const { effects, sprites } = setup();
+    effects.update(frame(ride, 1));
+    const rider = view.toScreen({ x: 1, y: 0 });
+    const expected = { x: 0, y: 0, length: 0, angle: 0 };
+    for (let i = 0; i < SPEED_LINE_COUNT; i++) {
+      streakAt(i, 1, SPEED_LINES_MIN_SPEED + 2, 0.5, expected);
+      const sprite = sprites[STREAKS.from + i];
+      expect(sprite?.x).toBeCloseTo(rider.x + expected.x, 9);
+      expect(sprite?.y).toBeCloseTo(rider.y + expected.y, 9);
+      expect(sprite?.rotation).toBeCloseTo(expected.angle, 9);
+      expect(sprite?.scaleY).toBe(1);
+    }
+  });
+
+  it('shows streaks again after landing a hop, but not while airborne, even when fast', () => {
+    const ride = synthetic(() => SPEED_LINES_MIN_SPEED + 2, [{ takeoffT: 1, landingT: 2, airtime: 1 }]);
+    const { effects, sprites } = setup();
+    effects.update(frame(ride, 0.5));
+    expect(visible(sprites, STREAKS.from, STREAKS.count)).toBe(4);
+    effects.update(frame(ride, 1.5));
+    expect(visible(sprites, STREAKS.from, STREAKS.count)).toBe(0);
+    effects.update(frame(ride, 2.5));
+    expect(visible(sprites, STREAKS.from, STREAKS.count)).toBe(4);
+  });
+
+  it('follows the speed of the ride: streaks only where it is faster than the threshold', () => {
+    const ride = synthetic((t) => (t < 1 ? SPEED_LINES_MIN_SPEED - 1 : SPEED_LINES_MIN_SPEED + 1));
+    const { effects, sprites } = setup();
+    effects.update(frame(ride, 0.5));
+    expect(visible(sprites, STREAKS.from, STREAKS.count)).toBe(0);
+    effects.update(frame(ride, 1.5));
+    expect(visible(sprites, STREAKS.from, STREAKS.count)).toBe(4);
+  });
+
+  it('shows streaks only from the start of the ride up to its end', () => {
+    const ride = synthetic(() => SPEED_LINES_MIN_SPEED + 2);
+    const { effects, sprites } = setup();
+    effects.update(frame(ride, -0.1));
+    expect(visible(sprites, STREAKS.from, STREAKS.count)).toBe(0);
+    effects.update(frame(ride, 0));
+    expect(visible(sprites, STREAKS.from, STREAKS.count)).toBe(4);
+    effects.update(frame(ride, ride.time - 0.01));
+    expect(visible(sprites, STREAKS.from, STREAKS.count)).toBe(4);
+    effects.update(frame(ride, ride.time));
+    expect(visible(sprites, STREAKS.from, STREAKS.count)).toBe(0);
+  });
+
+  it('creates the four streaks once and never again while the frames go by', () => {
+    const ride = synthetic(() => SPEED_LINES_MIN_SPEED + 2);
+    const { effects, sprites } = setup();
+    effects.update(frame(ride, 0.5));
+    const count = sprites.length;
+    for (let k = 0; k < 20; k++) effects.update(frame(ride, 0.5 + k * 0.05));
+    expect(sprites).toHaveLength(count);
+    expect(sprites.slice(STREAKS.from, STREAKS.from + 4)).toHaveLength(4);
+    expect(sprites.slice(STREAKS.from, STREAKS.from + 4).every((s) => s.texture.endsWith('streak'))).toBe(true);
   });
 });
