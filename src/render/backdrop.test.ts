@@ -287,6 +287,14 @@ describe('Backdrop sun and reflection', () => {
     expect(depths.get('ride:backdrop:reflection')).toBeLessThan(planeDepth('fence'));
   });
 
+  it('adds no texture while a low sun and its reflection move with the horizon', () => {
+    const { backdrop, added } = setup();
+    backdrop.drawPlanes(mirrored, SCREEN, 240);
+    const built = [...added];
+    backdrop.drawPlanes(mirrored, SCREEN, 320);
+    expect(added).toEqual(built);
+  });
+
   it('has no reflection where the horizon holds no water', () => {
     const { backdrop, added } = setup();
     backdrop.drawPlanes(fixed, SCREEN, 320);

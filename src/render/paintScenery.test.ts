@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { themeOf } from '../content/themes';
+import { themeOf, type Theme } from '../content/themes';
+import themesJson from '../content/themes.json';
 import { WORLDS } from '../content/worlds';
-import { BARRIERS, HORIZONS, paintFence, PROPS, TREES } from './paintScenery';
+import { paintPlane } from './paintBackdrop';
+import { BARRIERS, HORIZONS, paintFence, paintReflection, PROPS, TREES } from './paintScenery';
 import { PLANES, type PlaneId } from './utils/planes';
 
 type Call = readonly [string, ...number[]];
@@ -13,8 +15,9 @@ const record = (paint: (ctx: CanvasRenderingContext2D) => void): Call[] => {
     {
       get:
         (_t, name: string) =>
-        (...args: number[]): void => {
+        (...args: number[]): { addColorStop: () => void } => {
           calls.push([name, ...args]);
+          return { addColorStop: (): void => undefined };
         },
       set: (): boolean => true,
     },
@@ -128,5 +131,49 @@ describe('round crown', () => {
 
   it('has a smaller light patch when its shine is turned down', () => {
     expect(highlight(0.6)).toBeCloseTo(highlight(1) * 0.6);
+  });
+});
+
+describe('theme data picks the scenery', () => {
+  const drawn = (theme: Theme, id: PlaneId): Call[] =>
+    PLANES.filter((spec) => spec.id === id).flatMap((spec) => record(paintPlane(theme, spec)));
+
+  it.each<[string, Partial<Theme>, PlaneId]>([
+    ['clouds', { clouds: 'puffy' }, 'clouds'],
+    ['horizon', { horizon: 'hills' }, 'farHills'],
+    ['horizon', { horizon: 'hills' }, 'nearHills'],
+    ['barrier', { barrier: 'picket' }, 'fence'],
+    ['trees', { trees: [] }, 'fence'],
+  ])('redraws when a theme changes its %s', (_field, patch, id) => {
+    expect(drawn({ ...lake, ...patch }, id)).not.toEqual(drawn(lake, id));
+  });
+
+  it('draws each listed prop on its side of the barrier, whatever the list order', () => {
+    const { width, height } = plane('fence');
+    const theme: Theme = {
+      ...lake,
+      trees: [],
+      props: [
+        { kind: 'bench', at: 0.8 },
+        { kind: 'lamp', at: 0.4 },
+      ],
+    };
+    expect(record(paintFence(theme, width, height))).toEqual(
+      record((ctx) => {
+        PROPS.lamp.paint(ctx, theme, 0.4 * width, height);
+        BARRIERS[theme.barrier](ctx, theme, width, height);
+        PROPS.bench.paint(ctx, theme, 0.8 * width, height);
+      }),
+    );
+  });
+});
+
+describe('scenery elements', () => {
+  it.each(Object.keys(themesJson))('have no outline in theme %s', (id) => {
+    const theme = themeOf(id);
+    const { reflection } = HORIZONS[theme.horizon];
+    const calls = PLANES.filter((spec) => spec.id !== 'stage').flatMap((spec) => record(paintPlane(theme, spec)));
+    if (reflection) calls.push(...record(paintReflection(theme, reflection)));
+    expect(calls.filter(([name]) => name.startsWith('stroke'))).toEqual([]);
   });
 });
