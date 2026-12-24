@@ -9,35 +9,37 @@ export const HEADER_STAR = { x: 20, radius: 11 } as const;
 
 const pill = (id: string, rect: Rect): MenuItem => ({ id, rect, look: 'pill', texts: [], icons: [] });
 
-// every menu screen starts with a back button, the title and a counter with a star
-export const screenHeader = (layout: HeaderLayout, title: string, counter: string): MenuLayer => {
+const totalItem = (total: Rect, counter: string): MenuItem => {
+  const middle = total.y + total.height / 2;
+  return {
+    ...pill('total', total),
+    texts: [
+      {
+        text: counter,
+        size: TEXT_SIZE.label,
+        colour: PALETTE.ink,
+        at: { x: afterStar(total.x + HEADER_STAR.x, HEADER_STAR.radius), y: middle },
+        originX: 0,
+        box: total,
+        maxLines: 1,
+      },
+    ],
+    icons: [{ kind: 'star', filled: true, radius: HEADER_STAR.radius, at: { x: total.x + HEADER_STAR.x, y: middle } }],
+  };
+};
+
+// every menu screen starts with a back button, the title and an optional counter with a star
+export const screenHeader = (layout: HeaderLayout, title: string, counter?: string): MenuLayer => {
   const { total, back } = layout;
   const titleRect = {
     ...layout.title,
     width: Math.min(layout.title.width, title.length * PILL.charWidth + PILL.padding),
   };
-  const middle = total.y + total.height / 2;
   return {
     items: [
       buttonItem('back', back, { type: 'back' }, [], [{ kind: 'back', at: centre(back) }]),
       { ...pill('title', titleRect), texts: [withinCentre(title, TEXT_SIZE.label, titleRect)] },
-      {
-        ...pill('total', total),
-        texts: [
-          {
-            text: counter,
-            size: TEXT_SIZE.label,
-            colour: PALETTE.ink,
-            at: { x: afterStar(total.x + HEADER_STAR.x, HEADER_STAR.radius), y: middle },
-            originX: 0,
-            box: total,
-            maxLines: 1,
-          },
-        ],
-        icons: [
-          { kind: 'star', filled: true, radius: HEADER_STAR.radius, at: { x: total.x + HEADER_STAR.x, y: middle } },
-        ],
-      },
+      ...(counter === undefined ? [] : [totalItem(total, counter)]),
     ],
     texts: [],
     icons: [],

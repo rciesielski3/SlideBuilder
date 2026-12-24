@@ -268,6 +268,11 @@ const menuStates: readonly (readonly [string, MenuState])[] = [
   ['home', HOME],
   ['world map', { screen: 'worldMap' }],
   ['level select', { screen: 'levelSelect', worldId: 'w1' }],
+  ['settings', { screen: 'settings', confirmingReset: false }],
+  ['reset question', { screen: 'settings', confirmingReset: true }],
+  ['about', { screen: 'about' }],
+  ['privacy', { screen: 'privacy' }],
+  ['licences', { screen: 'licences' }],
 ];
 
 test.describe('menu screens', () => {
@@ -276,9 +281,10 @@ test.describe('menu screens', () => {
       for (const locale of LOCALES) {
         test(`fits every ${locale} text of the ${label} with room to spare on ${name}`, async ({ page }) => {
           setLocale(locale);
-          const texts = progresses.flatMap((progress) =>
-            layerTexts(menuView(state, menuWorlds, progress, size, insets, TEASER).base),
-          );
+          const texts = progresses.flatMap((progress) => {
+            const { base, dialog } = menuView(state, menuWorlds, progress, size, insets, TEASER, '10.10.10');
+            return [base, ...(dialog ? [dialog] : [])].flatMap((layer) => layerTexts(layer));
+          });
           const wraps = (spec: TextSpec): boolean => spec.maxLines > 1 && spec.wrapWidth !== undefined;
           const metrics = await measureAll(
             page,

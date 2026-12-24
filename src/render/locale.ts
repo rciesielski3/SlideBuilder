@@ -1,4 +1,6 @@
-export type Locale = 'pl' | 'en';
+import type { Locale } from '../content/locale';
+
+export type { Locale };
 
 export const detectLocale = (languages: readonly string[]): Locale =>
   languages[0]?.toLowerCase().startsWith('pl') === true ? 'pl' : 'en';

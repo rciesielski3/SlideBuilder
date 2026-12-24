@@ -95,7 +95,7 @@ export interface ButtonSet {
   readonly banners?: number;
 }
 
-const floored = ({ top, right, bottom, left }: Insets): Insets => ({
+export const floored = ({ top, right, bottom, left }: Insets): Insets => ({
   top: Math.max(MIN_INSET, top),
   right: Math.max(MIN_INSET, right),
   bottom: Math.max(MIN_INSET, bottom),
@@ -450,7 +450,7 @@ const PLAY_ICON_ROOM = 22;
 const STAGE_X = 0.4;
 const STAGE_GAP = 12;
 
-const headerLayout = (screen: Size, safe: Insets): HeaderLayout => {
+export const headerLayout = (screen: Size, safe: Insets): HeaderLayout => {
   const back = { x: safe.left, y: safe.top, width: TOP_ROW_HEIGHT, height: TOP_ROW_HEIGHT };
   const pillY = safe.top + (TOP_ROW_HEIGHT - PILL_HEIGHT) / 2;
   const total = { x: screen.width - safe.right - TOTAL_WIDTH, y: pillY, width: TOTAL_WIDTH, height: PILL_HEIGHT };

@@ -32,4 +32,8 @@ describe('screen template', () => {
     expect(star).toMatchObject({ kind: 'star', filled: true, at: { x: 540, y: 32 } });
     expect(count).toMatchObject({ text: '12', originX: 0, at: { x: 560, y: 32 } });
   });
+
+  it('leaves the counter out on a screen without one', () => {
+    expect(screenHeader(layout, 'Settings').items.map((i) => i.id)).toEqual(['back', 'title']);
+  });
 });

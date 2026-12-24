@@ -1,4 +1,4 @@
-import type { Point } from '../../core';
+import { rotate, type Point } from '../../core';
 import { vectors, type Gfx } from '../draw';
 import { PALETTE } from '../theme';
 import { starPoints } from '../utils/iconShapes';
@@ -6,6 +6,8 @@ import type { Rect } from '../utils/layout';
 
 const STAR = { line: 2, drop: 2, lineShare: 0.09 } as const;
 const BACK = { reach: 9, lean: 4.5, width: 5 } as const;
+// B4-home: eight teeth around a thick ring
+const GEAR = { teeth: 8, tooth: { half: 3.5, from: 8, to: 17 }, ring: 9, line: 6.5 } as const;
 const BAR_LINE = 2;
 const PILL_LINE = 2;
 
@@ -33,6 +35,22 @@ export const drawBack = (gfx: Gfx, { x, y }: Point): void => {
     { x: x + lean, y: y + reach },
   ])
     gfx.fillCircle(p.x, p.y, width / 2);
+};
+
+export const drawGear = (gfx: Gfx, { x, y }: Point): void => {
+  const { teeth, tooth, ring, line } = GEAR;
+  const corners = [
+    { x: -tooth.half, y: -tooth.to },
+    { x: tooth.half, y: -tooth.to },
+    { x: tooth.half, y: -tooth.from },
+    { x: -tooth.half, y: -tooth.from },
+  ];
+  gfx.fillStyle(PALETTE.ink, 1);
+  for (let i = 0; i < teeth; i++) {
+    const at = corners.map((corner) => rotate(corner, (i * 2 * Math.PI) / teeth));
+    gfx.fillPoints(vectors(at.map((p) => ({ x: x + p.x, y: y + p.y }))), true);
+  }
+  gfx.lineStyle(line, PALETTE.ink, 1).strokeCircle(x, y, ring);
 };
 
 export const drawPill = (gfx: Gfx, { x, y, width, height }: Rect, fill: number = PALETTE.surface): void => {

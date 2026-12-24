@@ -1,0 +1,35 @@
+.text-page {
+  position: fixed;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 8px 14px 16px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  user-select: none;
+  font-weight: 900;
+  font-size: 15px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.text-page h2 {
+  margin: 12px 0 2px;
+  font-size: 18px;
+  font-weight: inherit;
+}
+
+.text-page p {
+  margin: 0;
+}
+
+/* the system scrollbar fades out on Android, and nothing else says that the text goes on */
+.text-page::-webkit-scrollbar {
+  width: 6px;
+}
+
+.text-page::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: #6f7f9b;
+}

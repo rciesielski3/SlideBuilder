@@ -135,3 +135,44 @@ describe('menu flow after the last level of a world', () => {
     expect(worldAfter(worlds, 'nope')).toBeUndefined();
   });
 });
+
+describe('settings flow', () => {
+  const settings: MenuState = { screen: 'settings', confirmingReset: false };
+  const asking: MenuState = { screen: 'settings', confirmingReset: true };
+  const about: MenuState = { screen: 'about' };
+
+  it('goes from home to the settings, the about screen and its two texts', () => {
+    expect(step(HOME, { type: 'settings' })).toEqual(settings);
+    expect(step(settings, { type: 'about' })).toEqual(about);
+    expect(step(about, { type: 'page', page: 'privacy' })).toEqual({ screen: 'privacy' });
+    expect(step(about, { type: 'page', page: 'licences' })).toEqual({ screen: 'licences' });
+  });
+
+  it.each([
+    [asking, settings],
+    [{ screen: 'privacy' }, about],
+    [{ screen: 'licences' }, about],
+    [about, settings],
+    [settings, HOME],
+  ] as const)('goes back from %j to %j', (from, to) => {
+    expect(handlesBack(from)).toBe(true);
+    expect(step(from, { type: 'back' })).toEqual(to);
+  });
+
+  it('asks before a reset and ignores everything else while asking', () => {
+    expect(step(settings, { type: 'askReset' })).toEqual(asking);
+    expect(step(settings, { type: 'reset' })).toBe(settings);
+    expect(step(asking, { type: 'reset' })).toEqual(settings);
+    expect(step(asking, { type: 'about' })).toBe(asking);
+  });
+
+  it.each([
+    { type: 'settings' },
+    { type: 'askReset' },
+    { type: 'reset' },
+    { type: 'about' },
+    { type: 'page', page: 'privacy' },
+  ] as const)('ignores %j on the world map', (event) => {
+    expect(step(worldMap, event)).toBe(worldMap);
+  });
+});

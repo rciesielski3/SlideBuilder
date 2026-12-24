@@ -12,6 +12,13 @@ describe('panel template', () => {
     expect(panelRows(panel, 6).map((r) => r.y)).toEqual([78, 78, 142, 142, 206, 206]);
   });
 
+  it('stacks the rows across the whole panel in one column', () => {
+    expect(panelRows(panel, 2, 1)).toEqual([
+      { x: 116, y: 78, width: 568, height: 56 },
+      { x: 116, y: 142, width: 568, height: 56 },
+    ]);
+  });
+
   it('turns a toggle into a tappable strip with a switch', () => {
     const [row] = rowItems('sound', first ?? panel, 'Sound', { kind: 'toggle', on: true }, { type: 'play' });
     expect(row?.look).toBe('row');
@@ -34,9 +41,9 @@ describe('panel template', () => {
     ];
     const [row, pl, en] = rowItems('language', first ?? panel, 'Language', { kind: 'choice', options, selected: 1 });
     expect(row?.event).toBeUndefined();
-    expect([pl?.look, en?.look]).toEqual(['button', 'selected']);
+    expect([pl?.look, en?.look]).toEqual(['segment', 'chosen']);
     expect([pl?.event, en?.event]).toEqual([{ type: 'back' }, { type: 'play' }]);
-    expect(pl?.rect).toEqual({ x: 116 + 276 - 14 - 108, y: 86, width: 50, height: 40 });
+    expect(pl?.rect).toEqual({ x: 116 + 276 - 14 - 108, y: 82, width: 50, height: 48 });
     expect(en?.rect.x).toBe((pl?.rect.x ?? 0) + 54);
   });
 });

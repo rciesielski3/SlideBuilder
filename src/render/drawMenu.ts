@@ -2,11 +2,13 @@ import type { Point } from '../core';
 import { vectors, type Gfx } from './draw';
 import { drawIcon } from './drawHud';
 import { PALETTE, UI } from './theme';
-import { drawFace } from './ui/face';
-import { drawBack, drawBar, drawPill, drawStar } from './ui/marks';
-import type { IconSpec, MenuItem, MenuLayer } from './ui/types';
+import { drawDialog } from './ui/dialog';
+import { drawFace, faceColour } from './ui/face';
+import { drawBack, drawBar, drawGear, drawPill, drawStar } from './ui/marks';
+import type { IconSpec, ItemLook, MenuItem, MenuLayer } from './ui/types';
 import { dashedOutline } from './utils/dashes';
 import type { Rect } from './utils/layout';
+import { APP_ICON_SIZE } from './utils/settingsLayout';
 import type { Size } from './utils/view';
 
 const MENU = {
@@ -16,6 +18,9 @@ const MENU = {
   dot: 2.5,
   wash: 0.35,
   frame: { radius: 10, line: 2.5 },
+  // the face is lower than the touch area around it
+  segment: { radius: 12, line: 2.5, margin: 4 },
+  appIcon: { radius: 22, line: 3 },
 } as const;
 
 const drawLock = (gfx: Gfx, { x, y }: Point, scale = 1): void => {
@@ -80,6 +85,12 @@ const drawMenuIcon = (gfx: Gfx, icon: IconSpec): void => {
     case 'play':
       drawIcon(gfx, 'play', icon.at);
       return;
+    case 'gear':
+      drawGear(gfx, icon.at);
+      return;
+    case 'check':
+      drawIcon(gfx, 'check', icon.at);
+      return;
     case 'dot':
       gfx.fillStyle(PALETTE.lockedBar, 1).fillCircle(icon.at.x, icon.at.y, MENU.dot);
   }
@@ -101,6 +112,16 @@ const drawFlat = (gfx: Gfx, { x, y, width, height }: Rect, fill: number, dashed:
   for (const run of dashedOutline(full, UI.radius, MENU.dash.length, MENU.dash.gap)) gfx.strokePoints(vectors(run));
 };
 
+const drawSegment = (gfx: Gfx, { x, y, width, height }: Rect, fill: number, pressed: boolean): void => {
+  const { radius, line, margin } = MENU.segment;
+  const top = y + margin + (pressed ? UI.press.shift : 0);
+  const faceHeight = height - 2 * margin;
+  gfx.fillStyle(faceColour(fill, pressed ? 'pressed' : 'active'), 1).fillRoundedRect(x, top, width, faceHeight, radius);
+  gfx.lineStyle(line, PALETTE.ink, 1).strokeRoundedRect(x, top, width, faceHeight, radius);
+};
+
+const FACE_FILLS: Partial<Record<ItemLook, number>> = { selected: PALETTE.go, danger: PALETTE.danger };
+
 const drawItem = (gfx: Gfx, { rect, look, preview }: MenuItem, pressed: boolean): void => {
   switch (look) {
     case 'locked':
@@ -113,8 +134,12 @@ const drawItem = (gfx: Gfx, { rect, look, preview }: MenuItem, pressed: boolean)
     case 'pill':
       drawPill(gfx, rect);
       return;
+    case 'segment':
+    case 'chosen':
+      drawSegment(gfx, rect, look === 'chosen' ? PALETTE.ink : PALETTE.surface, pressed);
+      return;
     default:
-      drawFace(gfx, rect, look === 'selected' ? PALETTE.go : PALETTE.surface, pressed ? 'pressed' : 'active');
+      drawFace(gfx, rect, FACE_FILLS[look] ?? PALETTE.surface, pressed ? 'pressed' : 'active');
   }
 };
 
@@ -124,6 +149,7 @@ const isPressed = (item: MenuItem, pressedId: string | undefined): boolean =>
 /** Faces of the items, under the baked previews; `screen` is needed for the wash over the backdrop. */
 export const drawItems = (gfx: Gfx, layer: MenuLayer, screen: Size, pressedId: string | undefined): void => {
   if (layer.wash) gfx.fillStyle(PALETTE.strip, MENU.wash).fillRect(0, 0, screen.width, screen.height);
+  if (layer.dialog) drawDialog(gfx, screen, layer.dialog);
   for (const item of layer.items) drawItem(gfx, item, isPressed(item, pressedId));
 };
 
@@ -137,6 +163,11 @@ export const drawOverlay = (gfx: Gfx, layer: MenuLayer, pressedId: string | unde
       gfx
         .lineStyle(MENU.frame.line, muted ? PALETTE.lockedLine : PALETTE.ink, 1)
         .strokeRoundedRect(x, y + shift, width, height, MENU.frame.radius);
+    }
+    if (item.appIcon) {
+      const { x, y, width, height } = item.appIcon;
+      const { radius, line } = MENU.appIcon;
+      gfx.lineStyle(line, PALETTE.ink, 1).strokeRoundedRect(x, y, width, height, (radius * width) / APP_ICON_SIZE);
     }
     if (item.bar) drawMenuBar(gfx, { ...item.bar, rect: { ...item.bar.rect, y: item.bar.rect.y + shift } }, muted);
     for (const icon of item.icons) drawMenuIcon(gfx, { ...icon, at: { x: icon.at.x, y: icon.at.y + shift } });

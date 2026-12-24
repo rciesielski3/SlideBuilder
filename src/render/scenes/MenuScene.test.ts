@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { freshProgress, type Progress, type WorldDef } from '../../core';
+import { publishState } from '../debugState';
 import { TEST_WORLD } from '../testFixtures';
 import { menuView } from '../utils/menuView';
 import { createNavigator, type Navigator } from '../utils/navigator';
@@ -56,7 +57,7 @@ const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
 const setup = (): { scene: MenuScene; nav: Navigator; show: ReturnType<typeof vi.fn> } => {
   const show = vi.fn();
   const progress: Progress = freshProgress();
-  const nav = createNavigator({ worlds: [TEST_WORLD], progress, show });
+  const nav = createNavigator({ worlds: [TEST_WORLD], progress, show, pickLanguage: vi.fn(), saveProgress: vi.fn() });
   return { scene: new MenuScene({ worlds: [TEST_WORLD], nav }), nav, show };
 };
 
@@ -226,7 +227,13 @@ describe('menu scene density', () => {
     const park: WorldDef = { ...TEST_WORLD, id: 'w2', order: 2, theme: 'park', unlock: { minStars: 0 } };
     const worldsOf = [TEST_WORLD, park];
     const make = (): { scene: MenuScene; nav: Navigator } => {
-      const nav = createNavigator({ worlds: worldsOf, progress: freshProgress(), show: vi.fn() });
+      const nav = createNavigator({
+        worlds: worldsOf,
+        progress: freshProgress(),
+        show: vi.fn(),
+        pickLanguage: vi.fn(),
+        saveProgress: vi.fn(),
+      });
       const scene = new MenuScene({ worlds: worldsOf, nav, teaser: { id: 'w3', theme: 'winter' } });
       create(1, scene);
       return { scene, nav };
@@ -314,6 +321,26 @@ describe('menu scene density', () => {
       expect(sheet?.renders).toBe(before + 1);
       press.handleTap({ ...point, wasCanceled: false, getDistance: () => 100 });
       expect(sheet?.renders).toBe(before + 2);
+    });
+
+    it('bakes the reset question into a sheet of its own only while it is open', () => {
+      const { scene, nav } = make();
+      const base = scenery.sheets.at(-1);
+      nav.dispatch({ type: 'settings' });
+      render(scene);
+      expect(scenery.sheets.at(-1)).toBe(base);
+      const published = (): string[] | undefined => {
+        const state = vi.mocked(publishState).mock.lastCall?.[0];
+        return state && 'items' in state ? state.items.map((i) => i.id) : undefined;
+      };
+      expect(published()).toContain('language:0');
+      nav.dispatch({ type: 'askReset' });
+      const before = base?.renders ?? 0;
+      render(scene);
+      expect((base?.renders ?? 0) - before).toBe(2);
+      expect(published()).toEqual(['reset:confirm', 'reset:cancel']);
+      expect(scene.handleBack()).toBe(true);
+      expect(published()).toContain('reset');
     });
 
     it('frees the backdrop, the rider, the previews and the card sheet when the scene shuts down', () => {

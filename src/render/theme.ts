@@ -36,6 +36,7 @@ export const PALETTE = {
   near: 0xff9d1a,
   full: 0xffd9b8,
   check: 0x17854a,
+  tagline: 0x1658a8,
 } as const;
 
 // sizes shared by the drawn UI; dp, like the layout

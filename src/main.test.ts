@@ -16,6 +16,8 @@ const mocks = vi.hoisted(() => ({
   registerBackToExit: vi.fn<(options: BackToExitOptions) => () => void>(),
   loadStoredProgress: vi.fn<() => Promise<{ progress: Progress; status: string }>>(),
   save: vi.fn<(progress: Progress) => Promise<void>>(),
+  loadLocale: vi.fn<() => Promise<'pl' | 'en' | undefined>>(),
+  saveLocale: vi.fn<(locale: string) => Promise<void>>(),
   loadUiFonts: vi.fn<(fonts: unknown) => Promise<void>>(),
   resizeCanvas: vi.fn<(width: number, height: number) => void>(),
   observe: vi.fn<(target: unknown) => void>(),
@@ -61,6 +63,9 @@ vi.mock('./platform/backButton', () => ({ registerBackToExit: mocks.registerBack
 vi.mock('./platform/progressStore', () => ({
   createProgressStore: (): object => ({ loadStoredProgress: mocks.loadStoredProgress, save: mocks.save }),
 }));
+vi.mock('./platform/settingsStore', () => ({
+  createSettingsStore: (): object => ({ loadLocale: mocks.loadLocale, saveLocale: mocks.saveLocale }),
+}));
 
 const stored: Progress = {
   schemaVersion: 2,
@@ -103,6 +108,8 @@ beforeEach(async () => {
   mocks.lockLandscape.mockResolvedValue();
   mocks.loadStoredProgress.mockResolvedValue({ progress: stored, status: 'ok' });
   mocks.save.mockResolvedValue();
+  mocks.loadLocale.mockResolvedValue(undefined);
+  mocks.saveLocale.mockResolvedValue();
   await import('./main');
   await vi.waitFor(() => {
     expect(mocks.registerBackToExit).toHaveBeenCalled();
@@ -208,7 +215,7 @@ interface Wired {
     state: () => { screen: string };
     scene: () => string;
     progress: () => Progress;
-    dispatch: (event: { type: string; worldId?: string; index?: number }) => boolean;
+    dispatch: (event: { type: string; worldId?: string; index?: number; locale?: string }) => boolean;
   };
   readonly ride: {
     launch: () => { ref: unknown; progress: Progress } | undefined;
@@ -286,5 +293,44 @@ describe('app navigation wiring', () => {
     nav.dispatch({ type: 'world', worldId: 'w1' });
     expect(nav.dispatch({ type: 'level', index: 1 })).toBe(true);
     expect(nav.state()).toMatchObject({ screen: 'level', ref: { levelIndex: 1 } });
+  });
+});
+
+describe('settings wiring', () => {
+  it('starts in the stored language instead of the system one', async () => {
+    mocks.loadLocale.mockResolvedValue('en');
+    vi.resetModules();
+    await import('./main');
+    await vi.waitFor(() => {
+      expect(mocks.registerBackToExit).toHaveBeenCalledTimes(2);
+    });
+    const { getLocale } = await import('./render/locale');
+    expect(getLocale()).toBe('en');
+    expect(mocks.saveLocale).not.toHaveBeenCalled();
+  });
+
+  it('switches the language at once and saves it', async () => {
+    const { getLocale } = await import('./render/locale');
+    const { nav } = wired();
+    nav.dispatch({ type: 'settings' });
+    expect(getLocale()).toBe('pl');
+    nav.dispatch({ type: 'language', locale: 'en' });
+    expect(getLocale()).toBe('en');
+    expect(mocks.saveLocale.mock.calls).toEqual([['en']]);
+  });
+
+  it('saves the cleared progress after a confirmed reset', () => {
+    const { nav } = wired();
+    nav.dispatch({ type: 'settings' });
+    nav.dispatch({ type: 'askReset' });
+    expect(mocks.save).not.toHaveBeenCalled();
+    nav.dispatch({ type: 'reset' });
+    expect(mocks.save.mock.calls).toEqual([[{ ...stored, levels: {} }]]);
+  });
+
+  it('gives the menu the version from package.json', async () => {
+    const { default: pkg } = await import('../package.json');
+    const [config] = mocks.createGame.mock.calls[0] as [{ scene: { deps: { version?: string } }[] }];
+    expect(config.scene[0]?.deps.version).toBe(pkg.version);
   });
 });

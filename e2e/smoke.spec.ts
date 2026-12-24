@@ -295,7 +295,7 @@ test.describe('menus', () => {
   test('walks home, world map and level select, and starts level 1 in the ride scene', async ({ page }) => {
     await page.goto('/');
     await expectMenu(page, { scene: 'menu', screen: 'home' });
-    expect((await menuState(page))?.items.map((i) => i.id)).toEqual(['play']);
+    expect((await menuState(page))?.items.map((i) => i.id)).toEqual(['play', 'settings']);
 
     await tapMenu(page, 'play');
     await expectMenu(page, { screen: 'worldMap' });

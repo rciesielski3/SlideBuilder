@@ -161,3 +161,28 @@ describe('menu item look', () => {
     expect(calls[1]).toEqual(['fillRect', 0, 0, 844, 390]);
   });
 });
+
+describe('settings looks', () => {
+  it('draws a danger button in red', () => {
+    expect(fills('danger', false)).toContain(PALETTE.danger);
+  });
+
+  it('draws the chosen segment navy and the others white, flat and darker while pressed', () => {
+    expect(fills('chosen', false)).toEqual([PALETTE.ink]);
+    expect(fills('segment', false)).toEqual([PALETTE.surface]);
+    expect(fills('segment', true)).toEqual([darken(PALETTE.surface, 0.12)]);
+  });
+
+  it('dims the screen under a dialog before its buttons', () => {
+    const calls = draw({ items: [], texts: [], icons: [], dialog: { x: 10, y: 10, width: 200, height: 100 } });
+    expect(calls.slice(0, 2)).toEqual([
+      ['fillStyle', PALETTE.ink, UI.dim],
+      ['fillRect', 0, 0, 844, 390],
+    ]);
+  });
+
+  it('draws a gear with eight teeth and a green check', () => {
+    expect(iconCalls({ kind: 'gear', at: { x: 0, y: 0 } }).filter(([name]) => name === 'fillPoints')).toHaveLength(8);
+    expect(iconCalls({ kind: 'check', at: { x: 0, y: 0 } })[0]).toEqual(['lineStyle', 5, PALETTE.check, 1]);
+  });
+});
