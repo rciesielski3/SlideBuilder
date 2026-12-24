@@ -1,11 +1,9 @@
 import * as Phaser from 'phaser';
 import {
   buildTrack,
-  dismountBonus,
   draftSpec,
   entryLevel,
   freshProgress,
-  hopBonus,
   levelStars,
   needsRagdoll,
   playbackAt,
@@ -19,6 +17,7 @@ import {
 } from '../../core';
 import { themeOf } from '../../content/themes';
 import { WORLDS } from '../../content/worlds';
+import { prefersReducedMotion } from '../../platform/reducedMotion';
 import { readSafeArea, type Insets } from '../../platform/safeArea';
 import { logRagdollTime, logRagdollWorkerError, logRideTime, publishState } from '../debugState';
 import { Backdrop } from '../backdrop';
@@ -27,8 +26,8 @@ import { Gauge } from '../gauge';
 import { createHudTexts, type HudTexts } from '../hudTexts';
 import { dpSize, ratioOf, toDp } from '../utils/density';
 import { Rider } from '../rider';
+import { RideEffects } from '../rideEffects';
 import { Sheet } from '../sheet';
-import { STRINGS } from '../strings';
 import type { DebugBanner } from '../debugTypes';
 import { hudText, resultBanners, type Hud } from '../utils/hud';
 import { createRagdollWorker, type RagdollWorkerClient } from '../utils/ragdollWorker';
@@ -57,12 +56,11 @@ import {
 import { prepareRide } from '../utils/prepareRide';
 import { deckFigure, figureAt, rideMotion, type Motion } from '../utils/riderPose';
 import { isTap } from '../utils/tap';
-import { buildView, cameraFocusOf, playbackCamera, type Size } from '../utils/view';
+import type { Bounds } from '../utils/rideEffects';
+import { buildView, cameraFocusOf, playbackCamera, type Size, type ViewTransform } from '../utils/view';
 
 const BUILD_MARGIN_PX = 24;
 const PLAY_MARGIN_PX = 24;
-const HOP_CUE_DURATION_MS = 600;
-const HOP_CUE_COOLDOWN = 0.5;
 const SHEET_DEPTH = { hud: 0, modal: 0.7 } as const;
 
 const sameKey = (a: readonly unknown[], b: readonly unknown[]): boolean =>
@@ -80,6 +78,7 @@ export interface SceneDeps {
   // without it Levels and Back keep the track on the build screen
   readonly onExitLevel?: () => void;
   readonly onNextWorld?: () => void;
+  readonly reducedMotion?: () => boolean;
 }
 
 const defaultDeps: SceneDeps = { worlds: WORLDS, progress: freshProgress(), save: () => Promise.resolve() };
@@ -115,7 +114,11 @@ export class RideScene extends Phaser.Scene {
   private texts: HudTexts | undefined;
   private gauge: Gauge | undefined;
   private hintTimer: Phaser.Time.TimerEvent | undefined;
-  private lastHopCueAt = Number.NEGATIVE_INFINITY;
+  private effects: RideEffects | undefined;
+  private view: ViewTransform | undefined;
+  private effectClock = 0;
+  private reducedMotion = false;
+  private bounds: Bounds = { left: 0, top: 0, right: 0, bottom: 0 };
 
   constructor(private readonly deps: SceneDeps = defaultDeps) {
     super('ride');
@@ -160,6 +163,9 @@ export class RideScene extends Phaser.Scene {
     this.rideTappedAt = undefined;
     this.backdrop = new Backdrop(this);
     this.rider = new Rider(this);
+    this.effects = new RideEffects(this);
+    this.effects.warm();
+    this.view = undefined;
     this.gfx = this.make.graphics({}, false);
     this.modal = this.make.graphics({}, false);
     this.sheets = { hud: new Sheet(this, 'hud', SHEET_DEPTH.hud), modal: new Sheet(this, 'modal', SHEET_DEPTH.modal) };
@@ -186,6 +192,8 @@ export class RideScene extends Phaser.Scene {
       this.backdrop = undefined;
       this.rider?.destroy();
       this.rider = undefined;
+      this.effects?.destroy();
+      this.effects = undefined;
       this.input.off('pointerdown', this.handlePress);
       this.input.off('pointerup', this.handleTap);
       this.input.off('pointerupoutside', this.release);
@@ -234,7 +242,6 @@ export class RideScene extends Phaser.Scene {
           }
         }
         this.dispatch({ type: 'tick', dt: deltaMs / 1000 });
-        if (previous.screen === 'playing' && nextElapsed !== undefined) this.showLandingCue(previous, nextElapsed);
         if (timingChanged) this.publish();
       }
     } else if (this.game.loop.frame > this.rideTappedAt) {
@@ -243,6 +250,25 @@ export class RideScene extends Phaser.Scene {
       this.pressed = undefined;
       this.dispatch({ type: 'tap', button: 'ride' });
     }
+    this.stepEffects(deltaMs / 1000);
+  }
+
+  // effects keep their own clock past the end of the ride, so a finish plays out over the result without delaying it
+  private stepEffects(dt: number): void {
+    const { effects, state, view } = this;
+    if (!effects) return;
+    if (state.screen === 'build' || !view) {
+      effects.update(undefined);
+      return;
+    }
+    this.effectClock = state.screen === 'playing' ? state.elapsed : this.effectClock + dt;
+    effects.update({
+      ride: state.run.ride,
+      clock: this.effectClock,
+      view,
+      bounds: this.bounds,
+      reducedMotion: this.reducedMotion,
+    });
   }
 
   private dispatch(event: FlowEvent): boolean {
@@ -261,7 +287,10 @@ export class RideScene extends Phaser.Scene {
     const nextApp = reduceGame(this.app, event, this.deps.worlds, preparedRun);
     const next = nextApp.flow;
     if (next === previous) return false;
-    if (next.screen === 'playing' && previous.screen !== 'playing') this.lastHopCueAt = Number.NEGATIVE_INFINITY;
+    if (startsRide !== undefined) {
+      this.reducedMotion = (this.deps.reducedMotion ?? prefersReducedMotion)();
+      this.effectClock = 0;
+    }
     if (startsRide !== undefined || (previous.screen !== 'build' && next.screen === 'build')) {
       this.activeRagdollRequestId = undefined;
     }
@@ -402,6 +431,7 @@ export class RideScene extends Phaser.Scene {
       backdrop.draw(themeId, view, nodes, screen, state.draft.pieces);
       const [start] = nodes;
       if (start) rider.draw(deckFigure(start, view.scale), view);
+      this.view = undefined;
     } else {
       const { nodes, ride, crash } = state.run;
       const settled = needsRagdoll(ride) && !crash ? ride.time : Number.POSITIVE_INFINITY;
@@ -416,6 +446,7 @@ export class RideScene extends Phaser.Scene {
         state.screen === 'playing' ? elapsed : undefined,
       );
       backdrop.draw(themeId, view, nodes, screen, state.draft.pieces);
+      this.view = view;
       const figure = { ride, crash, motion: this.motionOf(ride) };
       rider.draw(figureAt(figure, playback, elapsed, this.holdSeconds, view.scale), view);
     }
@@ -518,24 +549,6 @@ export class RideScene extends Phaser.Scene {
     this.render();
   };
 
-  private showLandingCue(previous: Extract<FlowState, { screen: 'playing' }>, nextElapsed: number): void {
-    const { hops } = previous.run.ride;
-    const landedIndex = hops.findIndex(
-      ({ landingT }) =>
-        landingT > previous.elapsed && landingT <= nextElapsed && landingT - this.lastHopCueAt >= HOP_CUE_COOLDOWN,
-    );
-    const landed = hops[landedIndex];
-    if (!landed) {
-      const { ride } = previous.run;
-      if (ride.dismount?.result === 'landed' && ride.time > previous.elapsed && ride.time <= nextElapsed) {
-        this.showHint(STRINGS.dismountCue(dismountBonus(ride)), HOP_CUE_DURATION_MS);
-      }
-      return;
-    }
-    this.lastHopCueAt = landed.landingT;
-    this.showHint(STRINGS.hopCue(hopBonus(landed.airtime, landedIndex)), HOP_CUE_DURATION_MS);
-  }
-
   private readonly handleTap = (pointer: Phaser.Input.Pointer): void => {
     if (this.rideTappedAt !== undefined) return;
     const startedOn = this.pressed;
@@ -567,6 +580,9 @@ export class RideScene extends Phaser.Scene {
 
   private readonly handleResize = (): void => {
     this.safeArea = readSafeArea();
+    const { width, height } = this.screenSize;
+    const { top, right, bottom, left } = this.safeArea;
+    this.bounds = { left, top, right: width - right, bottom: height - bottom };
     this.texts?.placeHint(this.hud);
     this.render();
     this.publish();

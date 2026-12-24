@@ -1,0 +1,189 @@
+import { describe, expect, it } from 'vitest';
+import { DEMO_TRACK, hopBonus, rideDraft } from '../../core';
+import {
+  clampCentre,
+  CONFETTI_COUNT,
+  CONFETTI_LIFE,
+  confettiAt,
+  cueAt,
+  hopCueBonus,
+  hopCueGold,
+  hopCueSize,
+  hopPath,
+  HOP_CUE,
+  HOP_CUE_MIN_BONUS,
+  LANDED_CUE,
+  PUFF_CIRCLES,
+  PUFF_LIFE,
+  puffAt,
+  rnd,
+  trailDots,
+  TRAIL_STEP_S,
+  type CueFrame,
+  type Disc,
+  type Piece,
+} from './rideEffects';
+
+const cue = (age: number, reduced = false): CueFrame | undefined => {
+  const out: CueFrame = { alpha: 0, rise: 0, scale: 0 };
+  return cueAt(age, 0.9, reduced, out) ? out : undefined;
+};
+
+describe('hop cue threshold', () => {
+  it('names a hop worth the minimum or more', () => {
+    const airtime = HOP_CUE_MIN_BONUS / 150;
+    expect(hopBonus(airtime, 0)).toBe(HOP_CUE_MIN_BONUS);
+    expect(hopCueBonus(airtime, 0)).toBe(HOP_CUE_MIN_BONUS);
+  });
+
+  it('names no hop worth less than the minimum', () => {
+    expect(hopBonus(0.12, 0)).toBeLessThan(HOP_CUE_MIN_BONUS);
+    expect(hopCueBonus(0.12, 0)).toBeUndefined();
+  });
+
+  it('counts the decay of later hops against the threshold', () => {
+    expect(hopCueBonus(0.2, 0)).toBe(hopBonus(0.2, 0));
+    expect(hopCueBonus(0.2, 3)).toBeUndefined();
+  });
+});
+
+describe('cue constants', () => {
+  it('has the agreed numbers', () => {
+    expect(HOP_CUE).toEqual({ life: 0.9, minSize: 30, maxSize: 58, fullBonus: 150, goldBonus: 100 });
+    expect(LANDED_CUE).toEqual({ life: 2.4, size: 58 });
+    expect([PUFF_CIRCLES, PUFF_LIFE, CONFETTI_COUNT, CONFETTI_LIFE, HOP_CUE_MIN_BONUS]).toEqual([6, 0.45, 46, 1.7, 20]);
+  });
+});
+
+describe('hop cue look', () => {
+  it('grows from the smallest size at the threshold to the largest and stops there', () => {
+    expect(hopCueSize(20)).toBe(30);
+    expect(hopCueSize(100)).toBe(47);
+    expect(hopCueSize(150)).toBe(58);
+    expect(hopCueSize(500)).toBe(58);
+    expect(hopCueSize(0)).toBe(30);
+    expect(hopCueSize(60)).toBeGreaterThan(hopCueSize(30));
+  });
+
+  it('turns yellow from 100 points', () => {
+    expect(hopCueGold(99)).toBe(false);
+    expect(hopCueGold(100)).toBe(true);
+  });
+
+  it('keeps a wide cue inside the area and centres one that does not fit', () => {
+    expect(clampCentre(5, 100, 0, 640)).toBe(50);
+    expect(clampCentre(640, 100, 0, 640)).toBe(590);
+    expect(clampCentre(300, 100, 0, 640)).toBe(300);
+    expect(clampCentre(10, 700, 0, 640)).toBe(320);
+  });
+});
+
+describe('cue timeline', () => {
+  it('is absent before it is born and after its life', () => {
+    expect(cue(-0.01)).toBeUndefined();
+    expect(cue(0.91)).toBeUndefined();
+  });
+
+  it('pops in from half size, overshoots, then settles', () => {
+    expect(cue(0)?.scale).toBeCloseTo(0.5);
+    expect(cue(0.12)?.scale).toBeCloseTo(1.2);
+    expect(cue(0.5)?.scale).toBe(1);
+  });
+
+  it('rises 26 px per second and fades only in the last quarter second', () => {
+    expect(cue(0.5)?.rise).toBeCloseTo(13);
+    expect(cue(0.5)?.alpha).toBe(1);
+    expect(cue(0.775)?.alpha).toBeCloseTo(0.5);
+    expect(cue(0.9)?.alpha).toBe(0);
+  });
+
+  it('shows without the pop under reduced motion', () => {
+    expect(cue(0, true)?.scale).toBe(1);
+    expect(cue(0.15, true)?.scale).toBe(1);
+    expect(cue(0.5, true)?.rise).toBeCloseTo(13);
+  });
+});
+
+describe('landing dust', () => {
+  const at = (i: number, age: number): Disc | undefined => {
+    const out: Disc = { x: 0, y: 0, radius: 0 };
+    return puffAt(i, age, out) ? out : undefined;
+  };
+
+  it('lasts 0.45 s', () => {
+    expect(at(0, 0)).toBeDefined();
+    expect(at(0, 0.45)).toBeDefined();
+    expect(at(0, 0.46)).toBeUndefined();
+    expect(at(0, -0.01)).toBeUndefined();
+  });
+
+  it('spreads outwards symmetrically and shrinks', () => {
+    const left = at(0, 0.2);
+    const right = at(5, 0.2);
+    expect(left?.x).toBeCloseTo(-(right?.x ?? 0));
+    expect(at(2, 0.4)?.radius).toBeLessThan(at(2, 0.05)?.radius ?? 0);
+  });
+
+  it('starts every circle on the landing point', () => {
+    for (let i = 0; i < 6; i++) expect(at(i, 0)?.x).toBeCloseTo(0);
+  });
+});
+
+describe('confetti', () => {
+  const at = (i: number, u: number): Piece | undefined => {
+    const out: Piece = { x: 0, y: 0, angle: 0 };
+    return confettiAt(i, u, out) ? out : undefined;
+  };
+
+  it('is the same for the same piece and time', () => {
+    expect(at(7, 0.8)).toEqual(at(7, 0.8));
+  });
+
+  it('differs between pieces', () => {
+    expect(at(1, 0.8)).not.toEqual(at(2, 0.8));
+  });
+
+  it('plays for 1.7 s only', () => {
+    expect(at(0, 0)).toBeDefined();
+    expect(at(0, 1.69)).toBeDefined();
+    expect(at(0, 1.7)).toBeUndefined();
+    expect(at(0, -0.1)).toBeUndefined();
+  });
+
+  it('flies up and out at first, then falls below where it started', () => {
+    for (let i = 0; i < 46; i++) {
+      expect(at(i, 0.25)?.y).toBeLessThan(0);
+      expect(at(i, 1.69)?.y).toBeGreaterThan(at(i, 0.25)?.y ?? 0);
+    }
+  });
+
+  it('draws from a seed without Math.random', () => {
+    expect(rnd(3)).toBe(rnd(3));
+    expect(rnd(3)).toBeGreaterThanOrEqual(0);
+    expect(rnd(3)).toBeLessThan(1);
+  });
+});
+
+describe('hop trail', () => {
+  const ride = rideDraft({ pieces: DEMO_TRACK.pieces })?.ride;
+  const hop = ride?.hops[0];
+  if (!ride || !hop) throw new Error('expected a hop');
+  const path = hopPath(ride, hop);
+
+  it('lays no dots before take-off or from landing on', () => {
+    expect(trailDots(hop, hop.takeoffT - 0.01, path.xs.length)).toBe(0);
+    expect(trailDots(hop, hop.landingT, path.xs.length)).toBe(0);
+  });
+
+  it('lays one more dot every step while airborne, never more than the path holds', () => {
+    expect(trailDots(hop, hop.takeoffT, path.xs.length)).toBe(1);
+    expect(trailDots(hop, hop.takeoffT + 2 * TRAIL_STEP_S + 1e-6, path.xs.length)).toBe(Math.min(3, path.xs.length));
+    expect(trailDots(hop, hop.landingT - 1e-6, path.xs.length)).toBeLessThanOrEqual(path.xs.length);
+  });
+
+  it('follows the rider from the take-off point to the landing point', () => {
+    expect(path.xs).toHaveLength(path.ys.length);
+    expect(path.xs[0]).toBeCloseTo(ride.samples.find((s) => s.t >= hop.takeoffT)?.x ?? NaN, 1);
+    expect(path.landing.x).toBeGreaterThan(path.xs[0] ?? 0);
+  });
+});

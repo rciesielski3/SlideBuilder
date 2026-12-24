@@ -56,6 +56,8 @@ export const UI = {
   row: { track: { width: 60, height: 32 }, knob: 12, chevron: 8, stroke: 2.5 },
 } as const;
 
+export const CONFETTI_COLOURS = [0xffc21a, 0x2fbf71, 0x1f6fd1, 0xe0392f, 0x7b4fc9] as const;
+
 export const css = (colour: number): string => `#${colour.toString(16).padStart(6, '0')}`;
 
 export const FONT_FAMILY =

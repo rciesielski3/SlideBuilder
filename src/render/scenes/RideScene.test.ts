@@ -1,15 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  DEMO_TRACK,
-  DISMOUNT_BONUS,
-  freshProgress,
-  hopBonus,
-  needsRagdoll,
-  rideDraft,
-  scoreRide,
-  type PieceKind,
-  type Progress,
-} from '../../core';
+import { freshProgress, needsRagdoll, rideDraft, type Progress } from '../../core';
 import { STRINGS } from '../strings';
 import { TEST_WORLD } from '../testFixtures';
 import { hudLayout, type Button } from '../utils/layout';
@@ -121,6 +111,21 @@ vi.mock('../backdrop', () => ({
     destroy = vi.fn();
     constructor() {
       backdrops.push(this);
+    }
+  },
+}));
+const effects = vi.hoisted(() => ({
+  frames: [] as ({ ride: { time: number }; clock: number; reducedMotion: boolean } | undefined)[],
+  destroyed: 0,
+}));
+vi.mock('../rideEffects', () => ({
+  RideEffects: class {
+    warm = vi.fn();
+    update(frame: (typeof effects.frames)[number]): void {
+      effects.frames.push(frame);
+    }
+    destroy(): void {
+      effects.destroyed += 1;
     }
   },
 }));
@@ -334,6 +339,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   written.clear();
   cameraClocks.length = 0;
+  effects.frames.length = 0;
+  effects.destroyed = 0;
   TestWorker.instance = undefined;
   TestWorker.autoReply = true;
   TestWorker.created = 0;
@@ -591,52 +598,63 @@ describe('RideScene', () => {
     expect(published && 'ragdollMs' in published).toBe(false);
   });
 
-  it('shows the hop bonus in the landing cue when a recorded landing is reached', () => {
-    const pieces = DEMO_TRACK.pieces;
-    const draft = rideDraft({ pieces });
+  const lastFrame = (): (typeof effects.frames)[number] => effects.frames.at(-1);
+
+  it('runs the effects on the ride clock and hides them on the build screen', () => {
+    const scene = start();
+    frame(scene);
+    expect(lastFrame()).toBeUndefined();
+    tap(scene, 'straight', 'ride');
+    scene.update(0, 500);
+    expect(lastFrame()?.clock).toBeGreaterThan(0);
+    scene.update(0, 30000);
+    scene.update(0, 1000);
+    tap(scene, 'build');
+    scene.update(0, 16);
+    expect(lastFrame()).toBeUndefined();
+  });
+
+  it('keeps the effects running on the result of a landed finish without delaying it', () => {
+    const draft = rideDraft({ pieces: ['straight'] });
     if (!draft) throw new Error('expected a ride draft');
-    const hop = draft.ride.hops[0];
-    if (!hop) throw new Error('expected a recorded landing');
-
     const scene = start();
-    tap(scene, ...pieces, 'ride');
-    scene.update(0, (hop.landingT + 0.01) * 1000);
-    const bonus = hopBonus(hop.airtime, 0);
-    const scoreIncrease = draft.score - scoreRide({ ...draft.ride, hops: [] }, pieces);
-    const cue = STRINGS.hopCue(bonus);
-    expect(bonus).toBe(scoreIncrease);
-    expect(cue).toBe(`Hop! +${String(scoreIncrease)}`);
-    expect(onScreen()).toContain(cue);
+    tap(scene, 'straight', 'ride');
+    scene.update(0, (draft.ride.time + 0.9) * 1000);
+    expect(publishState.mock.lastCall?.[0]).toMatchObject({ screen: 'score' });
+    const at = lastFrame()?.clock ?? 0;
+    scene.update(0, 300);
+    expect(lastFrame()?.clock).toBeCloseTo(at + 0.3, 5);
   });
 
-  it('shows a smaller cue for a later hop, equal to its share of the score', () => {
-    const pieces: PieceKind[] = ['straight', 'curve-up', 'bump', 'curve-up', 'straight', 'straight', 'bump'];
-    const draft = rideDraft({ pieces });
-    const [first, second] = draft?.ride.hops ?? [];
-    if (!draft || !first || !second) throw new Error('expected two recorded landings');
-
+  it('restarts the effect clock for the next ride', () => {
     const scene = start();
-    tap(scene, ...pieces, 'ride');
-    scene.update(0, (first.landingT + 0.01) * 1000);
-    expect(onScreen()).toContain(STRINGS.hopCue(hopBonus(first.airtime, 0)));
-    scene.update(0, (second.landingT - first.landingT) * 1000);
-
-    const bonus = hopBonus(second.airtime, 1);
-    const withoutSecond = scoreRide({ ...draft.ride, hops: [first] }, pieces);
-    expect(bonus).toBe(draft.score - withoutSecond);
-    expect(bonus).toBeLessThan(hopBonus(second.airtime, 0));
-    expect(onScreen()).toContain(STRINGS.hopCue(bonus));
+    tap(scene, 'straight', 'ride');
+    scene.update(0, 30000);
+    scene.update(0, 1000);
+    tap(scene, 'build');
+    tap(scene, 'ride');
+    expect(lastFrame()?.clock).toBeLessThan(0.1);
   });
 
-  it('shows the dismount bonus in the cue when a landed rider leaves the track end', () => {
+  it.each([true, false])('tells the effects when reduced motion is %s', (reduced) => {
+    const scene = start({ reducedMotion: () => reduced });
+    tap(scene, 'straight', 'ride');
+    expect(lastFrame()?.reducedMotion).toBe(reduced);
+  });
+
+  it('releases the effects with the scene', () => {
+    const scene = start();
+    scene.events.emit('shutdown');
+    expect(effects.destroyed).toBe(1);
+  });
+
+  it('publishes a landed dismount for a rider that leaves the track end', () => {
     const draft = rideDraft({ pieces: ['straight'] });
     if (!draft?.ride.dismount) throw new Error('expected a dismount');
     expect(draft.ride.dismount.result).toBe('landed');
     const scene = start();
     tap(scene, 'straight', 'ride');
-    expect(onScreen()).not.toContain(STRINGS.dismountCue(DISMOUNT_BONUS));
     scene.update(0, (draft.ride.time + 0.01) * 1000);
-    expect(onScreen()).toContain(`Na nogi! +${String(DISMOUNT_BONUS)}`);
     expect(publishState.mock.lastCall?.[0]).toMatchObject({ dismount: { result: 'landed' } });
   });
 
@@ -666,7 +684,6 @@ describe('RideScene', () => {
       dismount: { result: 'fell' },
       ragdollMs: 8,
     });
-    expect(onScreen()).not.toContain(STRINGS.dismountCue(DISMOUNT_BONUS));
 
     scene.update(0, 30000);
     expect(publishState.mock.lastCall?.[0]).toMatchObject({ screen: 'score' });
