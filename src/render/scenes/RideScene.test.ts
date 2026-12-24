@@ -1,20 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  DEMO_TRACK,
-  DISMOUNT_BONUS,
-  freshProgress,
-  hopBonus,
-  needsRagdoll,
-  rideDraft,
-  scoreRide,
-  type PieceKind,
-  type Progress,
-} from '../../core';
+import { freshProgress, needsRagdoll, rideDraft, SLOWMO_SPEED, SLOWMO_WINDOW, type Progress } from '../../core';
 import { STRINGS } from '../strings';
 import { TEST_WORLD } from '../testFixtures';
-import { hudLayout, type Button } from '../utils/layout';
+import { hudLayout, type Button, type Rect } from '../utils/layout';
 import { DRAW_ORDER, type Figure, type Parts } from '../utils/riderPose';
 import { TAP_SLOP_PX } from '../utils/tap';
+import { INTRO_S, type ViewTransform } from '../utils/view';
 import { runRagdollTask, type RagdollWorkerRequest, type RagdollWorkerResponse } from '../workers/ragdollTask';
 import { HINT_EVENT, RideScene, type SceneDeps } from './RideScene';
 
@@ -72,6 +63,23 @@ vi.mock('../rider', () => ({
     }
   },
 }));
+const gauges = vi.hoisted(
+  () => [] as { shown: number | undefined; area: unknown; destroy: ReturnType<typeof vi.fn> }[],
+);
+vi.mock('../gauge', () => ({
+  Gauge: class {
+    shown: number | undefined;
+    area: unknown;
+    destroy = vi.fn();
+    constructor() {
+      gauges.push(this);
+    }
+    update(kmh: number | undefined, area: unknown): void {
+      this.shown = kmh;
+      this.area = area;
+    }
+  },
+}));
 const motions = vi.hoisted(() => ({ built: vi.fn() }));
 vi.mock('../utils/riderPose', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../utils/riderPose')>();
@@ -83,6 +91,20 @@ vi.mock('../utils/riderPose', async (importOriginal) => {
     },
   };
 });
+const cameraClocks = vi.hoisted(() => [] as (number | undefined)[]);
+vi.mock('../utils/view', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../utils/view')>();
+  return {
+    ...actual,
+    playbackCamera: (): ReturnType<typeof actual.playbackCamera> => {
+      const camera = actual.playbackCamera();
+      return (run, screen, insets, focus, at) => {
+        cameraClocks.push(at);
+        return camera(run, screen, insets, focus, at);
+      };
+    },
+  };
+});
 const backdrops = vi.hoisted(() => [] as { draw: ReturnType<typeof vi.fn> }[]);
 vi.mock('../backdrop', () => ({
   Backdrop: class {
@@ -90,6 +112,21 @@ vi.mock('../backdrop', () => ({
     destroy = vi.fn();
     constructor() {
       backdrops.push(this);
+    }
+  },
+}));
+const effects = vi.hoisted(() => ({
+  frames: [] as ({ ride: { time: number }; crash?: unknown; clock: number; reducedMotion: boolean } | undefined)[],
+  destroyed: 0,
+}));
+vi.mock('../rideEffects', () => ({
+  RideEffects: class {
+    warm = vi.fn();
+    update(frame: (typeof effects.frames)[number]): void {
+      effects.frames.push(frame);
+    }
+    destroy(): void {
+      effects.destroyed += 1;
     }
   },
 }));
@@ -121,6 +158,41 @@ vi.mock('../sheet', () => ({
       readonly name: string,
     ) {
       sheets.push(this);
+    }
+  },
+}));
+const chips = vi.hoisted(() => [] as { visible: boolean; area: unknown }[]);
+const replayBars = vi.hoisted(() => [] as { visible: boolean; destroyed: boolean; warmed: number }[]);
+vi.mock('../replayBars', () => ({
+  ReplayBars: class {
+    visible = false;
+    destroyed = false;
+    warmed = 0;
+    constructor() {
+      replayBars.push(this);
+    }
+    warm(): void {
+      this.warmed += 1;
+    }
+    update(visible: boolean): void {
+      this.visible = visible;
+    }
+    destroy(): void {
+      this.destroyed = true;
+    }
+  },
+}));
+vi.mock('../skipChip', () => ({
+  SkipChip: class {
+    visible = false;
+    area: unknown;
+    destroy = vi.fn();
+    constructor() {
+      chips.push(this);
+    }
+    update(visible: boolean, area: unknown): void {
+      this.visible = visible;
+      this.area = area;
     }
   },
 }));
@@ -302,6 +374,9 @@ beforeEach(() => {
   vi.stubGlobal('Worker', TestWorker);
   vi.clearAllMocks();
   written.clear();
+  cameraClocks.length = 0;
+  effects.frames.length = 0;
+  effects.destroyed = 0;
   TestWorker.instance = undefined;
   TestWorker.autoReply = true;
   TestWorker.created = 0;
@@ -337,15 +412,17 @@ describe('RideScene', () => {
 
   const hudBakes = (): number => sheets.filter((sheet) => sheet.name === 'hud').at(-1)?.bake.mock.calls.length ?? 0;
 
+  const gauge = (): (typeof gauges)[number] | undefined => gauges.at(-1);
+
   it('bakes the HUD once per change and not on the frames of a ride, while the speed still counts', () => {
     const scene = start();
     tap(scene, 'straight', 'ride');
     frame(scene);
     const before = hudBakes();
-    const speeds = new Set<string>();
+    const speeds = new Set<number | undefined>();
     for (let i = 0; i < 10; i += 1) {
       frame(scene);
-      speeds.add(onScreen().join());
+      speeds.add(gauge()?.shown);
     }
     expect(hudBakes()).toBe(before);
     expect(speeds.size).toBeGreaterThan(1);
@@ -369,17 +446,244 @@ describe('RideScene', () => {
     expect(sheetNamed('modal')?.visible).toBe(true);
   });
 
-  it('crops the HUD sheet to the top bar while riding and shows it whole while building and on the result', () => {
+  it('crops the HUD sheet to the goal pills while riding, shows it whole while building and hides it on the result', () => {
     const scene = start();
-    const { topBar } = hudLayout({ width: 844, height: 390 }, insets);
+    const layout = hudLayout({ width: 844, height: 390 }, insets);
     expect(sheetNamed('hud')?.crop).toBeUndefined();
     tap(scene, 'straight', 'ride');
-    expect(sheetNamed('hud')?.crop).toEqual(topBar);
+    const crop = sheetNamed('hud')?.crop as Rect | undefined;
+    expect(crop).toBeDefined();
+    expect(crop?.x).toBeLessThanOrEqual(layout.rideGoals.x);
+    expect(crop?.y).toBeLessThanOrEqual(layout.rideGoals.y);
+    expect(crop?.height).toBeLessThan(layout.topBar.height);
+    expect(crop?.width).toBeLessThan(layout.rideGoals.width);
     skip(scene);
-    expect(sheetNamed('hud')?.crop).toBeUndefined();
+    expect(sheetNamed('hud')?.visible).toBe(false);
+    for (let i = 0; i < 40; i += 1) frame(scene);
     tap(scene, 'build');
     expect(sheetNamed('hud')?.crop).toBeUndefined();
     expect(sheetNamed('hud')?.visible).toBe(true);
+  });
+
+  it('shows the skip chip in the bottom right corner on every ride phase and nowhere else', () => {
+    const scene = start();
+    const layout = hudLayout({ width: 844, height: 390 }, insets);
+    const chip = (): (typeof chips)[number] | undefined => chips.at(-1);
+    expect(chip()?.visible).toBe(false);
+    tap(scene, 'straight', 'ride');
+    expect(chip()).toMatchObject({ visible: true, area: layout.skip });
+    for (let i = 0; i < 20; i += 1) frame(scene);
+    expect(chip()?.visible).toBe(true);
+    skip(scene);
+    expect(chip()?.visible).toBe(false);
+  });
+
+  it('keeps the skip chip through the slow motion of a fall, publishes no button for it and lets a tap on it skip', async () => {
+    const draft = rideDraft({ pieces: [...FELL_PIECES] });
+    if (!draft) throw new Error('expected a ride draft');
+    const scene = start();
+    const layout = hudLayout({ width: 844, height: 390 }, insets);
+    tap(scene, ...FELL_PIECES, 'ride');
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    let slowMotionFrames = 0;
+    const screenNow = (): string | undefined => publishState.mock.lastCall?.[0].screen;
+    for (let i = 0; i < 400 && screenNow() === 'playing'; i += 1) {
+      scene.update(0, 50);
+      if (screenNow() !== 'playing') break;
+      expect(chips.at(-1)?.visible).toBe(true);
+      expect(published()).toEqual([]);
+      if ((lastFrame()?.clock ?? 0) > draft.ride.time) slowMotionFrames += 1;
+    }
+    expect(slowMotionFrames).toBeGreaterThan(2);
+    const centre = { x: layout.skip.x + layout.skip.width / 2, y: layout.skip.y + layout.skip.height / 2 };
+    scene.input.emit('pointerup', { ...centre, wasCanceled: false, getDistance: () => 0 });
+    expect(publishState.mock.lastCall?.[0].screen).toBe('score');
+    expect(chips.at(-1)?.visible).toBe(false);
+  });
+
+  describe('replay of a fall', () => {
+    const fall = async (): Promise<{ scene: FakeScene; time: number }> => {
+      const draft = rideDraft({ pieces: [...FELL_PIECES] });
+      if (!draft) throw new Error('expected a ride draft');
+      const scene = start();
+      tap(scene, ...FELL_PIECES, 'ride');
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      return { scene, time: draft.ride.time };
+    };
+    const bars = (): { visible: boolean; destroyed: boolean; warmed: number } | undefined => replayBars.at(-1);
+    const pillsDrawn = (): number => {
+      const goals = draw.drawGoalPills.mock.lastCall?.[1] as readonly unknown[] | undefined;
+      return goals?.length ?? 0;
+    };
+
+    it('shows the bars only through the slow motion, then the score with no bars', async () => {
+      const { scene, time } = await fall();
+      expect(bars()?.visible).toBe(false);
+      const seen: boolean[] = [];
+      for (let i = 0; i < 400 && publishState.mock.lastCall?.[0].screen === 'playing'; i += 1) {
+        scene.update(0, 50);
+        const clock = lastFrame()?.clock ?? 0;
+        if (clock > time) seen.push(bars()?.visible ?? false);
+      }
+      expect(seen[0]).toBe(false);
+      expect(seen).toContain(true);
+      expect(publishState.mock.lastCall?.[0].screen).toBe('score');
+      expect(bars()?.visible).toBe(false);
+    });
+
+    it('hides the goal pills while the bars are up and shows them again on a ride that does not replay', async () => {
+      const { scene, time } = await fall();
+      scene.update(0, (time - 0.1) * 1000);
+      expect(pillsDrawn()).toBeGreaterThan(0);
+      let replayed = false;
+      for (let i = 0; i < 400 && publishState.mock.lastCall?.[0].screen === 'playing'; i += 1) {
+        scene.update(0, 50);
+        if (bars()?.visible) {
+          replayed = true;
+          expect(pillsDrawn()).toBe(0);
+        }
+      }
+      expect(replayed).toBe(true);
+    });
+
+    it('plays the replay for the window over the speed, drops the speedometer and keeps the skip chip', async () => {
+      const { scene } = await fall();
+      const step = 0.05;
+      let visibleFrames = 0;
+      for (let i = 0; i < 400 && publishState.mock.lastCall?.[0].screen === 'playing'; i += 1) {
+        scene.update(0, step * 1000);
+        if (bars()?.visible) {
+          visibleFrames += 1;
+          expect(gauges.at(-1)?.shown).toBeUndefined();
+          expect(chips.at(-1)?.visible).toBe(true);
+        }
+      }
+      expect(visibleFrames * step).toBeGreaterThan(SLOWMO_WINDOW / SLOWMO_SPEED - 0.15);
+      expect(visibleFrames * step).toBeLessThan(SLOWMO_WINDOW / SLOWMO_SPEED + 0.15);
+    });
+
+    it('shows no bars when the ragdoll never arrives', async () => {
+      TestWorker.autoReply = false;
+      const scene = start();
+      tap(scene, ...FELL_PIECES, 'ride');
+      await Promise.resolve();
+      await Promise.resolve();
+      for (let i = 0; i < 400 && publishState.mock.lastCall?.[0].screen === 'playing'; i += 1) {
+        scene.update(0, 50);
+        expect(bars()?.visible).toBe(false);
+      }
+      const worker = TestWorker.instance;
+      const request = worker?.requests[0];
+      if (!worker || !request) throw new Error('expected a request');
+      worker.respond({ type: 'error', requestId: request.requestId, message: 'boom' });
+      await Promise.resolve();
+      await Promise.resolve();
+      scene.update(0, 30000);
+      expect(publishState.mock.lastCall?.[0].screen).toBe('score');
+      expect(bars()?.visible).toBe(false);
+    });
+
+    it('lets a tap anywhere skip the replay', async () => {
+      const { scene, time } = await fall();
+      for (let i = 0; i < 400 && !bars()?.visible; i += 1) scene.update(0, 50);
+      expect(bars()?.visible).toBe(true);
+      expect(lastFrame()?.clock).toBeGreaterThan(time);
+      skip(scene);
+      expect(publishState.mock.lastCall?.[0].screen).toBe('score');
+      expect(bars()?.visible).toBe(false);
+    });
+
+    it('warms the bars when a ride that falls starts, and not for a ride that does not', async () => {
+      await fall();
+      expect(bars()?.warmed).toBe(1);
+      const scene = start();
+      tap(scene, 'straight', 'ride');
+      expect(bars()?.warmed).toBe(0);
+    });
+
+    it('never shows bars on a landed finish', () => {
+      const scene = start();
+      tap(scene, 'straight', 'ride');
+      for (let i = 0; i < 200 && publishState.mock.lastCall?.[0].screen === 'playing'; i += 1) {
+        scene.update(0, 50);
+        expect(bars()?.visible).toBe(false);
+      }
+    });
+
+    it('frees the bars with the scene', () => {
+      const scene = start();
+      scene.events.emit('shutdown');
+      expect(bars()?.destroyed).toBe(true);
+    });
+  });
+
+  it('lights no goal star before the ride ends and lights the earned one only after it, baking once for it', () => {
+    const draft = rideDraft({ pieces: ['straight'] });
+    if (!draft) throw new Error('expected a ride draft');
+    const scene = start();
+    const earned = (): boolean[] | undefined =>
+      (draw.drawGoalPills.mock.lastCall?.[2] as { earned: boolean }[] | undefined)?.map((g) => g.earned);
+    tap(scene, 'straight', 'ride');
+    scene.update(0, (draft.ride.time - 0.1) * 1000);
+    expect(earned()).toEqual([false, false, false]);
+    const before = hudBakes();
+    scene.update(0, 20);
+    expect(hudBakes()).toBe(before);
+    scene.update(0, 150);
+    expect(earned()).toEqual([true, false, false]);
+    expect(hudBakes()).toBe(before + 1);
+    scene.update(0, 20);
+    expect(hudBakes()).toBe(before + 1);
+  });
+
+  it('starts the ride on the frame the builder last saw and settles into the camera within half a second', () => {
+    const scene = start();
+    const drawn = (): ViewTransform => backdrops.at(-1)?.draw.mock.lastCall?.[1] as ViewTransform;
+    const probe = { x: 3, y: 1 };
+    tap(scene, 'straight', 'straight', 'straight');
+    scene.update(0, 16);
+    const built = { at: drawn().toScreen(probe), scale: drawn().scale };
+    tap(scene, 'ride');
+    scene.update(0, 1);
+    const first = drawn().toScreen(probe);
+    expect(Math.hypot(first.x - built.at.x, first.y - built.at.y)).toBeLessThan(1);
+    expect(drawn().scale).toBeCloseTo(built.scale, 2);
+    scene.update(0, 600);
+    const settled = drawn().toScreen(probe);
+    expect(Math.hypot(settled.x - built.at.x, settled.y - built.at.y)).toBeGreaterThan(20);
+  });
+
+  it('paints the track at the camera zoom for the whole intro and at the view zoom afterwards', () => {
+    const scene = start();
+    const paintScale = (): unknown => backdrops.at(-1)?.draw.mock.lastCall?.[5];
+    const viewScale = (): number => (backdrops.at(-1)?.draw.mock.lastCall?.[1] as ViewTransform).scale;
+    tap(scene, 'straight', 'straight', 'straight');
+    scene.update(0, 16);
+    expect(paintScale()).toBeUndefined();
+    tap(scene, 'ride');
+    scene.update(0, 1);
+    const target = paintScale();
+    expect(target).toEqual(expect.any(Number));
+    scene.update(0, (INTRO_S * 1000) / 2);
+    expect(paintScale()).toBe(target);
+    scene.update(0, INTRO_S * 1000);
+    expect(paintScale()).toBeUndefined();
+    expect(viewScale()).toBe(target);
+  });
+
+  it('hands the effects the ragdoll once the worker has answered', async () => {
+    const scene = start();
+    tap(scene, ...FELL_PIECES, 'ride');
+    expect(effects.frames.at(-1)?.crash).toBeUndefined();
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    scene.update(0, 16);
+    expect(effects.frames.at(-1)?.crash).toBeDefined();
   });
 
   it('bakes the HUD again after a lost WebGL context', () => {
@@ -425,6 +729,43 @@ describe('RideScene', () => {
     const second = drawn();
     rerender();
     expect(drawn()).toBe(second);
+  });
+
+  it('looks the theme up once per session, not once per frame', () => {
+    let reads = 0;
+    const world = {
+      ...TEST_WORLD,
+      get theme(): typeof TEST_WORLD.theme {
+        reads += 1;
+        return 'playground';
+      },
+    };
+    const scene = start({ worlds: [world] });
+    tap(scene, 'straight', 'straight', 'straight', 'straight', 'ride');
+    const drawsBefore = backdrops.at(-1)?.draw.mock.calls.length ?? 0;
+    const readsBefore = reads;
+    for (let i = 0; i < 5; i += 1) frame(scene);
+    expect(backdrops.at(-1)?.draw.mock.calls.length).toBe(drawsBefore + 5);
+    expect(reads).toBe(readsBefore);
+  });
+
+  it('keeps the camera clock running from the ride onto the result, so a skip does not snap the frame', () => {
+    const scene = start();
+    tap(scene, 'straight', 'ride');
+    scene.update(0, 300);
+    const ridden = cameraClocks.at(-1) ?? Number.NaN;
+    expect(ridden).toBeGreaterThan(0);
+    skip(scene);
+    expect(cameraClocks.at(-1)).toBe(ridden);
+  });
+
+  it('drops the cached track nodes and theme on shutdown', () => {
+    const scene = start();
+    tap(scene, 'straight');
+    const cached = (): unknown[] => [Reflect.get(scene, 'drafted'), Reflect.get(scene, 'themed')];
+    expect(cached().every((entry) => entry !== undefined)).toBe(true);
+    scene.events.emit('shutdown');
+    expect(cached()).toEqual([undefined, undefined]);
   });
 
   it('terminates an in-flight ragdoll worker on shutdown', () => {
@@ -521,52 +862,78 @@ describe('RideScene', () => {
     expect(published && 'ragdollMs' in published).toBe(false);
   });
 
-  it('shows the hop bonus in the landing cue when a recorded landing is reached', () => {
-    const pieces = DEMO_TRACK.pieces;
-    const draft = rideDraft({ pieces });
+  const lastFrame = (): (typeof effects.frames)[number] => effects.frames.at(-1);
+
+  it('runs the effects on the ride clock and hides them on the build screen', () => {
+    const scene = start();
+    frame(scene);
+    expect(lastFrame()).toBeUndefined();
+    tap(scene, 'straight', 'ride');
+    scene.update(0, 500);
+    expect(lastFrame()?.clock).toBeGreaterThan(0);
+    scene.update(0, 30000);
+    scene.update(0, 1000);
+    tap(scene, 'build');
+    scene.update(0, 16);
+    expect(lastFrame()).toBeUndefined();
+  });
+
+  it('keeps the effects running on the result of a landed finish without delaying it', () => {
+    const draft = rideDraft({ pieces: ['straight'] });
     if (!draft) throw new Error('expected a ride draft');
-    const hop = draft.ride.hops[0];
-    if (!hop) throw new Error('expected a recorded landing');
-
     const scene = start();
-    tap(scene, ...pieces, 'ride');
-    scene.update(0, (hop.landingT + 0.01) * 1000);
-    const bonus = hopBonus(hop.airtime, 0);
-    const scoreIncrease = draft.score - scoreRide({ ...draft.ride, hops: [] }, pieces);
-    const cue = STRINGS.hopCue(bonus);
-    expect(bonus).toBe(scoreIncrease);
-    expect(cue).toBe(`Hop! +${String(scoreIncrease)}`);
-    expect(onScreen()).toContain(cue);
+    tap(scene, 'straight', 'ride');
+    scene.update(0, (draft.ride.time + 0.9) * 1000);
+    expect(publishState.mock.lastCall?.[0]).toMatchObject({ screen: 'score' });
+    const at = lastFrame()?.clock ?? 0;
+    scene.update(0, 300);
+    expect(lastFrame()?.clock).toBeCloseTo(at + 0.3, 5);
   });
 
-  it('shows a smaller cue for a later hop, equal to its share of the score', () => {
-    const pieces: PieceKind[] = ['straight', 'curve-up', 'bump', 'curve-up', 'straight', 'straight', 'bump'];
-    const draft = rideDraft({ pieces });
-    const [first, second] = draft?.ride.hops ?? [];
-    if (!draft || !first || !second) throw new Error('expected two recorded landings');
-
+  it('plays the finish once on the result of a ride skipped part way, not the ride again', () => {
     const scene = start();
-    tap(scene, ...pieces, 'ride');
-    scene.update(0, (first.landingT + 0.01) * 1000);
-    expect(onScreen()).toContain(STRINGS.hopCue(hopBonus(first.airtime, 0)));
-    scene.update(0, (second.landingT - first.landingT) * 1000);
-
-    const bonus = hopBonus(second.airtime, 1);
-    const withoutSecond = scoreRide({ ...draft.ride, hops: [first] }, pieces);
-    expect(bonus).toBe(draft.score - withoutSecond);
-    expect(bonus).toBeLessThan(hopBonus(second.airtime, 0));
-    expect(onScreen()).toContain(STRINGS.hopCue(bonus));
+    tap(scene, 'straight', 'straight', 'straight', 'ride');
+    const time = lastFrame()?.ride.time ?? 0;
+    scene.update(0, time * 0.2 * 1000);
+    expect(lastFrame()?.clock).toBeLessThan(time * 0.5);
+    skip(scene);
+    scene.update(0, 16);
+    expect(publishState.mock.lastCall?.[0]).toMatchObject({ screen: 'score' });
+    expect(lastFrame()?.clock).toBeGreaterThanOrEqual(time);
+    const at = lastFrame()?.clock ?? 0;
+    scene.update(0, 300);
+    expect(lastFrame()?.clock).toBeCloseTo(at + 0.3, 5);
   });
 
-  it('shows the dismount bonus in the cue when a landed rider leaves the track end', () => {
+  it('restarts the effect clock for the next ride', () => {
+    const scene = start();
+    tap(scene, 'straight', 'ride');
+    scene.update(0, 30000);
+    scene.update(0, 1000);
+    tap(scene, 'build');
+    tap(scene, 'ride');
+    expect(lastFrame()?.clock).toBeLessThan(0.1);
+  });
+
+  it.each([true, false])('tells the effects when reduced motion is %s', (reduced) => {
+    const scene = start({ reducedMotion: () => reduced });
+    tap(scene, 'straight', 'ride');
+    expect(lastFrame()?.reducedMotion).toBe(reduced);
+  });
+
+  it('releases the effects with the scene', () => {
+    const scene = start();
+    scene.events.emit('shutdown');
+    expect(effects.destroyed).toBe(1);
+  });
+
+  it('publishes a landed dismount for a rider that leaves the track end', () => {
     const draft = rideDraft({ pieces: ['straight'] });
     if (!draft?.ride.dismount) throw new Error('expected a dismount');
     expect(draft.ride.dismount.result).toBe('landed');
     const scene = start();
     tap(scene, 'straight', 'ride');
-    expect(onScreen()).not.toContain(STRINGS.dismountCue(DISMOUNT_BONUS));
     scene.update(0, (draft.ride.time + 0.01) * 1000);
-    expect(onScreen()).toContain(`Na nogi! +${String(DISMOUNT_BONUS)}`);
     expect(publishState.mock.lastCall?.[0]).toMatchObject({ dismount: { result: 'landed' } });
   });
 
@@ -596,7 +963,6 @@ describe('RideScene', () => {
       dismount: { result: 'fell' },
       ragdollMs: 8,
     });
-    expect(onScreen()).not.toContain(STRINGS.dismountCue(DISMOUNT_BONUS));
 
     scene.update(0, 30000);
     expect(publishState.mock.lastCall?.[0]).toMatchObject({ screen: 'score' });
@@ -760,6 +1126,18 @@ describe('RideScene', () => {
     clock.mockRestore();
   });
 
+  it('shows the speedometer only while riding and frees it with the scene', () => {
+    const scene = start();
+    expect(gauge()?.shown).toBeUndefined();
+    tap(scene, 'straight', 'ride');
+    frame(scene);
+    expect(gauge()?.shown).toBeDefined();
+    skip(scene);
+    expect(gauge()?.shown).toBeUndefined();
+    scene.events.emit('shutdown');
+    expect(gauge()?.destroy).toHaveBeenCalledTimes(1);
+  });
+
   it('does not press a disabled button', () => {
     const scene = start();
     draw.drawButtons.mockClear();
@@ -771,7 +1149,9 @@ describe('RideScene', () => {
     const scene = start();
     tap(scene, 'straight', 'ride');
     scene.update(0, 16);
-    expect(onScreen()).toEqual([expect.stringContaining(STRINGS.speedUnit)]);
+    expect(gauge()?.shown).toBeGreaterThanOrEqual(0);
+    expect(gauge()?.area).toEqual(hudLayout({ width: 844, height: 390 }, insets).gauge);
+    expect(onScreen()).toEqual(['×1', '300']);
     expect(draw.drawCard).not.toHaveBeenCalled();
     scene.input.emit('pointerup', { x: 1, y: 1, wasCanceled: false, getDistance: () => 0 });
     expect(draw.drawCard).toHaveBeenCalled();

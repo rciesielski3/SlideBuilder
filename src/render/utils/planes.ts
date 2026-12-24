@@ -1,7 +1,7 @@
 import type { SunAt } from '../../content/themes';
 import type { Size } from './view';
 
-export type PlaneId = 'clouds' | 'farHills' | 'nearHills' | 'fence' | 'stage';
+export type PlaneId = 'clouds' | 'highClouds' | 'farHills' | 'nearHills' | 'fence' | 'stage';
 
 export interface PlaneSpec {
   readonly id: PlaneId;
@@ -14,11 +14,14 @@ export interface PlaneSpec {
   readonly aboveDp: number;
   /** Share of the device pixel ratio the texture is drawn at; lower is cheaper. */
   readonly quality: number;
+  /** Set on a band that hangs in the sky instead of at the horizon: the share of the horizon's drop below the screen it follows. */
+  readonly rise?: number;
 }
 
 // Drop entries or lower `quality` to buy frame time.
 export const PLANES: readonly PlaneSpec[] = [
   { id: 'clouds', factor: 0.03, periodDp: 640, heightDp: 300, aboveDp: 300, quality: 0.5 },
+  { id: 'highClouds', factor: 0.3, periodDp: 640, heightDp: 240, aboveDp: 240, quality: 0.5, rise: 0.35 },
   { id: 'farHills', factor: 0.12, periodDp: 720, heightDp: 150, aboveDp: 150, quality: 0.5 },
   { id: 'nearHills', factor: 0.3, periodDp: 560, heightDp: 110, aboveDp: 110, quality: 0.5 },
   { id: 'fence', factor: 0.6, periodDp: 480, heightDp: 100, aboveDp: 100, quality: 0.75 },
@@ -69,6 +72,16 @@ export const tileOffset = (anchorX: number, factor: number, dpPerPixel: number, 
   wrap(-(anchorX * factor) / dpPerPixel, texture.width);
 
 export const planeTop = (spec: PlaneSpec, horizonY: number): number => horizonY - spec.aboveDp;
+
+/**
+ * Top of a sky band that only shows once the horizon has dropped below the screen: its bottom edge meets the top of the
+ * screen at that moment, then it sinks by `rise` of the horizon's further drop. Views with the horizon on screen never see it.
+ */
+export const skyTop = (spec: PlaneSpec, horizonY: number, screenHeight: number): number =>
+  (horizonY - screenHeight) * (spec.rise ?? 0) - spec.heightDp;
+
+export const skyVisible = (spec: PlaneSpec, top: number, screenHeight: number): boolean =>
+  top < screenHeight && top + spec.heightDp > 0;
 
 /** Rounds a dp coordinate to a whole physical pixel so band edges never straddle two rows. */
 export const snap = (dp: number, ratio: number): number => Math.round(dp * ratio) / ratio;

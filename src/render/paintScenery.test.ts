@@ -169,6 +169,47 @@ describe('theme data picks the scenery', () => {
   });
 });
 
+describe('high clouds', () => {
+  const spec = PLANES.find((p) => p.id === 'highClouds');
+  if (!spec) throw new Error('highClouds missing');
+  const { periodDp: width, heightDp: height } = spec;
+  const themeWith = (clouds: Theme['clouds']): Theme => ({ ...lake, clouds });
+  const shapeCalls = (clouds: Theme['clouds']): Call[] =>
+    record(paintPlane(themeWith(clouds), spec)).filter(([name]) => name === 'arc' || name === 'ellipse');
+
+  it('draw the cloud shapes of the theme: round puffs or flat ellipses', () => {
+    expect(new Set(shapeCalls('puffy').map(([name]) => name))).toEqual(new Set(['arc']));
+    expect(new Set(shapeCalls('flat').map(([name]) => name))).toEqual(new Set(['ellipse']));
+  });
+
+  it.each(Object.keys(themesJson))('have a paint for theme %s that differs from the low clouds', (id) => {
+    const theme = themeOf(id);
+    const low = PLANES.find((p) => p.id === 'clouds');
+    expect(record(paintPlane(theme, spec))).not.toEqual(low ? record(paintPlane(theme, low)) : []);
+  });
+
+  it.each<Theme['clouds']>(['puffy', 'flat'])(
+    'wrap seamlessly: every %s cloud is repeated one tile either side',
+    (kind) => {
+      const calls = shapeCalls(kind);
+      const key = ([, x = 0, y = 0, a = 0, b = 0]: Call): string => [x, y, a, b].map((n) => n.toFixed(6)).join();
+      const drawn = new Set(calls.map(key));
+      const middle = calls.filter(([, x = 0]) => x >= 0 && x < width);
+      expect(middle.length).toBeGreaterThan(0);
+      for (const [name, x = 0, ...rest] of middle) {
+        expect(drawn).toContain(key([name, x - width, ...rest]));
+        expect(drawn).toContain(key([name, x + width, ...rest]));
+      }
+    },
+  );
+
+  it.each<Theme['clouds']>(['puffy', 'flat'])('keep every %s cloud inside the tile vertically', (kind) => {
+    const { top, bottom } = extent(shapeCalls(kind));
+    expect(top).toBeGreaterThanOrEqual(0);
+    expect(bottom).toBeLessThanOrEqual(height);
+  });
+});
+
 describe('scenery elements', () => {
   it.each(Object.keys(themesJson))('have no outline in theme %s', (id) => {
     const theme = themeOf(id);

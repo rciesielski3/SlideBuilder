@@ -10,22 +10,31 @@ import {
   rideDraft,
   RIDER_HEIGHT,
   seatedPose,
+  SLOWMO_SPEED,
+  SLOWMO_WINDOW,
   standingPose,
   TRACK_START,
   type DraftRun,
   type PieceKind,
+  type Playback,
   type Point,
 } from '../../core';
 import { WORLDS } from '../../content/worlds';
 import type { Insets } from '../../platform/safeArea';
 import { hudLayout, worldInsets } from './layout';
 import { deckHeadroom } from './riderPose';
-import { sceneExtent } from './stageProps';
+import { flagPoint, sandboxSpan, sceneExtent } from './stageProps';
 import { SHOWCASE_NODES } from './showcase';
 import {
   buildView,
+  cameraFocusOf,
+  easeIntoPlayback,
   fitBounds,
   focusOf,
+  followShare,
+  INTRO_S,
+  LEAD_MAX_M,
+  leadOf,
   MAX_BUILD_SCALE,
   MIN_PLAYBACK_SCALE,
   playbackCamera,
@@ -222,6 +231,47 @@ describe('playbackCamera', () => {
   });
 });
 
+describe('handing the camera from the ride to the result', () => {
+  const insets = { top: 96, right: 32, bottom: 104, left: 72 };
+  const run = runOf(straights(MAX_PIECES));
+  const STEP = 1 / 60;
+  const probe = { x: 0, y: 0 };
+
+  const frames = (leaveAt: number): { riding: Point[]; result: Point[] } => {
+    const camera = playbackCamera();
+    const { ride, crash } = run;
+    const end = cameraFocusOf(playbackAt(ride, crash, 1000));
+    const at = (focus: Point, t: number): Point => camera(run, phone, insets, focus, t).toScreen(probe);
+    const riding: Point[] = [];
+    const result: Point[] = [];
+    let t = 0;
+    for (; t < leaveAt; t += STEP) riding.push(at(cameraFocusOf(playbackAt(ride, crash, t)), t));
+    for (let i = 0; i < 120; i++, t += STEP) result.push(at(end, t));
+    return { riding, result };
+  };
+  const steps = (points: readonly Point[]): number[] =>
+    points.slice(1).map((p, i) => Math.hypot(p.x - (points[i]?.x ?? 0), p.y - (points[i]?.y ?? 0)));
+
+  it('continues from the last ridden frame after a skip at speed instead of snapping to the end focus', () => {
+    const { riding, result } = frames(run.ride.time * 0.2);
+    const last = riding.at(-1) ?? { x: 0, y: 0 };
+    const settled = result.at(-1) ?? { x: 0, y: 0 };
+    const gap = Math.hypot(settled.x - last.x, settled.y - last.y);
+    const [first] = result;
+    expect(gap).toBeGreaterThan(100);
+    expect(Math.hypot((first?.x ?? 0) - last.x, (first?.y ?? 0) - last.y)).toBeLessThan(gap * 0.12);
+    expect(Math.max(...steps(result))).toBeLessThan(gap * 0.12);
+  });
+
+  it('continues from the last ridden frame when the ride ends by itself', () => {
+    const { riding, result } = frames(run.ride.time);
+    const last = riding.at(-1) ?? { x: 0, y: 0 };
+    const settled = result.at(-1) ?? { x: 0, y: 0 };
+    const gap = Math.hypot(settled.x - last.x, settled.y - last.y);
+    expect(Math.max(...steps([last, ...result]))).toBeLessThanOrEqual(Math.max(gap * 0.12, 1e-6));
+  });
+});
+
 describe('following a run', () => {
   const insets = { top: 96, right: 32, bottom: 104, left: 72 };
 
@@ -357,5 +407,204 @@ describe('showcaseView', () => {
 
   it('never zooms in beyond the build view', () => {
     expect(showcaseView(SHOWCASE_NODES, { x: 0, y: 0, width: 5000, height: 3000 }, 3000).scale).toBe(MAX_BUILD_SCALE);
+  });
+});
+
+describe('camera lead', () => {
+  const run = runOf(DEMO_TRACK.pieces);
+  const sampleAt = (speed: number): Playback => {
+    const [first] = run.ride.samples;
+    if (!first) throw new Error('expected samples');
+    return { phase: 'ride', rider: { ...first, speed } };
+  };
+
+  it('is zero at rest and grows with the speed', () => {
+    expect(leadOf(sampleAt(0))).toBe(0);
+    expect(leadOf(sampleAt(4))).toBeCloseTo(0.96);
+    expect(leadOf(sampleAt(8))).toBeGreaterThan(leadOf(sampleAt(4)));
+  });
+
+  it('is capped at 2.6 m', () => {
+    expect(leadOf(sampleAt(100))).toBe(LEAD_MAX_M);
+    expect(LEAD_MAX_M).toBe(2.6);
+  });
+
+  it('is zero once the ride is over', () => {
+    expect(leadOf(playbackAt(run.ride, run.crash, 1000))).toBe(0);
+  });
+
+  it('shifts the focus ahead of the torso along x only', () => {
+    const playback = sampleAt(100);
+    const torso = focusOf(playback);
+    expect(cameraFocusOf(playback)).toEqual({ x: torso.x + LEAD_MAX_M, y: torso.y });
+  });
+});
+
+describe('camera following', () => {
+  const long = runOf(straights(MAX_PIECES));
+  const ahead = (x: number): Point => ({ x, y: 4 });
+
+  it('covers the same share of the way over one second at any frame rate', () => {
+    const steps = (n: number): number => {
+      let left = 1;
+      for (let i = 0; i < n; i += 1) left *= 1 - followShare(0.09, 1 / n);
+      return 1 - left;
+    };
+    expect(steps(30)).toBeCloseTo(steps(60));
+    expect(steps(144)).toBeCloseTo(steps(60));
+  });
+
+  it('eases towards the focus instead of jumping, and reaches the same view at any frame rate', () => {
+    const run = (frames: number): number => {
+      const camera = playbackCamera();
+      camera(long, phone, uniform(40), ahead(0), 0);
+      let view = camera(long, phone, uniform(40), ahead(20), 0.001);
+      for (let i = 1; i <= frames; i += 1) view = camera(long, phone, uniform(40), ahead(20), 0.001 + i / frames);
+      return view.toScreen(ahead(20)).x;
+    };
+    const first = playbackCamera();
+    first(long, phone, uniform(40), ahead(0), 0);
+    const step = first(long, phone, uniform(40), ahead(20), 1 / 60);
+    expect(step.toScreen(ahead(20)).x).toBeGreaterThan(422 + 20 * MIN_PLAYBACK_SCALE * 0.5);
+    expect(run(30)).toBeCloseTo(run(60), 0);
+  });
+
+  it('does not let one long frame jump the whole way to the focus', () => {
+    const camera = playbackCamera();
+    camera(long, phone, uniform(40), ahead(0), 0);
+    const view = camera(long, phone, uniform(40), ahead(20), 5);
+    expect(view.toScreen(ahead(20)).x).toBeGreaterThan(422 + 20 * MIN_PLAYBACK_SCALE * 0.1);
+  });
+
+  it('starts again from the target when the clock goes back', () => {
+    const camera = playbackCamera();
+    camera(long, phone, uniform(40), ahead(0), 5);
+    expect(camera(long, phone, uniform(40), ahead(20), 0).toScreen(ahead(20)).x).toBe(422);
+  });
+});
+
+describe('the end of a ride', () => {
+  it.each<[string, PieceKind[]]>([
+    ['short', ['straight', 'straight']],
+    ['long', straights(MAX_PIECES)],
+  ])('shows the sandbox and the flag on a %s track', (_name, pieces) => {
+    const run = runOf(pieces);
+    const insets = { top: 96, right: 32, bottom: 104, left: 72 };
+    const playback = playbackAt(run.ride, run.crash, 1000);
+    const view = playbackCamera()(run, phone, insets, cameraFocusOf(playback));
+    for (const point of [{ x: sandboxSpan(run.nodes).left, y: groundYOf(run.nodes) }, flagPoint(run.nodes)]) {
+      const { x } = view.toScreen(point);
+      expect(x).toBeGreaterThanOrEqual(insets.left - 1e-6);
+      expect(x).toBeLessThanOrEqual(phone.width - insets.right + 1e-6);
+    }
+  });
+});
+
+describe('the frame between building, riding and the result', () => {
+  const layout = hudLayout(phone, { top: 0, right: 0, bottom: 0, left: 0 });
+  const buildInsets = worldInsets('build', layout, 24);
+  const playInsets = worldInsets('playing', layout, 24);
+  const ahead = (x: number): Point => ({ x, y: 4 });
+  const sample = (view: { toScreen: (p: Point) => Point }, run: DraftRun): Point[] =>
+    [...run.nodes, ...run.ride.samples.filter((_, i) => i % 20 === 0)].map((p) => view.toScreen(p));
+
+  it.each<[string, readonly PieceKind[]]>([
+    ['short', ['straight', 'straight']],
+    ['demo', DEMO_TRACK.pieces],
+    ['long', straights(MAX_PIECES)],
+  ])('starts the ride on the frame the builder saw and ends in the playback camera on a %s track', (_name, pieces) => {
+    const run = runOf(pieces);
+    const built = buildView(run.nodes, phone, buildInsets, layout.topBar.height);
+    const followed = playbackCamera()(run, phone, playInsets, cameraFocusOf(playbackAt(run.ride, run.crash, 0)), 0);
+    const [anchor] = run.nodes;
+    if (!anchor) throw new Error('expected nodes');
+    const first = easeIntoPlayback(built, followed, anchor, 0);
+    expect(first.scale).toBeCloseTo(built.scale);
+    sample(first, run).forEach((p, i) => {
+      expect(p.x).toBeCloseTo(sample(built, run)[i]?.x ?? NaN, 6);
+      expect(p.y).toBeCloseTo(sample(built, run)[i]?.y ?? NaN, 6);
+    });
+    expect(easeIntoPlayback(built, followed, anchor, INTRO_S)).toBe(followed);
+    expect(easeIntoPlayback(built, followed, anchor, INTRO_S + 3)).toBe(followed);
+  });
+
+  it('moves between the two frames in steps of a few pixels, never in a jump', () => {
+    const run = runOf(DEMO_TRACK.pieces);
+    const built = buildView(run.nodes, phone, buildInsets, layout.topBar.height);
+    const followed = playbackCamera()(run, phone, playInsets, cameraFocusOf(playbackAt(run.ride, run.crash, 0)), 0);
+    const [anchor] = run.nodes;
+    if (!anchor) throw new Error('expected nodes');
+    const probe = run.nodes.at(-1) ?? anchor;
+    let previous = built.toScreen(probe);
+    for (let t = 1 / 60; t <= INTRO_S + 1 / 60; t += 1 / 60) {
+      const now = easeIntoPlayback(built, followed, anchor, t).toScreen(probe);
+      expect(Math.hypot(now.x - previous.x, now.y - previous.y)).toBeLessThan(
+        (Math.hypot(
+          followed.toScreen(probe).x - built.toScreen(probe).x,
+          followed.toScreen(probe).y - built.toScreen(probe).y,
+        ) +
+          1) /
+          10,
+      );
+      previous = now;
+    }
+  });
+
+  it('eases for half a second: still between the frames just before, in the playback camera from then on', () => {
+    const run = runOf(DEMO_TRACK.pieces);
+    const built = buildView(run.nodes, phone, buildInsets, layout.topBar.height);
+    const followed = playbackCamera()(run, phone, playInsets, cameraFocusOf(playbackAt(run.ride, run.crash, 0)), 0);
+    const [anchor] = run.nodes;
+    if (!anchor) throw new Error('expected nodes');
+    expect(INTRO_S).toBe(0.5);
+    expect(easeIntoPlayback(built, followed, anchor, 0.49)).not.toBe(followed);
+    expect(easeIntoPlayback(built, followed, anchor, 0.5)).toBe(followed);
+    const middle = easeIntoPlayback(built, followed, anchor, 0.25);
+    expect(middle.scale).toBeCloseTo((built.scale + followed.scale) / 2, 6);
+  });
+
+  it('does not ease without a frame to start from', () => {
+    const run = runOf(['straight']);
+    const followed = playbackCamera()(run, phone, playInsets, { x: 0, y: 0 }, 0);
+    expect(easeIntoPlayback(undefined, followed, { x: 0, y: 0 }, 0)).toBe(followed);
+  });
+
+  it('keeps the follow state when the ragdoll answer replaces the run during the ride', () => {
+    const run = runOf(straights(MAX_PIECES));
+    const same = playbackCamera();
+    const answered = playbackCamera();
+    for (const camera of [same, answered]) {
+      camera(run, phone, playInsets, ahead(0), 0);
+      camera(run, phone, playInsets, ahead(20), 0.2);
+    }
+    const kept = same(run, phone, playInsets, ahead(20), 0.22).toScreen(ahead(20));
+    const replaced = answered({ ...run }, phone, playInsets, ahead(20), 0.22).toScreen(ahead(20));
+    expect(replaced.x).toBeCloseTo(kept.x, 6);
+    expect(replaced.y).toBeCloseTo(kept.y, 6);
+  });
+
+  it('holds the frame from the end of a ride to the result within a pixel and a half', () => {
+    for (const pieces of [straights(MAX_PIECES), ['straight', 'straight'] as PieceKind[]]) {
+      const run = runOf(pieces);
+      const { ride, crash } = run;
+      const camera = playbackCamera();
+      const end = ride.time + (crash ? crash.crashEnd + SLOWMO_WINDOW / SLOWMO_SPEED : 0) + 0.8;
+      let last: ReturnType<typeof playbackCamera> extends (...a: never[]) => infer V ? V : never = camera(
+        run,
+        phone,
+        playInsets,
+        cameraFocusOf(playbackAt(ride, crash, 0)),
+        0,
+      );
+      for (let t = 0; t <= end; t += 1 / 60) {
+        last = camera(run, phone, playInsets, cameraFocusOf(playbackAt(ride, crash, t)), t);
+      }
+      const settled = camera(run, phone, playInsets, cameraFocusOf(playbackAt(ride, crash, Infinity)));
+      const probe = ride.samples.at(-1) ?? { x: 0, y: 0 };
+      const a = last.toScreen(probe);
+      const b = settled.toScreen(probe);
+      expect(last.scale).toBe(settled.scale);
+      expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeLessThan(1.5);
+    }
   });
 });

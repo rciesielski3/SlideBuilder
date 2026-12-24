@@ -508,8 +508,10 @@ test.describe('on a dense screen', () => {
     expect(sizes.ratio).toBeGreaterThan(1);
     expect(sizes.shown.width).toBeCloseTo(sizes.viewport.width, 0);
     expect(sizes.shown.height).toBeCloseTo(sizes.viewport.height, 0);
-    expect(sizes.pixels.width).toBeCloseTo(sizes.viewport.width * sizes.ratio, -1);
-    expect(sizes.pixels.height).toBeCloseTo(sizes.viewport.height * sizes.ratio, -1);
+    // the canvas is capped at 2 million pixels, so it can sit below the device ratio but never below dp
+    expect(sizes.pixels.width).toBeGreaterThan(sizes.viewport.width);
+    expect(sizes.pixels.width * sizes.pixels.height).toBeLessThanOrEqual(2_000_000 * 1.01);
+    expect(sizes.pixels.width / sizes.viewport.width).toBeCloseTo(sizes.pixels.height / sizes.viewport.height, 1);
 
     const play = (await menuState(page))?.items.find((i) => i.id === 'play');
     expect(play).toBeDefined();

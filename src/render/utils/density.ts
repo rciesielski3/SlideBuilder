@@ -1,8 +1,8 @@
 import type { Point } from '../../core';
 import type { Size } from './view';
 
-// Full-resolution canvas of a 1080p phone is about 2.6 M pixels; larger screens drop to this budget.
-export const MAX_BACKING_PIXELS = 3_000_000;
+// A 1080p phone has about 2.5 M pixels, so it renders a little below native; the cap buys frame time on the park.
+export const MAX_BACKING_PIXELS = 2_000_000;
 
 export interface ScaleLike {
   readonly width: number;

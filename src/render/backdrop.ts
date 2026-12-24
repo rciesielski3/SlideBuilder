@@ -14,10 +14,21 @@ import {
 import { HORIZONS, paintReflection } from './paintScenery';
 import { addCanvasTexture, sceneKey } from './canvasTexture';
 import { ratioOf } from './utils/density';
-import { PLANES, planeTop, snap, sunCentre, texelRatio, textureSize, tileOffset, tileScale } from './utils/planes';
+import {
+  PLANES,
+  planeTop,
+  skyTop,
+  skyVisible,
+  snap,
+  sunCentre,
+  texelRatio,
+  textureSize,
+  tileOffset,
+  tileScale,
+} from './utils/planes';
 import { propsCorner, supportOf } from './utils/stageProps';
 import { textureHeightM, towerBox, towerPlacement, TOWER_REF_SCALE } from './utils/tower';
-import { jointsOf, trackBox, trackStale, type TrackKey } from './utils/trackLayer';
+import { jointsOf, trackBox, trackPlacement, trackStale, type TrackBox, type TrackKey } from './utils/trackLayer';
 import { trackStroke } from './utils/trackStroke';
 import type { Size, ViewTransform } from './utils/view';
 
@@ -25,7 +36,7 @@ export const DEPTH = {
   sun: -9.95,
   planes: -10,
   // on the water of the near plane and behind the fence plane
-  reflection: -9.5,
+  reflection: -9.4,
   ground: -9.3,
   tower: -4,
   props: -3.5,
@@ -67,6 +78,8 @@ interface TrackImage {
   readonly images: readonly Phaser.GameObjects.Image[];
   readonly keys: readonly string[];
   readonly built: TrackKey;
+  readonly texel: number;
+  readonly box: TrackBox;
 }
 
 export class Backdrop {
@@ -78,12 +91,17 @@ export class Backdrop {
 
   constructor(private readonly scene: Phaser.Scene) {}
 
+  /**
+   * `paintScale` is the zoom the track textures are painted at. While the view eases between two zooms it stays
+   * fixed, so the track is stretched on screen instead of repainted every frame.
+   */
   draw(
     themeId: string,
     view: ViewTransform,
     nodes: readonly TrackNode[],
     screen: Size,
     pieces: readonly PieceKind[] = [],
+    paintScale: number = view.scale,
   ): void {
     const start = nodes[0];
     if (!start) return;
@@ -119,12 +137,13 @@ export class Backdrop {
       .setPosition(snap(sandbox.x, ratio), snap(sandbox.y, ratio))
       .setScale(view.scale / (TOWER_REF_SCALE * stage.propsTexel));
 
-    this.drawTrack({ nodes, scale: view.scale, ratio, themeId }, groundY, pieces);
+    this.drawTrack({ nodes, scale: paintScale, ratio, themeId }, groundY, pieces);
     const track = this.track;
     if (track) {
-      const box = trackBox(nodes, groundY, view.scale);
-      const at = view.toScreen({ x: box.left, y: box.top });
-      for (const image of track.images) image.setVisible(true).setPosition(snap(at.x, ratio), snap(at.y, ratio));
+      const { corner, scale } = trackPlacement(track.box, view, paintScale, track.texel);
+      for (const image of track.images) {
+        image.setVisible(true).setPosition(snap(corner.x, ratio), snap(corner.y, ratio)).setScale(scale);
+      }
     }
   }
 
@@ -153,7 +172,11 @@ export class Backdrop {
     for (const [i, spec] of PLANES.entries()) {
       const plane = layers.planes[i];
       if (!plane) continue;
-      plane.sprite.setPosition(0, snap(planeTop(spec, anchor.y), ratio));
+      if (spec.rise === undefined) plane.sprite.setPosition(0, snap(planeTop(spec, anchor.y), ratio));
+      else {
+        const top = skyTop(spec, anchor.y, this.screen.height);
+        plane.sprite.setPosition(0, snap(top, ratio)).setVisible(skyVisible(spec, top, this.screen.height));
+      }
       plane.sprite.tilePositionX = tileOffset(anchor.x, spec.factor, plane.scale.x, plane.texture);
     }
     const stage = PLANES.at(-1);
@@ -196,7 +219,7 @@ export class Backdrop {
       return image.setDepth(depth).setScale(1 / texel);
     });
     for (const key of previous?.keys ?? []) this.scene.textures.remove(key);
-    this.track = { images, keys, built: key };
+    this.track = { images, keys, built: key, texel, box };
   }
 
   private key(name: string): string {

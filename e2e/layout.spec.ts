@@ -12,6 +12,7 @@ import { FONT_SAMPLE, UI_FONT } from '../src/render/utils/fonts';
 import { HOME, type MenuState } from '../src/render/utils/menuFlow';
 import { TEASER } from '../src/content/teaser';
 import type { TextSpec } from '../src/render/ui/types';
+import { GAUGE } from '../src/render/utils/gauge';
 import { NEAR_SCORE } from '../src/render/utils/hud';
 import { menuView, layerTexts } from '../src/render/utils/menuView';
 import {
@@ -26,7 +27,6 @@ import {
 
 const screen = { width: 640, height: 360 };
 const noInsets = { top: 0, right: 0, bottom: 0, left: 0 };
-const SPEED_PADDING = 16;
 // the half width of the piece on the counter
 const COUNT_ICON_HALF = 13;
 // the pill widths come from a per-digit estimate, so the real number gets less room than the other texts
@@ -122,7 +122,7 @@ test.describe('build and result screens', () => {
         const { card, title, score, scoreSize, rows, buttons } = cardLayout(size, insets);
         const chips = levels.flatMap((level) => level.stars.map(STRINGS.goalChip));
         const count = STRINGS.pieceCount(MAX_PIECES, MAX_PIECES);
-        const speedText = `199 ${STRINGS.speedUnit}`;
+        const speedText = '199';
         const outcomes = OUTCOMES.map(STRINGS.outcome);
         const sentences = goals.map(STRINGS.goalSentence);
         // a close score misses less than the share of the goal past NEAR_SCORE, so at most this many whole points
@@ -140,7 +140,8 @@ test.describe('build and result screens', () => {
           [
             ...chips.map((chip): WidthRequest => [chip, TEXT_SIZE.note]),
             [count, TEXT_SIZE.label],
-            [speedText, TEXT_SIZE.speed],
+            [speedText, TEXT_SIZE.gauge],
+            [STRINGS.speedUnit, TEXT_SIZE.note],
             ...outcomes.map((label): WidthRequest => [label, TEXT_SIZE.heading]),
             ['9999', scoreSize],
             ...barLabels.map((label): WidthRequest => [label, TEXT_SIZE.note]),
@@ -167,8 +168,13 @@ test.describe('build and result screens', () => {
         expect(hud.count.x + hud.count.width - (hud.countText.x + countHalf), 'count right').toBeGreaterThanOrEqual(
           PILL_SLACK,
         );
-        const speed = widthOf(speedText, TEXT_SIZE.speed);
-        expect(hud.speed.width - SPEED_PADDING - speed, 'speed').toBeGreaterThanOrEqual(MIN_SLACK);
+        const inner = GAUGE.arcRadius - GAUGE.arcWidth / 2;
+        expect(inner - widthOf(speedText, TEXT_SIZE.gauge) / 2, 'speed in the dial').toBeGreaterThanOrEqual(PILL_SLACK);
+        const labelBottom = GAUGE.labelOffset + TEXT_SIZE.note / 2;
+        const chord = Math.sqrt((GAUGE.radius - GAUGE.outline) ** 2 - labelBottom ** 2);
+        expect(chord - widthOf(STRINGS.speedUnit, TEXT_SIZE.note) / 2, 'unit in the dial').toBeGreaterThanOrEqual(
+          PILL_SLACK,
+        );
 
         const column = { ...card, width: Math.min(...rows.map((row) => row.rect.x)) - card.x };
         const centred = (text: string, fontSize: number, centreX: number, box: Rect): void => {

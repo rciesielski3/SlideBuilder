@@ -1,18 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import { buildTrack, groundYOf, TRACK_START, type PieceKind } from '../../core';
 import { FLAG_HEIGHT_M, SANDBOX_GAP_M, SANDBOX_WIDTH_M, sandboxSpan, sceneExtent, supportOf } from './stageProps';
+import { propsBox } from '../paintBackdrop';
+import { MAX_TEXTURE_PIXELS, texelRatio, textureSize } from './planes';
 import { TOWER, towerBox } from './tower';
 
 const nodesOf = (...pieces: PieceKind[]): ReturnType<typeof buildTrack> => buildTrack({ ...TRACK_START, pieces });
 
 describe('sandbox', () => {
-  it('is 4.5 m wide and starts just after the last node', () => {
+  it('is 5.5 m wide and starts just after the last node', () => {
     const nodes = nodesOf('straight', 'curve-down', 'straight');
     const last = nodes.at(-1);
     const { left, right } = sandboxSpan(nodes);
     expect(right - left).toBe(SANDBOX_WIDTH_M);
-    expect(SANDBOX_WIDTH_M).toBe(4.5);
+    expect(SANDBOX_WIDTH_M).toBe(5.5);
     expect(left).toBeCloseTo((last?.x ?? 0) + SANDBOX_GAP_M);
+  });
+
+  it.each([1, 2, 3, 4])('keeps the props texture within the pixel cap at device ratio %d', (ratio) => {
+    const box = propsBox();
+    const { width, height } = textureSize(box, texelRatio(ratio, 1, box));
+    expect(width * height).toBeLessThanOrEqual(MAX_TEXTURE_PIXELS * 1.01);
   });
 });
 

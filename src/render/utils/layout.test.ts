@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Insets } from '../../platform/safeArea';
 import { UI } from '../theme';
+import { GAUGE } from './gauge';
 import {
   buttonLayout,
   cardLayout,
@@ -20,6 +21,7 @@ import {
   MIN_INSET,
   MIN_TARGET,
   PILL_CHAR,
+  pillsBounds,
   RIDE_GAP,
   TIGHT_BUTTON_SIZE,
   worldInsets,
@@ -132,12 +134,44 @@ describe.each(cases)('HUD on a $width x $height screen with insets $safe', ({ wi
     expect(body.y).toBeLessThan(remove.y);
   });
 
-  it('keeps the top texts in the top bar and apart', () => {
-    for (const rect of [hud.speed, hud.hint]) {
-      expect(contains(hud.topBar, rect)).toBe(true);
-      expect(contains(inSafeArea, rect)).toBe(true);
+  it('keeps the hint in the top bar and clear of the piece counter', () => {
+    expect(contains(hud.topBar, hud.hint)).toBe(true);
+    expect(contains(inSafeArea, hud.hint)).toBe(true);
+    expect(overlap(hud.count, hud.hint)).toBe(false);
+  });
+
+  it('puts the speedometer in the bottom left corner of the safe area', () => {
+    expect(hud.gauge).toEqual({
+      x: inSafeArea.x,
+      y: inSafeArea.y + inSafeArea.height - GAUGE.radius * 2,
+      width: GAUGE.radius * 2,
+      height: GAUGE.radius * 2,
+    });
+  });
+
+  it('keeps the speedometer inside the safe area and clear of the top bar, hint, goals, counter and back button', () => {
+    expect(contains(inSafeArea, hud.gauge)).toBe(true);
+    for (const other of [hud.topBar, hud.hint, hud.goals, hud.count, hud.back]) {
+      expect(overlap(hud.gauge, other)).toBe(false);
     }
-    expect(overlap(hud.speed, hud.hint)).toBe(false);
+  });
+
+  it('puts the ride goal pills in the top left corner and the skip chip in the bottom right, inside the safe area', () => {
+    expect(hud.rideGoals.x).toBe(hud.safe.left);
+    expect(contains(inSafeArea, hud.skip)).toBe(true);
+    expect(hud.skip.x + hud.skip.width).toBe(inSafeArea.x + inSafeArea.width);
+    expect(hud.skip.y + hud.skip.height).toBe(inSafeArea.y + inSafeArea.height);
+    expect(overlap(hud.skip, hud.gauge)).toBe(false);
+    const pills = goalPills(hud.rideGoals, [
+      { goal: { type: 'finish' }, chip: '' },
+      { goal: { type: 'minHops' }, chip: '×12' },
+      { goal: { type: 'minScore' }, chip: '9999' },
+    ]);
+    const bounds = pillsBounds(pills);
+    for (const pill of pills) expect(contains(inSafeArea, pill.rect)).toBe(true);
+    expect(bounds && contains(bounds, pills[0]?.rect ?? hud.skip)).toBe(true);
+    expect(bounds && overlap(bounds, hud.skip)).toBe(false);
+    expect(bounds && overlap(bounds, hud.gauge)).toBe(false);
   });
 
   const worldOf = (screen: 'build' | 'playing' | 'score'): Rect => {
@@ -152,18 +186,23 @@ describe.each(cases)('HUD on a $width x $height screen with insets $safe', ({ wi
     for (const strip of hudStrips(screen, hud)) expect(overlap(world, strip)).toBe(false);
   });
 
-  it('reserves the bottom bar only on the build screen, without moving the camera from ride to score', () => {
+  it('draws a bar only while building: the world fills the screen on the ride and under the result', () => {
     expect(hudStrips('build', hud)).toEqual([hud.bottomBar]);
-    expect(hudStrips('playing', hud)).toEqual([hud.topBar]);
-    expect(hudStrips('score', hud)).toEqual([hud.topBar]);
+    expect(hudStrips('playing', hud)).toEqual([]);
+    expect(hudStrips('score', hud)).toEqual([]);
+  });
+
+  it('keeps the top inset the same on every screen and reserves the bottom bar only while building', () => {
+    expect(worldInsets('playing', hud, 16).top).toBe(worldInsets('build', hud, 16).top);
     expect(worldOf('score')).toEqual(worldOf('playing'));
     const bottomEdge = (world: Rect): number => world.y + world.height;
     expect(bottomEdge(worldOf('playing'))).toBe(height - Math.max(MIN_INSET, safe.bottom) - 16);
     expect(bottomEdge(worldOf('build'))).toBe(hud.bottomBar.y - 16);
   });
 
-  it('makes the top bar no taller than the speed panel', () => {
-    expect(hud.topBar.height).toBe(hud.speed.y + hud.speed.height);
+  it('makes the top bar end below the back button and the piece counter', () => {
+    expect(hud.topBar.height).toBeGreaterThanOrEqual(hud.back.y + hud.back.height);
+    expect(hud.topBar.height).toBeGreaterThanOrEqual(hud.count.y + hud.count.height);
   });
 
   it('centres a card with both buttons inside the safe area', () => {
@@ -265,8 +304,8 @@ describe.each(cases)('HUD on a $width x $height screen with insets $safe', ({ wi
   it('lines the goal pills up between Back and the counter, star first, apart from each other', () => {
     const views = [
       { goal: { type: 'finish' }, chip: '' },
-      { goal: { type: 'minTopSpeed' }, chip: '28' },
-      { goal: { type: 'minScore' }, chip: '265' },
+      { goal: { type: 'minHops' }, chip: '×12' },
+      { goal: { type: 'minScore' }, chip: '9999' },
     ];
     const pills = goalPills(hud.goals, views);
     pills.forEach((pill, i) => {
