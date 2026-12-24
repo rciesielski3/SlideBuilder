@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { freshProgress, needsRagdoll, rideDraft, type Progress } from '../../core';
+import { freshProgress, needsRagdoll, rideDraft, SLOWMO_SPEED, SLOWMO_WINDOW, type Progress } from '../../core';
 import { STRINGS } from '../strings';
 import { TEST_WORLD } from '../testFixtures';
 import { hudLayout, type Button, type Rect } from '../utils/layout';
@@ -162,6 +162,26 @@ vi.mock('../sheet', () => ({
   },
 }));
 const chips = vi.hoisted(() => [] as { visible: boolean; area: unknown }[]);
+const replayBars = vi.hoisted(() => [] as { visible: boolean; destroyed: boolean; warmed: number }[]);
+vi.mock('../replayBars', () => ({
+  ReplayBars: class {
+    visible = false;
+    destroyed = false;
+    warmed = 0;
+    constructor() {
+      replayBars.push(this);
+    }
+    warm(): void {
+      this.warmed += 1;
+    }
+    update(visible: boolean): void {
+      this.visible = visible;
+    }
+    destroy(): void {
+      this.destroyed = true;
+    }
+  },
+}));
 vi.mock('../skipChip', () => ({
   SkipChip: class {
     visible = false;
@@ -481,6 +501,124 @@ describe('RideScene', () => {
     scene.input.emit('pointerup', { ...centre, wasCanceled: false, getDistance: () => 0 });
     expect(publishState.mock.lastCall?.[0].screen).toBe('score');
     expect(chips.at(-1)?.visible).toBe(false);
+  });
+
+  describe('replay of a fall', () => {
+    const fall = async (): Promise<{ scene: FakeScene; time: number }> => {
+      const draft = rideDraft({ pieces: [...FELL_PIECES] });
+      if (!draft) throw new Error('expected a ride draft');
+      const scene = start();
+      tap(scene, ...FELL_PIECES, 'ride');
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      return { scene, time: draft.ride.time };
+    };
+    const bars = (): { visible: boolean; destroyed: boolean; warmed: number } | undefined => replayBars.at(-1);
+    const pillsDrawn = (): number => {
+      const goals = draw.drawGoalPills.mock.lastCall?.[1] as readonly unknown[] | undefined;
+      return goals?.length ?? 0;
+    };
+
+    it('shows the bars only through the slow motion, then the score with no bars', async () => {
+      const { scene, time } = await fall();
+      expect(bars()?.visible).toBe(false);
+      const seen: boolean[] = [];
+      for (let i = 0; i < 400 && publishState.mock.lastCall?.[0].screen === 'playing'; i += 1) {
+        scene.update(0, 50);
+        const clock = lastFrame()?.clock ?? 0;
+        if (clock > time) seen.push(bars()?.visible ?? false);
+      }
+      expect(seen[0]).toBe(false);
+      expect(seen).toContain(true);
+      expect(publishState.mock.lastCall?.[0].screen).toBe('score');
+      expect(bars()?.visible).toBe(false);
+    });
+
+    it('hides the goal pills while the bars are up and shows them again on a ride that does not replay', async () => {
+      const { scene, time } = await fall();
+      scene.update(0, (time - 0.1) * 1000);
+      expect(pillsDrawn()).toBeGreaterThan(0);
+      let replayed = false;
+      for (let i = 0; i < 400 && publishState.mock.lastCall?.[0].screen === 'playing'; i += 1) {
+        scene.update(0, 50);
+        if (bars()?.visible) {
+          replayed = true;
+          expect(pillsDrawn()).toBe(0);
+        }
+      }
+      expect(replayed).toBe(true);
+    });
+
+    it('plays the replay for the window over the speed, drops the speedometer and keeps the skip chip', async () => {
+      const { scene } = await fall();
+      const step = 0.05;
+      let visibleFrames = 0;
+      for (let i = 0; i < 400 && publishState.mock.lastCall?.[0].screen === 'playing'; i += 1) {
+        scene.update(0, step * 1000);
+        if (bars()?.visible) {
+          visibleFrames += 1;
+          expect(gauges.at(-1)?.shown).toBeUndefined();
+          expect(chips.at(-1)?.visible).toBe(true);
+        }
+      }
+      expect(visibleFrames * step).toBeGreaterThan(SLOWMO_WINDOW / SLOWMO_SPEED - 0.15);
+      expect(visibleFrames * step).toBeLessThan(SLOWMO_WINDOW / SLOWMO_SPEED + 0.15);
+    });
+
+    it('shows no bars when the ragdoll never arrives', async () => {
+      TestWorker.autoReply = false;
+      const scene = start();
+      tap(scene, ...FELL_PIECES, 'ride');
+      await Promise.resolve();
+      await Promise.resolve();
+      for (let i = 0; i < 400 && publishState.mock.lastCall?.[0].screen === 'playing'; i += 1) {
+        scene.update(0, 50);
+        expect(bars()?.visible).toBe(false);
+      }
+      const worker = TestWorker.instance;
+      const request = worker?.requests[0];
+      if (!worker || !request) throw new Error('expected a request');
+      worker.respond({ type: 'error', requestId: request.requestId, message: 'boom' });
+      await Promise.resolve();
+      await Promise.resolve();
+      scene.update(0, 30000);
+      expect(publishState.mock.lastCall?.[0].screen).toBe('score');
+      expect(bars()?.visible).toBe(false);
+    });
+
+    it('lets a tap anywhere skip the replay', async () => {
+      const { scene, time } = await fall();
+      for (let i = 0; i < 400 && !bars()?.visible; i += 1) scene.update(0, 50);
+      expect(bars()?.visible).toBe(true);
+      expect(lastFrame()?.clock).toBeGreaterThan(time);
+      skip(scene);
+      expect(publishState.mock.lastCall?.[0].screen).toBe('score');
+      expect(bars()?.visible).toBe(false);
+    });
+
+    it('warms the bars when a ride that falls starts, and not for a ride that does not', async () => {
+      await fall();
+      expect(bars()?.warmed).toBe(1);
+      const scene = start();
+      tap(scene, 'straight', 'ride');
+      expect(bars()?.warmed).toBe(0);
+    });
+
+    it('never shows bars on a landed finish', () => {
+      const scene = start();
+      tap(scene, 'straight', 'ride');
+      for (let i = 0; i < 200 && publishState.mock.lastCall?.[0].screen === 'playing'; i += 1) {
+        scene.update(0, 50);
+        expect(bars()?.visible).toBe(false);
+      }
+    });
+
+    it('frees the bars with the scene', () => {
+      const scene = start();
+      scene.events.emit('shutdown');
+      expect(bars()?.destroyed).toBe(true);
+    });
   });
 
   it('lights no goal star before the ride ends and lights the earned one only after it, baking once for it', () => {

@@ -27,6 +27,7 @@ import { Gauge } from '../gauge';
 import { createHudTexts, type HudTexts } from '../hudTexts';
 import { dpSize, ratioOf, toDp } from '../utils/density';
 import { Rider } from '../rider';
+import { ReplayBars } from '../replayBars';
 import { RideEffects } from '../rideEffects';
 import { Sheet } from '../sheet';
 import { SkipChip } from '../skipChip';
@@ -124,6 +125,8 @@ export class RideScene extends Phaser.Scene {
   private texts: HudTexts | undefined;
   private gauge: Gauge | undefined;
   private skip: SkipChip | undefined;
+  private bars: ReplayBars | undefined;
+  private replaying = false;
   // the frame the builder last saw; the ride starts on it
   private buildFrame: { readonly view: ViewTransform; readonly size: Size } | undefined;
   private stars: { readonly ride: DraftRun['ride']; readonly earned: number } | undefined;
@@ -188,6 +191,8 @@ export class RideScene extends Phaser.Scene {
     this.texts = createHudTexts(this.add, ratioOf(this.scale));
     this.gauge = new Gauge(this);
     this.skip = new SkipChip(this);
+    this.bars = new ReplayBars(this);
+    this.replaying = false;
     this.buildFrame = undefined;
 
     this.input.on('pointerdown', this.handlePress);
@@ -225,6 +230,8 @@ export class RideScene extends Phaser.Scene {
       this.gauge = undefined;
       this.skip?.destroy();
       this.skip = undefined;
+      this.bars?.destroy();
+      this.bars = undefined;
       this.gfx?.destroy();
       this.modal?.destroy();
       this.gfx = undefined;
@@ -329,6 +336,7 @@ export class RideScene extends Phaser.Scene {
     this.app = nextApp;
     if (next.screen === 'playing' && previous.screen !== 'playing') this.rides += 1;
     if (runToken !== undefined && preparedRun && needsRagdoll(preparedRun.ride) && next.screen === 'playing') {
+      this.bars?.warm();
       this.startRagdoll(preparedRun, runToken);
     }
     this.render();
@@ -443,6 +451,7 @@ export class RideScene extends Phaser.Scene {
     const themeId = this.themeOf(state.session);
     const screen = this.screenSize;
     const layout = this.hud;
+    let replaying = false;
     if (state.screen === 'build') {
       const nodes = this.draftNodes(state.draft, state.session.context);
       const insets = worldInsets(state.screen, layout, BUILD_MARGIN_PX);
@@ -457,6 +466,7 @@ export class RideScene extends Phaser.Scene {
       const settled = needsRagdoll(ride) && !crash ? ride.time : Number.POSITIVE_INFINITY;
       const elapsed = state.screen === 'playing' ? state.elapsed : settled;
       const playback = playbackAt(ride, crash, elapsed, state.run.params.gravity);
+      replaying = playback.phase === 'slowmo';
       const insets = worldInsets(state.screen, layout, PLAY_MARGIN_PX);
       const followed = this.camera(
         state.run,
@@ -477,6 +487,8 @@ export class RideScene extends Phaser.Scene {
       const figure = { ride, crash, motion: this.motionOf(ride) };
       rider.draw(figureAt(figure, playback, elapsed, this.holdSeconds, view.scale), view);
     }
+    this.replaying = state.screen === 'playing' && replaying;
+    this.bars?.update(this.replaying, screen, this.safeArea);
     const lit = state.screen === 'playing' ? this.litStars(state) : 0;
     const hud = hudText(state, this.banners, levelStars(this.app.progress, state.session.level.id), lit);
     this.gauge?.update(hud.speed, layout.gauge);
@@ -490,6 +502,7 @@ export class RideScene extends Phaser.Scene {
       screen.width,
       screen.height,
       this.safeArea,
+      this.replaying,
       this.app.progress,
       state.screen === 'score' ? state.evaluation : undefined,
       hud.result?.banners.length,
@@ -518,7 +531,9 @@ export class RideScene extends Phaser.Scene {
     drawStrips(gfx, hudStrips(state.screen, layout));
     const card = cardLayout(screen, safeArea, resultButtons(this.deps.worlds, this.app), hud.result?.banners.length);
     const pills =
-      state.screen === 'score' ? [] : goalPills(state.screen === 'build' ? layout.goals : layout.rideGoals, hud.goals);
+      state.screen === 'score' || this.replaying
+        ? []
+        : goalPills(state.screen === 'build' ? layout.goals : layout.rideGoals, hud.goals);
     const { context } = state.session;
     const isDimmed = (id: ButtonId): boolean => !isEnabled(id, state.draft, context);
     const pressed = this.pressed !== undefined && !isDimmed(this.pressed) ? this.pressed : undefined;

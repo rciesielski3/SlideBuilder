@@ -29,6 +29,7 @@ export const UI_STRINGS = {
   fellCue: entry('Wywrotka!', 'Wipeout!'),
   finishCue: entry('Meta!', 'Finish!'),
   impactCue: entry('ŁUP!', 'BAM!'),
+  replay: entry('Powtórka', 'Replay'),
   'goal.finish': entry('Dojedź do mety', 'Reach the finish'),
   'goal.minHops': entry(
     { one: 'Zrób {n} hop', few: 'Zrób {n} hopy', many: 'Zrób {n} hopów' },

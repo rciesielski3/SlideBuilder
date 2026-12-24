@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEMO_TRACK, rideDraft, type PieceKind, type Ragdoll, type RideResult } from '../core';
+import {
+  DEMO_TRACK,
+  rideDraft,
+  SLOWMO_SPEED,
+  SLOWMO_WINDOW,
+  type PieceKind,
+  type Ragdoll,
+  type RideResult,
+} from '../core';
 import { getLocale, setLocale, type Locale } from './locale';
 import { RideEffects, type EffectsFrame } from './rideEffects';
 import { STRINGS } from './strings';
@@ -380,6 +388,25 @@ describe('RideEffects', () => {
     expect(sprites[CUES + 2]?.visible).toBe(true);
     expect(sprites[CUES + 2]?.texture).toContain(`${STRINGS.impactCue}|34|burst`);
     effects.update(frame(ride, ride.time + hit.t + 0.6, false, crash));
+    expect(sprites[CUES + 2]?.visible).toBe(false);
+  });
+
+  it('bursts the impact word again inside the slow-motion replay, shorter, and not once the replay is over', () => {
+    const { effects, sprites } = setup();
+    const { ride, crash } = FLEW;
+    const hit = crash && impactOf(crash);
+    if (!crash || !hit) throw new Error('expected an impact');
+    const slowFrom = crash.crashEnd - SLOWMO_WINDOW;
+    const at = (ragdollT: number): number => ride.time + crash.crashEnd + (ragdollT - slowFrom) / SLOWMO_SPEED;
+    effects.update(frame(ride, at(hit.t - 0.02), false, crash));
+    expect(sprites[CUES + 2]?.visible).toBe(false);
+    effects.update(frame(ride, at(hit.t + 0.1), false, crash));
+    expect(sprites[CUES + 2]?.visible).toBe(true);
+    effects.update(frame(ride, at(hit.t + 0.28), false, crash));
+    expect(sprites[CUES + 2]?.visible).toBe(true);
+    effects.update(frame(ride, at(hit.t + 0.32), false, crash));
+    expect(sprites[CUES + 2]?.visible).toBe(false);
+    effects.update(frame(ride, ride.time + crash.crashEnd + SLOWMO_WINDOW / SLOWMO_SPEED + 1, false, crash));
     expect(sprites[CUES + 2]?.visible).toBe(false);
   });
 

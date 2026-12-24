@@ -30,6 +30,7 @@ import {
   type Impact,
   type Piece,
 } from './utils/rideEffects';
+import { impactLife, ragdollTimeAt } from './utils/replay';
 import type { ViewTransform } from './utils/view';
 
 // above the rider, below the HUD at 0 and the result card at 0.7, so the card covers the effects
@@ -232,8 +233,9 @@ export class RideEffects {
     if (end && last) this.placeCue(parts.endCue, end.key, end.life, sinceEnd, last, frame);
     else this.hideCue(parts.endCue);
     const impact = crash && impactKey ? this.impactAt(crash) : undefined;
-    if (impact && impactKey) {
-      this.placeCue(parts.impactCue, impactKey, IMPACT_CUE.life, sinceEnd - impact.t, impact, frame);
+    const fallen = crash ? ragdollTimeAt(crash, sinceEnd) : undefined;
+    if (crash && impact && impactKey && fallen !== undefined) {
+      this.placeCue(parts.impactCue, impactKey, impactLife(crash, sinceEnd), fallen - impact.t, impact, frame);
     } else this.hideCue(parts.impactCue);
   }
 

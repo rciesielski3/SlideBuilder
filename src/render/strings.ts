@@ -91,6 +91,9 @@ export const STRINGS = {
   get impactCue(): string {
     return t('impactCue');
   },
+  get replay(): string {
+    return t('replay');
+  },
   starCount: (stars: number, max: number): string => `${String(stars)}/${String(max)}`,
   hopCue: (bonus: number): string => t('hopCue', { bonus }),
   dismountCue: (bonus: number): string => t('dismountCue', { bonus }),
