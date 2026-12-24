@@ -1,5 +1,15 @@
 import type * as Phaser from 'phaser';
-import { dismountBonus, needsRagdoll, RIDER_HEIGHT, type Point, type Ragdoll, type RideResult } from '../core';
+import {
+  dismountBonus,
+  impactOf,
+  needsRagdoll,
+  ragdollTimeAt,
+  RIDER_HEIGHT,
+  type Impact,
+  type Point,
+  type Ragdoll,
+  type RideResult,
+} from '../core';
 import { addCanvasTexture, sceneKey } from './canvasTexture';
 import { STRINGS } from './strings';
 import { CONFETTI_COLOURS, css, FONT_FAMILY, PALETTE } from './theme';
@@ -17,7 +27,6 @@ import {
   hopCueSize,
   hopPath,
   IMPACT_CUE,
-  impactOf,
   LANDED_CUE,
   PUFF_CIRCLES,
   PUFF_LIFE,
@@ -31,11 +40,10 @@ import {
   type CueFrame,
   type Disc,
   type HopPath,
-  type Impact,
   type Piece,
   type Streak,
 } from './utils/rideEffects';
-import { impactLife, ragdollTimeAt } from './utils/replay';
+import { impactLife } from './utils/replay';
 import type { ViewTransform } from './utils/view';
 
 // above the rider, below the HUD at 0 and the result card at 0.7, so the card covers the effects
@@ -238,9 +246,12 @@ export class RideEffects {
     } else parts.confetti.show(0);
     parts.dust.show(puffs * PUFF_CIRCLES);
 
+    const { end, impactKey } = this.baked ?? {};
+    const fallShown =
+      end !== undefined && last !== undefined && needsRagdoll(ride) && sinceEnd >= 0 && sinceEnd <= end.life;
     const hop = ride.hops[cueHop];
     const bonus = hop ? hopCueBonus(hop.airtime, cueHop) : undefined;
-    if (hop && bonus !== undefined) {
+    if (hop && bonus !== undefined && !fallShown) {
       const path = this.pathOf(ride, cueHop);
       this.placeCue(
         parts.hopCue,
@@ -251,7 +262,6 @@ export class RideEffects {
         frame,
       );
     } else this.hideCue(parts.hopCue);
-    const { end, impactKey } = this.baked ?? {};
     if (end && last) this.placeCue(parts.endCue, end.key, end.life, sinceEnd, last, frame);
     else this.hideCue(parts.endCue);
     const impact = crash && impactKey ? this.impactAt(crash) : undefined;

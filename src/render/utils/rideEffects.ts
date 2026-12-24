@@ -1,17 +1,4 @@
-import {
-  hopBonus,
-  RIDER_PARTS,
-  RIDER_SHAPES,
-  riderAt,
-  type Hop,
-  type PartShape,
-  type Point,
-  type Pose,
-  type Ragdoll,
-  type RagdollPose,
-  type RideResult,
-  type RideSample,
-} from '../../core';
+import { hopBonus, riderAt, type Hop, type Point, type RideResult, type RideSample } from '../../core';
 import { GAUGE_WARN_KMH } from './gauge';
 
 export const HOP_CUE_MIN_BONUS = 20;
@@ -28,29 +15,6 @@ export const IMPACT_CUE = { life: 0.55, size: 34 } as const;
 
 // the burst behind the impact word: 20 points alternating outer and inner radius, stretched wider than tall
 export const BURST = { points: 20, reach: 1.8, inner: 0.55, stretch: 1.35, line: 5 } as const;
-
-const GROUND_TOUCH_M = 0.03;
-
-const bottomOf = ({ y, angle }: Pose, shape: PartShape): number =>
-  shape.kind === 'circle'
-    ? y - shape.radius
-    : y - (shape.height / 2) * Math.abs(Math.cos(angle)) - (shape.width / 2) * Math.abs(Math.sin(angle));
-
-export const lowestPoint = (pose: RagdollPose): number =>
-  Math.min(...RIDER_PARTS.map((part) => bottomOf(pose[part], RIDER_SHAPES[part])));
-
-export interface Impact {
-  /** Seconds after the ride ended. */
-  readonly t: number;
-  readonly x: number;
-  readonly y: number;
-}
-
-/** The first moment any part of the fallen rider touches the ground, undefined if it never does. */
-export const impactOf = ({ frames, groundY }: Ragdoll): Impact | undefined => {
-  const frame = frames.find(({ pose }) => lowestPoint(pose) <= groundY + GROUND_TOUCH_M);
-  return frame && { t: frame.t, x: frame.pose.torso.x, y: groundY };
-};
 
 /** Bigger hops get bigger words: linear from HOP_CUE.minSize at the cue threshold to maxSize at fullBonus. */
 export const hopCueSize = (bonus: number): number => {
