@@ -23,6 +23,7 @@ import { readSafeArea, type Insets } from '../../platform/safeArea';
 import { logRagdollTime, logRagdollWorkerError, logRideTime, publishState } from '../debugState';
 import { Backdrop } from '../backdrop';
 import { drawButtons, drawCard, drawConfirm, drawCountPill, drawGoalPills, drawPanel, drawStrips } from '../drawHud';
+import { Gauge } from '../gauge';
 import { createHudTexts, type HudTexts } from '../hudTexts';
 import { dpSize, ratioOf, toDp } from '../utils/density';
 import { Rider } from '../rider';
@@ -112,6 +113,7 @@ export class RideScene extends Phaser.Scene {
   private sheets: { readonly hud: Sheet; readonly modal: Sheet } | undefined;
   private hudKey: readonly unknown[] = [];
   private texts: HudTexts | undefined;
+  private gauge: Gauge | undefined;
   private hintTimer: Phaser.Time.TimerEvent | undefined;
   private lastHopCueAt = Number.NEGATIVE_INFINITY;
 
@@ -164,6 +166,7 @@ export class RideScene extends Phaser.Scene {
     this.hudKey = [];
     this.cameras.main.setOrigin(0, 0).setZoom(ratioOf(this.scale));
     this.texts = createHudTexts(this.add, ratioOf(this.scale));
+    this.gauge = new Gauge(this);
 
     this.input.on('pointerdown', this.handlePress);
     this.input.on('pointerup', this.handleTap);
@@ -194,6 +197,8 @@ export class RideScene extends Phaser.Scene {
       this.sheets?.hud.destroy();
       this.sheets?.modal.destroy();
       this.sheets = undefined;
+      this.gauge?.destroy();
+      this.gauge = undefined;
       this.gfx?.destroy();
       this.modal?.destroy();
       this.gfx = undefined;
@@ -415,7 +420,7 @@ export class RideScene extends Phaser.Scene {
       rider.draw(figureAt(figure, playback, elapsed, this.holdSeconds, view.scale), view);
     }
     const hud = hudText(state, this.banners, levelStars(this.app.progress, state.session.level.id));
-    this.texts?.setSpeed(hud.speed);
+    this.gauge?.update(hud.speed, layout.gauge);
     const key = [
       state.screen,
       state.session,
@@ -428,7 +433,6 @@ export class RideScene extends Phaser.Scene {
       this.app.progress,
       state.screen === 'score' ? state.evaluation : undefined,
       hud.result?.banners.length,
-      hud.speed === '',
     ];
     if (sameKey(key, this.hudKey)) return;
     this.hudKey = key;
@@ -456,7 +460,6 @@ export class RideScene extends Phaser.Scene {
       drawCountPill(gfx, layout, hud.full, slide);
     }
     const confirm = this.confirming ? confirmLayout(screen, safeArea) : undefined;
-    if (hud.speed) drawPanel(gfx, layout.speed);
     const icons = this.texts?.update(hud, layout, pills, card, confirm, pressed);
     if (confirm) {
       drawConfirm(modal, screen, confirm);
@@ -466,7 +469,7 @@ export class RideScene extends Phaser.Scene {
       drawCard(modal, screen, card, hud.result, state.session.level.stars);
       drawButtons(modal, card.buttons, { ...look, main: card.main }, icons);
     }
-    // while riding only the top strip and the speed panel inside it hold HUD art
+    // while riding only the top strip holds HUD art
     sheets.hud.bake([gfx], state.screen === 'playing' ? layout.topBar : undefined);
     if (confirm || state.screen === 'score') sheets.modal.bake([modal]);
     else sheets.modal.hide();

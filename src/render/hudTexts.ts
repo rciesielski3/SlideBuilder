@@ -6,7 +6,6 @@ import type { ButtonId } from './utils/flow';
 import type { Hud } from './utils/hud';
 import { iconLabel, type CardLayout, type ConfirmLayout, type GoalPill, type HudLayout } from './utils/layout';
 
-const SPEED_PADDING = 16;
 const HINT_STROKE = 4;
 const RESULT_IDS = ['levels', 'build', 'next'] as const;
 
@@ -23,8 +22,6 @@ export interface HudTexts {
     confirm: ConfirmLayout | undefined,
     pressed?: ButtonId,
   ) => Partial<Record<ButtonId, Point | null>>;
-  /** The only text that changes every frame of a ride. */
-  readonly setSpeed: (text: string) => void;
   readonly setHint: (text: string) => void;
   readonly placeHint: (layout: HudLayout) => void;
 }
@@ -33,7 +30,6 @@ export const createHudTexts = (add: Phaser.GameObjects.GameObjectFactory, resolu
   const style = (size: number, colour?: number): ReturnType<typeof textStyle> => textStyle(size, colour, resolution);
   const make = (size: number, depth: number, originX = 0.5, colour?: number): Phaser.GameObjects.Text =>
     add.text(0, 0, '', style(size, colour)).setOrigin(originX, 0.5).setDepth(depth);
-  const speed = make(TEXT_SIZE.speed, TEXT_DEPTH.hud, 1);
   const count = make(TEXT_SIZE.label, TEXT_DEPTH.hud);
   const chips = [0, 1, 2].map(() => make(TEXT_SIZE.note, TEXT_DEPTH.hud, 0));
   const hint = add
@@ -60,8 +56,6 @@ export const createHudTexts = (add: Phaser.GameObjects.GameObjectFactory, resolu
     update: (hud, layout, pills, card, confirm, pressed): Partial<Record<ButtonId, Point | null>> => {
       const { result } = hud;
       const pushed = (id: ButtonId): number => (id === pressed ? UI.press.shift : 0);
-      const { x, y, width, height } = layout.speed;
-      speed.setPosition(x + width - SPEED_PADDING, y + height / 2).setText(hud.speed);
       count.setPosition(layout.countText.x, layout.countText.y).setText(hud.count);
       chips.forEach((text, i) => {
         const pill = pills[i];
@@ -115,9 +109,6 @@ export const createHudTexts = (add: Phaser.GameObjects.GameObjectFactory, resolu
           .setText(button ? STRINGS[id] : '');
       }
       return icons;
-    },
-    setSpeed: (text: string): void => {
-      speed.setText(text);
     },
     setHint: (text: string): void => {
       hint.setText(text);

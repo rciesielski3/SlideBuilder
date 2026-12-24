@@ -23,13 +23,13 @@ afterEach(() => {
 describe('hudText', () => {
   const flown = riding(...CRASH_PIECES);
   const { ride, crash } = flown.run;
-  const at = (elapsed: number): [string, string] => {
+  const at = (elapsed: number): [string, number | undefined] => {
     const playback = playbackAt(ride, crash, elapsed);
     return [playback.phase, hudText({ ...flown, elapsed }).speed];
   };
 
   it('is empty while building', () => {
-    expect(hudText(initialFlow)).toMatchObject({ speed: '', count: '0/12', result: undefined });
+    expect(hudText(initialFlow)).toMatchObject({ speed: undefined, count: '0/12', result: undefined });
   });
 
   it('counts against the budget of the level and lists its three goals while building', () => {
@@ -48,7 +48,7 @@ describe('hudText', () => {
     if (!sample) throw new Error('expected samples');
     expect(sample.speed).toBeGreaterThan(1);
     expect(hudText({ ...flown, elapsed: sample.t + 1e-9 })).toEqual({
-      speed: `${String(toKmh(sample.speed))} km/h`,
+      speed: toKmh(sample.speed),
       count: '',
       pieces: flown.draft.pieces.length,
       full: false,
@@ -61,21 +61,19 @@ describe('hudText', () => {
     const landed = riding('straight');
     const { samples, topSpeed, time } = landed.run.ride;
     expect(Math.max(...samples.map((s) => s.speed))).toBeGreaterThan(topSpeed);
-    const shown = samples.map((s) =>
-      Number.parseInt(hudText({ ...landed, elapsed: Math.min(s.t, time) + 1e-9 }).speed),
-    );
-    expect(Math.max(...shown.filter((n) => !Number.isNaN(n)))).toBeLessThanOrEqual(toKmh(topSpeed));
+    const shown = samples.map((s) => hudText({ ...landed, elapsed: Math.min(s.t, time) + 1e-9 }).speed);
+    expect(Math.max(...shown.filter((n) => n !== undefined))).toBeLessThanOrEqual(toKmh(topSpeed));
   });
 
   it('hides the speed during the crash and its slow motion', () => {
     if (!crash) throw new Error('expected a crash');
-    expect(at(ride.time)).toEqual(['crash', '']);
-    expect(at(ride.time + crash.crashEnd)).toEqual(['slowmo', '']);
+    expect(at(ride.time)).toEqual(['crash', undefined]);
+    expect(at(ride.time + crash.crashEnd)).toEqual(['slowmo', undefined]);
   });
 
   it('shows the result with the stars and the checklist on the score screen', () => {
     expect(hudText(tap(flown))).toMatchObject({
-      speed: '',
+      speed: undefined,
       count: '',
       result: { outcome: 'flew-off', outcomeLabel: 'Wywrotka!', score: String(flown.run.score), stars: 0 },
     });
@@ -94,7 +92,7 @@ describe('hudText', () => {
   it('hides the speed once a finished ride ends', () => {
     const done = riding('straight');
     expect(hudText({ ...done, elapsed: done.run.ride.time })).toEqual({
-      speed: '',
+      speed: undefined,
       count: '',
       pieces: 1,
       full: false,
@@ -107,7 +105,7 @@ describe('hudText', () => {
     if (!crash) throw new Error('expected a crash');
     const times = Array.from({ length: 200 }, (_, i) => (i / 199) * (ride.time + 2 * crash.crashEnd));
     expect(times.filter((elapsed) => hudText({ ...flown, elapsed }).result)).toEqual([]);
-    expect(hudText(tap(flown)).speed).toBe('');
+    expect(hudText(tap(flown)).speed).toBeUndefined();
   });
 });
 

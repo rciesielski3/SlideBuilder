@@ -3,6 +3,7 @@ import type { Insets } from '../../platform/safeArea';
 import type { ButtonId, FlowState } from './flow';
 import type { ResultButtonId } from './game';
 import { UI } from '../theme';
+import { GAUGE } from './gauge';
 import type { Size } from './view';
 
 export const BUTTON_SIZE = 64;
@@ -15,7 +16,6 @@ export const MIN_INSET = 8;
 const MAX_GAP = 16;
 const PADDING = 8;
 const TOP_ROW_HEIGHT = 48;
-const SPEED_WIDTH = 232;
 const MENU_GAP = 8;
 const MAX_BANNERS = 2;
 
@@ -37,7 +37,8 @@ export interface HudLayout {
   readonly safe: Insets;
   readonly topBar: Rect;
   readonly bottomBar: Rect;
-  readonly speed: Rect;
+  /** The speedometer dial, bottom left. */
+  readonly gauge: Rect;
   readonly back: Button;
   /** Where the goal pills line up, between the back button and the piece counter. */
   readonly goals: Rect;
@@ -141,11 +142,11 @@ export const hudLayout = (screen: Size, safeArea: Insets, pieces: readonly Piece
     width: RIDE_SIZE,
     height: RIDE_SIZE,
   };
-  const speed = {
-    x: screen.width - safe.right - SPEED_WIDTH,
-    y: safe.top,
-    width: SPEED_WIDTH,
-    height: TOP_ROW_HEIGHT,
+  const gauge = {
+    x: safe.left,
+    y: screen.height - safe.bottom - GAUGE.radius * 2,
+    width: GAUGE.radius * 2,
+    height: GAUGE.radius * 2,
   };
   const header = headerLayout(screen, safe);
   const count = { ...header.total, x: screen.width - safe.right - COUNT_PILL.width, width: COUNT_PILL.width };
@@ -154,13 +155,13 @@ export const hudLayout = (screen: Size, safeArea: Insets, pieces: readonly Piece
     safe,
     topBar: { x: 0, y: 0, width: screen.width, height: safe.top + TOP_ROW_HEIGHT },
     bottomBar: { x: 0, y: barTop - PADDING, width: screen.width, height: screen.height - barTop + PADDING },
-    speed,
+    gauge,
     back: { id: 'back', ...header.back },
     goals: { ...header.title, width: count.x - MENU_GAP - header.title.x },
     count,
     countIcon: { x: count.x + COUNT_PILL.icon, y: middle },
     countText: { x: count.x + COUNT_PILL.text, y: middle },
-    hint: { x: safe.left, y: safe.top, width: speed.x - PADDING - safe.left, height: TOP_ROW_HEIGHT },
+    hint: { x: safe.left, y: safe.top, width: count.x - PADDING - safe.left, height: TOP_ROW_HEIGHT },
     barPanel: {
       x: gridX - PADDING / 2,
       y: gridY - PADDING / 2,

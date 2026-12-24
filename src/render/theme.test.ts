@@ -72,7 +72,7 @@ describe('theme', () => {
 
   it('styles every Text of the render code through textStyle', () => {
     const creators = Object.entries(sources).filter(([, source]) => /\.text\(|setStyle\(/.test(source));
-    expect(creators.map(([file]) => file).sort()).toEqual(['./hudTexts.ts', './scenes/MenuScene.ts']);
+    expect(creators.map(([file]) => file).sort()).toEqual(['./gauge.ts', './hudTexts.ts', './scenes/MenuScene.ts']);
     for (const [, source] of creators) expect(source).toContain('textStyle(');
   });
 

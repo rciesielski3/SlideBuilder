@@ -13,6 +13,8 @@ export const PALETTE = {
   star: 0xffc21a,
   wood: 0xc98f5a,
   danger: 0xf98d85,
+  gaugeSafe: 0xcfe9d9,
+  gaugeDanger: 0xf9b9b4,
   undo: 0xd5e3f5,
   fail: 0xd62828,
   helmet: 0xe0392f,
@@ -59,7 +61,7 @@ export const css = (colour: number): string => `#${colour.toString(16).padStart(
 export const FONT_FAMILY =
   'Nunito, ui-rounded, "SF Pro Rounded", "Varela Round", "Arial Rounded MT Bold", system-ui, sans-serif';
 
-export const TEXT_SIZE = { note: 16, label: 18, body: 22, heading: 24, speed: 36, score: 56 } as const;
+export const TEXT_SIZE = { note: 16, label: 18, body: 22, heading: 24, gauge: 30, score: 56 } as const;
 
 // the longest descenders and the Polish ogonek letters, so Phaser measures the line tall enough
 export const TEST_STRING = 'gjpy\u0105\u0119|M\u00c9q';

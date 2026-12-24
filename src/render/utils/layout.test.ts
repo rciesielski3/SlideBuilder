@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Insets } from '../../platform/safeArea';
 import { UI } from '../theme';
+import { GAUGE } from './gauge';
 import {
   buttonLayout,
   cardLayout,
@@ -132,12 +133,26 @@ describe.each(cases)('HUD on a $width x $height screen with insets $safe', ({ wi
     expect(body.y).toBeLessThan(remove.y);
   });
 
-  it('keeps the top texts in the top bar and apart', () => {
-    for (const rect of [hud.speed, hud.hint]) {
-      expect(contains(hud.topBar, rect)).toBe(true);
-      expect(contains(inSafeArea, rect)).toBe(true);
+  it('keeps the hint in the top bar and clear of the piece counter', () => {
+    expect(contains(hud.topBar, hud.hint)).toBe(true);
+    expect(contains(inSafeArea, hud.hint)).toBe(true);
+    expect(overlap(hud.count, hud.hint)).toBe(false);
+  });
+
+  it('puts the speedometer in the bottom left corner of the safe area', () => {
+    expect(hud.gauge).toEqual({
+      x: inSafeArea.x,
+      y: inSafeArea.y + inSafeArea.height - GAUGE.radius * 2,
+      width: GAUGE.radius * 2,
+      height: GAUGE.radius * 2,
+    });
+  });
+
+  it('keeps the speedometer inside the safe area and clear of the top bar, hint, goals, counter and back button', () => {
+    expect(contains(inSafeArea, hud.gauge)).toBe(true);
+    for (const other of [hud.topBar, hud.hint, hud.goals, hud.count, hud.back]) {
+      expect(overlap(hud.gauge, other)).toBe(false);
     }
-    expect(overlap(hud.speed, hud.hint)).toBe(false);
   });
 
   const worldOf = (screen: 'build' | 'playing' | 'score'): Rect => {
@@ -162,8 +177,9 @@ describe.each(cases)('HUD on a $width x $height screen with insets $safe', ({ wi
     expect(bottomEdge(worldOf('build'))).toBe(hud.bottomBar.y - 16);
   });
 
-  it('makes the top bar no taller than the speed panel', () => {
-    expect(hud.topBar.height).toBe(hud.speed.y + hud.speed.height);
+  it('makes the top bar end below the back button and the piece counter', () => {
+    expect(hud.topBar.height).toBeGreaterThanOrEqual(hud.back.y + hud.back.height);
+    expect(hud.topBar.height).toBeGreaterThanOrEqual(hud.count.y + hud.count.height);
   });
 
   it('centres a card with both buttons inside the safe area', () => {

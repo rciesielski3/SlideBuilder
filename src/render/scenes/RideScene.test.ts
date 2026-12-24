@@ -72,6 +72,23 @@ vi.mock('../rider', () => ({
     }
   },
 }));
+const gauges = vi.hoisted(
+  () => [] as { shown: number | undefined; area: unknown; destroy: ReturnType<typeof vi.fn> }[],
+);
+vi.mock('../gauge', () => ({
+  Gauge: class {
+    shown: number | undefined;
+    area: unknown;
+    destroy = vi.fn();
+    constructor() {
+      gauges.push(this);
+    }
+    update(kmh: number | undefined, area: unknown): void {
+      this.shown = kmh;
+      this.area = area;
+    }
+  },
+}));
 const motions = vi.hoisted(() => ({ built: vi.fn() }));
 vi.mock('../utils/riderPose', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../utils/riderPose')>();
@@ -352,15 +369,17 @@ describe('RideScene', () => {
 
   const hudBakes = (): number => sheets.filter((sheet) => sheet.name === 'hud').at(-1)?.bake.mock.calls.length ?? 0;
 
+  const gauge = (): (typeof gauges)[number] | undefined => gauges.at(-1);
+
   it('bakes the HUD once per change and not on the frames of a ride, while the speed still counts', () => {
     const scene = start();
     tap(scene, 'straight', 'ride');
     frame(scene);
     const before = hudBakes();
-    const speeds = new Set<string>();
+    const speeds = new Set<number | undefined>();
     for (let i = 0; i < 10; i += 1) {
       frame(scene);
-      speeds.add(onScreen().join());
+      speeds.add(gauge()?.shown);
     }
     expect(hudBakes()).toBe(before);
     expect(speeds.size).toBeGreaterThan(1);
@@ -811,6 +830,18 @@ describe('RideScene', () => {
     clock.mockRestore();
   });
 
+  it('shows the speedometer only while riding and frees it with the scene', () => {
+    const scene = start();
+    expect(gauge()?.shown).toBeUndefined();
+    tap(scene, 'straight', 'ride');
+    frame(scene);
+    expect(gauge()?.shown).toBeDefined();
+    skip(scene);
+    expect(gauge()?.shown).toBeUndefined();
+    scene.events.emit('shutdown');
+    expect(gauge()?.destroy).toHaveBeenCalledTimes(1);
+  });
+
   it('does not press a disabled button', () => {
     const scene = start();
     draw.drawButtons.mockClear();
@@ -822,7 +853,9 @@ describe('RideScene', () => {
     const scene = start();
     tap(scene, 'straight', 'ride');
     scene.update(0, 16);
-    expect(onScreen()).toEqual([expect.stringContaining(STRINGS.speedUnit)]);
+    expect(gauge()?.shown).toBeGreaterThanOrEqual(0);
+    expect(gauge()?.area).toEqual(hudLayout({ width: 844, height: 390 }, insets).gauge);
+    expect(onScreen()).toEqual([]);
     expect(draw.drawCard).not.toHaveBeenCalled();
     scene.input.emit('pointerup', { x: 1, y: 1, wasCanceled: false, getDistance: () => 0 });
     expect(draw.drawCard).toHaveBeenCalled();

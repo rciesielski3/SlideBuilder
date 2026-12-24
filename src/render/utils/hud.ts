@@ -33,7 +33,8 @@ export interface Result {
 }
 
 export interface Hud {
-  readonly speed: string;
+  /** Whole km/h on the dial; undefined where the dial is hidden. */
+  readonly speed: number | undefined;
   readonly count: string;
   readonly pieces: number;
   /** All pieces of the budget are placed. */
@@ -44,8 +45,6 @@ export interface Hud {
 
 // a finished ride this close to the score goal says how many points are missing instead of the goal
 export const NEAR_SCORE = 0.9;
-
-const speedOf = (metresPerSecond: number): string => `${String(toKmh(metresPerSecond))} ${STRINGS.speedUnit}`;
 
 const goalViews = (state: FlowState, bestStars: number): readonly GoalView[] =>
   state.session.level.stars.map((goal, i) => ({
@@ -85,7 +84,7 @@ export const hudText = (state: FlowState, banners: readonly string[] = [], bestS
   if (state.screen === 'build') {
     const { budget } = state.session.context;
     return {
-      speed: '',
+      speed: undefined,
       count: STRINGS.pieceCount(pieces, budget),
       pieces,
       full,
@@ -103,9 +102,9 @@ export const hudText = (state: FlowState, banners: readonly string[] = [], bestS
       rows: resultRows(state),
       banners,
     };
-    return { speed: '', count: '', pieces, full, goals: goalViews(state, bestStars), result };
+    return { speed: undefined, count: '', pieces, full, goals: goalViews(state, bestStars), result };
   }
   const playback = playbackAt(ride, crash, state.elapsed, params.gravity);
-  const speed = playback.phase === 'ride' ? speedOf(Math.min(playback.rider.speed, ride.topSpeed)) : '';
+  const speed = playback.phase === 'ride' ? toKmh(Math.min(playback.rider.speed, ride.topSpeed)) : undefined;
   return { speed, count: '', pieces, full, goals: [], result: undefined };
 };
