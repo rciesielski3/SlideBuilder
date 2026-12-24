@@ -8,6 +8,12 @@ import nativePurchasesLicence from '@capgo/native-purchases/LICENSE?raw';
 // these two packages do not list their licence in "exports", so only a path reaches it
 import phaserLicence from '../../node_modules/phaser/LICENSE.md?raw';
 import planckLicence from '../../node_modules/planck/LICENSE.txt?raw';
+// code built into Phaser; the texts are verbatim copies from the installed packages
+import earcutLicence from './licences/earcut.txt?raw';
+import eventEmitterLicence from './licences/eventemitter3.txt?raw';
+import matterLicence from './licences/matter-js.txt?raw';
+import psrdnoiseLicence from './licences/psrdnoise.txt?raw';
+import simplifyLicence from './licences/simplify-js.txt?raw';
 
 export interface Credit {
   /** The font's name, or the npm package name of a library. */
@@ -35,6 +41,23 @@ export const CREDITS: readonly Credit[] = [
     author: 'Richard Davey, Phaser Studio Inc.',
     licence: MIT,
     licenceText: phaserLicence,
+  },
+  { name: 'eventemitter3', kind: 'library', author: 'Arnout Kazemier', licence: MIT, licenceText: eventEmitterLicence },
+  { name: 'matter-js', kind: 'library', author: 'Liam Brummitt', licence: MIT, licenceText: matterLicence },
+  { name: 'earcut', kind: 'library', author: 'Mapbox', licence: 'ISC License', licenceText: earcutLicence },
+  {
+    name: 'simplify-js',
+    kind: 'library',
+    author: 'Vladimir Agafonkin',
+    licence: 'BSD 2-Clause License',
+    licenceText: simplifyLicence,
+  },
+  {
+    name: 'psrdnoise',
+    kind: 'library',
+    author: 'Stefan Gustavson, Ian McEwan',
+    licence: MIT,
+    licenceText: psrdnoiseLicence,
   },
   { name: 'planck', kind: 'library', author: 'Erin Catto, Ali Shakiba', licence: MIT, licenceText: planckLicence },
   {

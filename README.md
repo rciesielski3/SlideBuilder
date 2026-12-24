@@ -24,7 +24,7 @@ pnpm measure:crash # crash computation time, needs the Chromium above; --device 
 
 ## Controls
 
-Add up to 12 pieces from the bottom bar, undo the last one, then press Ride. A tap during the ride or the crash skips to the score. On the result screen, after half a second, Levels returns to the level select, Fix track returns to the editor with the track kept, and Next starts the next unlocked level. The game opens on the home screen (Play, then a world, then a level); The gear on the home screen opens the settings: language, progress reset and About. Android back steps one screen up, and on the home screen a second press exits.
+Add up to 12 pieces from the bottom bar, undo the last one, then press Ride. A tap during the ride or the crash skips to the score. On the result screen, after half a second, Levels returns to the level select, Fix track returns to the editor with the track kept, and Next starts the next unlocked level. The game opens on the home screen (Play, then a world, then a level). The gear on the home screen opens the settings: language, progress reset and About. Android back steps one screen up, and on the home screen a second press exits.
 
 ## Android
 
