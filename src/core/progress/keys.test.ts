@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { rewardKey } from './recordResult';
-import { addPack, isOwned, keysAvailable, replaceKnownPacks, resetProgress, unlockWithKey } from './keys';
+import {
+  addPack,
+  hasProgressToReset,
+  isOwned,
+  keysAvailable,
+  replaceKnownPacks,
+  resetProgress,
+  unlockWithKey,
+} from './keys';
 import { freshProgress, type Progress } from './schema';
 
 const keyable = ['skin:cap', 'skin:scarf'];
@@ -165,5 +173,27 @@ describe('replaceKnownPacks', () => {
     expect(p.packs).toEqual([]);
     expect(keysAvailable(p)).toBe(0);
     expect(isOwned(p, 'skin:cap', keyable)).toBe(true);
+  });
+});
+
+describe('hasProgressToReset', () => {
+  it('is false for a fresh start, for purchases and for a chosen look alone', () => {
+    expect(hasProgressToReset(freshProgress())).toBe(false);
+    expect(hasProgressToReset({ ...freshProgress(), packs: ['keys_1'], keyUnlocked: ['skin:cap'] })).toBe(false);
+    expect(hasProgressToReset({ ...freshProgress(), look: { head: 'cap', hairColor: 'red' } })).toBe(false);
+  });
+
+  it.each([
+    ['a played level', { levels: { t1: { stars: 1 as const, bestScore: 1, attempts: 1 } } }],
+    ['an earned reward', { rewards: ['skin:cap'] }],
+  ])('is true with %s', (_name, change) => {
+    expect(hasProgressToReset({ ...freshProgress(), ...change })).toBe(true);
+  });
+});
+
+describe('isOwned with free things', () => {
+  it('counts a free thing as owned without a reward and leaves the others alone', () => {
+    expect(isOwned(freshProgress(), 'skin:helmet', [], ['skin:helmet'])).toBe(true);
+    expect(isOwned(freshProgress(), 'skin:cap', ['skin:cap'], ['skin:helmet'])).toBe(false);
   });
 });

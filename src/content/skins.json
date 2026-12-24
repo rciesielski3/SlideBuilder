@@ -1,0 +1,180 @@
+{
+  "slots": ["head", "top", "hair"],
+  "skins": [
+    {
+      "id": "none",
+      "slot": "head",
+      "name": {
+        "pl": "Bez nakrycia",
+        "en": "No Headwear"
+      },
+      "free": true
+    },
+    {
+      "id": "helmet",
+      "slot": "head",
+      "name": {
+        "pl": "Kask",
+        "en": "Helmet"
+      },
+      "free": true
+    },
+    {
+      "id": "tshirt",
+      "slot": "top",
+      "name": {
+        "pl": "Koszulka",
+        "en": "T-Shirt"
+      },
+      "free": true
+    },
+    {
+      "id": "striped-tee",
+      "slot": "top",
+      "name": {
+        "pl": "Koszulka w paski",
+        "en": "Striped T-Shirt"
+      },
+      "free": true
+    },
+    {
+      "id": "cap",
+      "slot": "head",
+      "name": {
+        "pl": "Czapka z daszkiem",
+        "en": "Cap"
+      },
+      "key": true
+    },
+    {
+      "id": "hoodie",
+      "slot": "top",
+      "name": {
+        "pl": "Bluza z kapturem",
+        "en": "Hoodie"
+      },
+      "key": true
+    },
+    {
+      "id": "crown",
+      "slot": "head",
+      "name": {
+        "pl": "Korona",
+        "en": "Crown"
+      }
+    },
+    {
+      "id": "explorer-hat",
+      "slot": "head",
+      "name": {
+        "pl": "Kapelusz odkrywcy",
+        "en": "Explorer Hat"
+      },
+      "key": true
+    },
+    {
+      "id": "explorer-jacket",
+      "slot": "top",
+      "name": {
+        "pl": "Kurtka odkrywcy",
+        "en": "Explorer Jacket"
+      }
+    },
+    {
+      "id": "pompom-hat",
+      "slot": "head",
+      "name": {
+        "pl": "Czapka z pomponem",
+        "en": "Pom-Pom Hat"
+      },
+      "key": true
+    },
+    {
+      "id": "ski-jacket",
+      "slot": "top",
+      "name": {
+        "pl": "Kurtka narciarska",
+        "en": "Ski Jacket"
+      }
+    },
+    {
+      "id": "short",
+      "slot": "hair",
+      "name": {
+        "pl": "Krótkie",
+        "en": "Short"
+      },
+      "free": true
+    },
+    {
+      "id": "long",
+      "slot": "hair",
+      "name": {
+        "pl": "Długie",
+        "en": "Long"
+      },
+      "free": true
+    },
+    {
+      "id": "ponytail",
+      "slot": "hair",
+      "name": {
+        "pl": "Kucyk",
+        "en": "Ponytail"
+      },
+      "key": true
+    },
+    {
+      "id": "emo",
+      "slot": "hair",
+      "name": {
+        "pl": "Grzywka",
+        "en": "Side Bangs"
+      },
+      "key": true
+    },
+    {
+      "id": "bald",
+      "slot": "hair",
+      "name": {
+        "pl": "Na łyso",
+        "en": "Bald"
+      },
+      "key": true
+    }
+  ],
+  "hairColors": [
+    {
+      "id": "black",
+      "hex": "#2c2a3a",
+      "name": {
+        "pl": "Czarne",
+        "en": "Black"
+      }
+    },
+    {
+      "id": "brown",
+      "hex": "#6b4326",
+      "name": {
+        "pl": "Brązowe",
+        "en": "Brown"
+      }
+    },
+    {
+      "id": "blond",
+      "hex": "#f2c14e",
+      "name": {
+        "pl": "Blond",
+        "en": "Blond"
+      }
+    },
+    {
+      "id": "red",
+      "hex": "#c8552b",
+      "name": {
+        "pl": "Rude",
+        "en": "Red"
+      }
+    }
+  ]
+}

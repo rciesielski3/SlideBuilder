@@ -14,7 +14,13 @@ export const keysAvailable = (progress: Progress): number => {
   return Math.max(0, bought - spent);
 };
 
-export const isOwned = (progress: Progress, itemId: string, keyable: readonly string[]): boolean =>
+export const isOwned = (
+  progress: Progress,
+  itemId: string,
+  keyable: readonly string[],
+  free: readonly string[] = [],
+): boolean =>
+  free.includes(itemId) ||
   progress.rewards.includes(itemId) ||
   progress.keyUnlocked.includes(itemId) ||
   (progress.packs.includes(ALL_KEYS_PACK) && keyable.includes(itemId));
@@ -35,8 +41,8 @@ export const replaceKnownPacks = (progress: Progress, owned: readonly string[]):
   ],
 });
 
-export const hasProgressToReset = ({ levels, rewards, look }: Progress): boolean =>
-  Object.keys(levels).length > 0 || rewards.length > 0 || Object.keys(look).length > 0;
+export const hasProgressToReset = ({ levels, rewards }: Progress): boolean =>
+  Object.keys(levels).length > 0 || rewards.length > 0;
 
 export const resetProgress = (progress: Progress): Progress => ({
   ...freshProgress(),
