@@ -79,7 +79,7 @@ export const UI_STRINGS = {
   noAds: entry('Bez reklam i bez kont', 'No ads, no accounts'),
   offline: entry('Gra działa bez internetu', 'Works offline'),
   privacy: entry('Prywatność', 'Privacy'),
-  licences: entry('Grafiki i czcionki', 'Art and fonts'),
+  licences: entry('Licencje', 'Licences'),
   sourceCode: entry('Kod źródłowy: {url}', 'Source code: {url}'),
 } as const satisfies Readonly<Record<string, Readonly<Record<Locale, Template>>>>;
 

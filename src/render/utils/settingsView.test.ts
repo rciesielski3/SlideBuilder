@@ -72,8 +72,15 @@ afterEach(() => {
 });
 
 describe('settings view', () => {
+  it('fades the reset and leaves it untappable while there is nothing to clear', () => {
+    const reset = find(viewOf(SETTINGS), 'reset');
+    expect(reset.look).toBe('faded');
+    expect(reset.event).toBeUndefined();
+    expect(texts(viewOf(SETTINGS))).toContain('Wyzeruj postęp');
+  });
+
   it('offers only the language, the about screen and the reset', () => {
-    const view = viewOf(SETTINGS);
+    const view = viewOf(SETTINGS, SCREENS[0], starred([1]));
     const tappable = view.base.items.filter((i) => i.event).map((i) => i.id);
     expect(tappable).toEqual(['back', 'language:0', 'language:1', 'about', 'reset']);
     expect(view.base.items.some((i) => i.id === 'total')).toBe(false);

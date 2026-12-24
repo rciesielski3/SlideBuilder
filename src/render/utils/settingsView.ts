@@ -62,7 +62,14 @@ const screenLayer = (header: HeaderLayout, title: string, items: readonly MenuIt
 
 const versionText = (version: string): string => t('version', { value: version });
 
-export const settingsView = (screen: Size, safe: Insets, version: string): MenuLayer => {
+const resetItem = (rect: Rect, enabled: boolean): MenuItem => {
+  const { event, ...item } = buttonItem('reset', rect, { type: 'askReset' }, [
+    withinCentre(t('resetProgress'), RESET_SIZE, rect),
+  ]);
+  return enabled ? { ...item, event, look: 'danger' } : { ...item, look: 'faded' };
+};
+
+export const settingsView = (screen: Size, safe: Insets, version: string, canReset: boolean): MenuLayer => {
   const layout = settingsLayout(screen, safe);
   const languages = {
     kind: 'choice',
@@ -73,12 +80,7 @@ export const settingsView = (screen: Size, safe: Insets, version: string): MenuL
     panelItem(layout.panel),
     ...rowItems('language', layout.language, t('language'), languages),
     ...rowItems('about', layout.about, t('about'), { kind: 'link' }, { type: 'about' }),
-    {
-      ...buttonItem('reset', layout.reset, { type: 'askReset' }, [
-        withinCentre(t('resetProgress'), RESET_SIZE, layout.reset),
-      ]),
-      look: 'danger',
-    },
+    resetItem(layout.reset, canReset),
   ]);
   return { ...layer, texts: [withinCentre(versionText(version), VERSION_SIZE, layout.version, PALETTE.muted)] };
 };

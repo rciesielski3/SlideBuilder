@@ -10,7 +10,7 @@ export const PRIVACY: Readonly<Record<Locale, readonly TextSection[]>> = {
     { heading: 'Wydawca', body: 'Adateo Rafał Ciesielski.' },
     {
       heading: 'Dane na urządzeniu',
-      body: 'Postęp, wyniki i ustawienia są zapisane tylko na Twoim urządzeniu. Nie mamy do nich dostępu. Jeśli kopia zapasowa systemu jest włączona, Android może zapisać je na Twoim koncie Google.',
+      body: 'Postęp, wyniki i ustawienia są zapisane na Twoim urządzeniu. Nie mamy do nich dostępu. Jeśli kopia zapasowa systemu jest włączona, Android może zapisać je także na Twoim koncie Google.',
     },
     {
       heading: 'Czego w grze nie ma',
@@ -22,7 +22,7 @@ export const PRIVACY: Readonly<Record<Locale, readonly TextSection[]>> = {
     },
     {
       heading: 'Usuwanie danych',
-      body: '„Wyzeruj postęp” w Ustawieniach kasuje postęp. Odinstalowanie gry lub wyczyszczenie jej danych usuwa wszystko z urządzenia.',
+      body: '„Wyzeruj postęp” w Ustawieniach kasuje gwiazdki, rekordy i zdobyte nagrody. Język oraz zakupy zostają. Odinstalowanie gry lub wyczyszczenie jej danych usuwa wszystko z urządzenia.',
     },
     { heading: 'Dzieci', body: 'Slide Builder jest odpowiedni dla dzieci od 6 lat.' },
     { heading: 'Pełna polityka', body: 'rciesielski.dev/privacy-policy' },
@@ -31,7 +31,7 @@ export const PRIVACY: Readonly<Record<Locale, readonly TextSection[]>> = {
     { heading: 'Publisher', body: 'Adateo Rafał Ciesielski.' },
     {
       heading: 'Data on your device',
-      body: 'Progress, scores and settings are stored only on your device. We cannot access them. If system backup is turned on, Android may save them to your Google account.',
+      body: 'Progress, scores and settings are stored on your device. We cannot access them. If system backup is turned on, Android may also save them to your Google account.',
     },
     {
       heading: 'What the game does not have',
@@ -43,7 +43,7 @@ export const PRIVACY: Readonly<Record<Locale, readonly TextSection[]>> = {
     },
     {
       heading: 'Deleting data',
-      body: '“Reset progress” in Settings clears the progress. Uninstalling the game or clearing its data removes everything from the device.',
+      body: '“Reset progress” in Settings clears stars, bests and earned rewards. The language and purchases stay. Uninstalling the game or clearing its data removes everything from the device.',
     },
     { heading: 'Children', body: 'Slide Builder is suitable for children aged 6 and older.' },
     { heading: 'Full policy', body: 'rciesielski.dev/privacy-policy' },

@@ -233,10 +233,10 @@ describe('menu scene density', () => {
   describe('scenery', () => {
     const park: WorldDef = { ...TEST_WORLD, id: 'w2', order: 2, theme: 'park', unlock: { minStars: 0 } };
     const worldsOf = [TEST_WORLD, park];
-    const make = (): { scene: MenuScene; nav: Navigator } => {
+    const make = (progress: Progress = freshProgress()): { scene: MenuScene; nav: Navigator } => {
       const nav = createNavigator({
         worlds: worldsOf,
-        progress: freshProgress(),
+        progress,
         show: vi.fn(),
         pickLanguage: vi.fn(),
         saveProgress: vi.fn(),
@@ -331,7 +331,7 @@ describe('menu scene density', () => {
     });
 
     it('bakes the reset question into a sheet of its own only while it is open', () => {
-      const { scene, nav } = make();
+      const { scene, nav } = make({ ...freshProgress(), rewards: ['skin:cap'] });
       const base = scenery.sheets.at(-1);
       nav.dispatch({ type: 'settings' });
       render(scene);

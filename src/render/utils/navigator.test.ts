@@ -80,7 +80,7 @@ describe('navigator', () => {
   });
 
   it('picks no language outside the settings or under the reset question', () => {
-    const { nav, pickLanguage } = setup();
+    const { nav, pickLanguage } = setup(played);
     expect(nav.dispatch({ type: 'language', locale: 'en' })).toBe(false);
     nav.dispatch({ type: 'settings' });
     nav.dispatch({ type: 'askReset' });

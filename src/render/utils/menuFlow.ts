@@ -1,5 +1,12 @@
 import type { Locale } from '../locale';
-import { isLevelUnlocked, isWorldUnlocked, type LevelRef, type Progress, type WorldDef } from '../../core';
+import {
+  hasProgressToReset,
+  isLevelUnlocked,
+  isWorldUnlocked,
+  type LevelRef,
+  type Progress,
+  type WorldDef,
+} from '../../core';
 
 export type MenuState =
   | { readonly screen: 'home' }
@@ -68,7 +75,7 @@ export const reduceMenu = (
     case 'settings':
       return state.screen === 'home' ? SETTINGS : state;
     case 'askReset':
-      return inSettings(state) ? { screen: 'settings', confirmingReset: true } : state;
+      return inSettings(state) && hasProgressToReset(progress) ? { screen: 'settings', confirmingReset: true } : state;
     case 'reset':
       return effectOf(state, event) === 'reset' ? SETTINGS : state;
     case 'about':

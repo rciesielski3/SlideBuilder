@@ -116,6 +116,9 @@ test('a reset clears the progress for good and keeps the purchases and the langu
   await expect.poll(() => stored(page, PROGRESS_KEY)).toEqual(cleared);
 
   await expect.poll(async () => (await menu(page)).items.map((i) => i.id)).toContain('reset');
+  await tap(page, 'reset');
+  await page.waitForTimeout(300);
+  expect((await menu(page)).items.map((i) => i.id)).not.toContain('reset:confirm');
   await tap(page, 'back');
   await open(page, ['play', 'worldMap'], ['world:w1', 'levelSelect'], ['level:0', 'build']);
   await tap(page, 'straight');

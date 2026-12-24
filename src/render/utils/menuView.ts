@@ -1,4 +1,12 @@
-import { isLevelUnlocked, isWorldUnlocked, levelStars, maxStars, missingStars, totalStars } from '../../core';
+import {
+  hasProgressToReset,
+  isLevelUnlocked,
+  isWorldUnlocked,
+  levelStars,
+  maxStars,
+  missingStars,
+  totalStars,
+} from '../../core';
 import type { Point, Progress, WorldDef } from '../../core';
 import type { Teaser } from '../../content/teaser';
 import type { Insets } from '../../platform/safeArea';
@@ -311,7 +319,7 @@ export const menuView = (
       return { base: EMPTY };
     case 'settings':
       return {
-        ...view(settingsView(screen, safe, version)),
+        ...view(settingsView(screen, safe, version, hasProgressToReset(progress))),
         ...(state.confirmingReset && { dialog: resetDialog(screen, safe, totalStars(progress, worlds)) }),
       };
     case 'about':

@@ -24,7 +24,7 @@ export type IconSpec =
   | { readonly kind: 'back' | 'chevron' | 'play' | 'dot' | 'gear' | 'check'; readonly at: Point };
 
 export type ItemLook =
-  'button' | 'card' | 'locked' | 'soon' | 'selected' | 'row' | 'pill' | 'danger' | 'segment' | 'chosen';
+  'button' | 'card' | 'locked' | 'soon' | 'selected' | 'row' | 'pill' | 'danger' | 'faded' | 'segment' | 'chosen';
 
 /** A baked picture of a world's slide, drawn inside a world card. */
 export interface PreviewSpec {

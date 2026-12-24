@@ -160,10 +160,17 @@ describe('settings flow', () => {
   });
 
   it('asks before a reset and ignores everything else while asking', () => {
-    expect(step(settings, { type: 'askReset' })).toEqual(asking);
-    expect(step(settings, { type: 'reset' })).toBe(settings);
-    expect(step(asking, { type: 'reset' })).toEqual(settings);
-    expect(step(asking, { type: 'about' })).toBe(asking);
+    const played = withStars({ t1: 1 });
+    expect(step(settings, { type: 'askReset' }, played)).toEqual(asking);
+    expect(step(settings, { type: 'reset' }, played)).toBe(settings);
+    expect(step(asking, { type: 'reset' }, played)).toEqual(settings);
+    expect(step(asking, { type: 'about' }, played)).toBe(asking);
+  });
+
+  it('does not ask for a reset when there is no progress to clear', () => {
+    expect(step(settings, { type: 'askReset' })).toBe(settings);
+    const bought = { ...fresh, packs: ['keys_1'], keyUnlocked: ['skin:cap'] };
+    expect(step(settings, { type: 'askReset' }, bought)).toBe(settings);
   });
 
   it.each([
