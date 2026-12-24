@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, type Mock } from 'vitest';
-import { freshProgress, type Progress } from '../../core';
+import { freshProgress, recordResult, type Progress, type WorldDef } from '../../core';
 import { TEST_WORLD } from '../testFixtures';
 import { createNavigator, type Navigator } from './navigator';
 
@@ -122,5 +122,99 @@ describe('navigator', () => {
     nav.dispatch({ type: 'world', worldId: 'tw' });
     nav.dispatch({ type: 'level', index: 0 });
     expect(nav.launch()?.progress.levels).toEqual({});
+  });
+});
+
+describe('wearing things', () => {
+  const [first, ...rest] = TEST_WORLD.levels;
+  if (!first) throw new Error('no level');
+  const level = { ...first, reward: { kind: 'skin', id: 'cap', when: 'complete' } } as const;
+  const world: WorldDef = { ...TEST_WORLD, levels: [level, ...rest] };
+
+  // the menu and the ride write through one store, as main.ts wires them
+  const wired = (progress: Progress = freshProgress()): { nav: Navigator; saved: Progress[] } => {
+    const saved: Progress[] = [];
+    const nav = createNavigator({
+      worlds: [world],
+      progress,
+      show: vi.fn(),
+      pickLanguage: vi.fn(),
+      saveProgress: (next) => saved.push(next),
+    });
+    return { nav, saved };
+  };
+  const finishRide = (nav: Navigator, saved: Progress[]): void => {
+    const { progress } = recordResult(nav.progress(), level, 3, 450);
+    nav.setProgress(progress);
+    saved.push(progress);
+  };
+
+  it('saves a thing the rider owns as soon as it is worn', () => {
+    const { nav, saved } = wired({ ...freshProgress(), rewards: ['skin:cap'] });
+    nav.dispatch({ type: 'look' });
+    expect(nav.dispatch({ type: 'wear', id: 'cap' })).toBe(true);
+    expect(nav.progress().look).toEqual({ head: 'cap' });
+    expect(saved.at(-1)?.look).toEqual({ head: 'cap' });
+  });
+
+  it('saves a hair colour', () => {
+    const { nav, saved } = wired();
+    nav.dispatch({ type: 'look' });
+    nav.dispatch({ type: 'wearColour', colour: 'red' });
+    expect(saved.at(-1)?.look).toEqual({ hairColor: 'red' });
+  });
+
+  it('wears nothing that is locked, hidden or unknown, and saves nothing for it', () => {
+    const { nav, saved } = wired();
+    nav.dispatch({ type: 'look' });
+    for (const id of ['cap', 'crown', 'pompom-hat', 'nothing']) expect(nav.dispatch({ type: 'wear', id })).toBe(true);
+    expect(nav.dispatch({ type: 'wearColour', colour: 'green' })).toBe(true);
+    expect(nav.progress()).toEqual(freshProgress());
+    expect(saved).toEqual([]);
+  });
+
+  it('does not save the thing that is already worn again', () => {
+    const { nav, saved } = wired();
+    nav.dispatch({ type: 'look' });
+    nav.dispatch({ type: 'wear', id: 'none' });
+    nav.dispatch({ type: 'wear', id: 'none' });
+    expect(saved).toHaveLength(1);
+  });
+
+  it('ignores a wear event outside the Look screen', () => {
+    const { nav, saved } = wired({ ...freshProgress(), rewards: ['skin:cap'] });
+    expect(nav.dispatch({ type: 'wear', id: 'cap' })).toBe(false);
+    expect(nav.dispatch({ type: 'wearColour', colour: 'red' })).toBe(false);
+    expect(saved).toEqual([]);
+  });
+
+  it('keeps a fresh ride result after a change of look and the look after a ride result', () => {
+    const lookFirst = wired();
+    lookFirst.nav.dispatch({ type: 'look' });
+    lookFirst.nav.dispatch({ type: 'wear', id: 'none' });
+    finishRide(lookFirst.nav, lookFirst.saved);
+    const lastLookFirst = lookFirst.saved.at(-1);
+    expect(lastLookFirst?.look).toEqual({ head: 'none' });
+    expect(lastLookFirst?.levels.t1?.stars).toBe(3);
+
+    const rideFirst = wired();
+    finishRide(rideFirst.nav, rideFirst.saved);
+    rideFirst.nav.dispatch({ type: 'look' });
+    rideFirst.nav.dispatch({ type: 'wear', id: 'cap' });
+    const lastRideFirst = rideFirst.saved.at(-1);
+    expect(lastRideFirst?.look).toEqual({ head: 'cap' });
+    expect(lastRideFirst?.levels.t1?.stars).toBe(3);
+    expect(lastRideFirst?.rewards).toEqual(['skin:cap']);
+  });
+
+  it('hands the worn look to the next ride', () => {
+    const { nav } = wired({ ...freshProgress(), rewards: ['skin:cap'] });
+    nav.dispatch({ type: 'look' });
+    nav.dispatch({ type: 'wear', id: 'cap' });
+    nav.dispatch({ type: 'back' });
+    nav.dispatch({ type: 'play' });
+    nav.dispatch({ type: 'world', worldId: 'tw' });
+    nav.dispatch({ type: 'level', index: 0 });
+    expect(nav.launch()?.progress.look).toEqual({ head: 'cap' });
   });
 });

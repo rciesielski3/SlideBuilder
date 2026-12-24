@@ -16,7 +16,8 @@ import { cardItem } from '../ui/card';
 import { afterStar, buttonItem, centre, centred, rowBox } from '../ui/items';
 import { screenHeader } from '../ui/screen';
 import type { IconSpec, MenuItem, MenuLayer, MenuView, TextSpec } from '../ui/types';
-import { gearRect } from './settingsLayout';
+import { gearRect, lookRect } from './settingsLayout';
+import { lookView } from './lookView';
 import { aboutView, pageView, resetDialog, settingsView } from './settingsView';
 import { homeLayout, levelSelectLayout, worldMapLayout, type MenuGridLayout, type Rect } from './layout';
 import type { MenuEvent, MenuState } from './menuFlow';
@@ -60,6 +61,7 @@ const leftText = (text: string, size: number, box: Rect, x: number, y: number, c
 
 const homeView = (screen: Size, safe: Insets): MenuLayer => {
   const gear = gearRect(screen, safe);
+  const look = lookRect(screen, safe);
   const { title, titleSizes, titleBox, play, playIcon, playLabel, playText } = homeLayout(screen, safe);
   const lines = [
     [STRINGS.titleTop, PALETTE.surface],
@@ -75,6 +77,7 @@ const homeView = (screen: Size, safe: Insets): MenuLayer => {
         texts: [centred(STRINGS.play, PLAY_LABEL_SIZE, playLabel, playText, PALETTE.goIcon)],
         icons: [{ kind: 'play', at: playIcon }],
       },
+      buttonItem('look', look, { type: 'look' }, [], [{ kind: 'shirt', at: centre(look) }]),
       buttonItem('settings', gear, { type: 'settings' }, [], [{ kind: 'gear', at: centre(gear) }]),
     ],
     texts: lines.map(([text, colour], i) => ({
@@ -322,6 +325,8 @@ export const menuView = (
         ...view(settingsView(screen, safe, version, hasProgressToReset(progress))),
         ...(state.confirmingReset && { dialog: resetDialog(screen, safe, totalStars(progress, worlds)) }),
       };
+    case 'look':
+      return view(lookView(state.tab, screen, safe, progress, worlds));
     case 'about':
       return view(aboutView(screen, safe, version));
     case 'privacy':

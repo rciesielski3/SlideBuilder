@@ -1,4 +1,5 @@
-import { resetProgress, type LevelRef, type Progress, type WorldDef } from '../../core';
+import { equipHairColour, equipSkin, resetProgress, type LevelRef, type Progress, type WorldDef } from '../../core';
+import { CATALOGUE } from '../../content/skins';
 import type { Locale } from '../locale';
 import { effectOf, HOME, reduceMenu, type MenuEvent, type MenuState } from './menuFlow';
 
@@ -53,6 +54,18 @@ export const createNavigator = ({
       if (effect === 'reset') {
         progress = resetProgress(progress);
         saveProgress(progress);
+      }
+      if (effect === 'wear') {
+        const worn =
+          event.type === 'wear'
+            ? equipSkin(progress, CATALOGUE, worlds, event.id)
+            : event.type === 'wearColour'
+              ? equipHairColour(progress, CATALOGUE, event.colour)
+              : undefined;
+        if (worn && worn !== progress) {
+          progress = worn;
+          saveProgress(progress);
+        }
       }
       if (next === state) return effect !== undefined;
       const previous = sceneOf(state);

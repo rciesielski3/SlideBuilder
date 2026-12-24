@@ -8,6 +8,7 @@ import {
   levelStars,
   needsRagdoll,
   playbackAt,
+  resolveLook,
   type DraftRun,
   type LevelContext,
   type LevelRef,
@@ -16,6 +17,7 @@ import {
   type TrackNode,
   type WorldDef,
 } from '../../core';
+import { CATALOGUE } from '../../content/skins';
 import { themeOf } from '../../content/themes';
 import { WORLDS } from '../../content/worlds';
 import { prefersReducedMotion } from '../../platform/reducedMotion';
@@ -183,7 +185,7 @@ export class RideScene extends Phaser.Scene {
     this.pressed = undefined;
     this.rideTappedAt = undefined;
     this.backdrop = new Backdrop(this);
-    this.rider = new Rider(this);
+    this.rider = new Rider(this, resolveLook(this.app.progress, CATALOGUE, this.deps.worlds));
     this.effects = new RideEffects(this);
     this.effects.warm();
     this.view = undefined;

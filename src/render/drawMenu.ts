@@ -4,7 +4,7 @@ import { drawIcon } from './drawHud';
 import { PALETTE, UI } from './theme';
 import { drawDialog } from './ui/dialog';
 import { drawFace, faceColour } from './ui/face';
-import { drawBack, drawBar, drawGear, drawPill, drawStar } from './ui/marks';
+import { drawBack, drawBar, drawGear, drawPill, drawShirt, drawStar, drawSwatch, drawWornBadge } from './ui/marks';
 import type { IconSpec, ItemLook, MenuItem, MenuLayer } from './ui/types';
 import { dashedOutline } from './utils/dashes';
 import type { Rect } from './utils/layout';
@@ -21,6 +21,7 @@ const MENU = {
   // the face is lower than the touch area around it
   segment: { radius: 12, line: 2.5, margin: 4 },
   appIcon: { radius: 22, line: 3 },
+  worn: { radius: 13, line: 4 },
 } as const;
 
 const drawLock = (gfx: Gfx, { x, y }: Point, scale = 1): void => {
@@ -71,7 +72,7 @@ const drawMenuIcon = (gfx: Gfx, icon: IconSpec): void => {
       return;
     case 'lock':
       if (icon.disc) drawDiscLock(gfx, icon.at);
-      else drawLock(gfx, icon.at);
+      else drawLock(gfx, icon.at, icon.scale);
       return;
     case 'chevron':
       drawChevron(gfx, icon.at);
@@ -90,6 +91,15 @@ const drawMenuIcon = (gfx: Gfx, icon: IconSpec): void => {
       return;
     case 'check':
       drawIcon(gfx, 'check', icon.at);
+      return;
+    case 'shirt':
+      drawShirt(gfx, icon.at);
+      return;
+    case 'worn':
+      drawWornBadge(gfx, icon.at);
+      return;
+    case 'swatch':
+      drawSwatch(gfx, icon.at, icon.colour, icon);
       return;
     case 'dot':
       gfx.fillStyle(PALETTE.lockedBar, 1).fillCircle(icon.at.x, icon.at.y, MENU.dot);
@@ -112,6 +122,12 @@ const drawFlat = (gfx: Gfx, { x, y, width, height }: Rect, fill: number, dashed:
   for (const run of dashedOutline(full, UI.radius, MENU.dash.length, MENU.dash.gap)) gfx.strokePoints(vectors(run));
 };
 
+const drawWorn = (gfx: Gfx, { x, y, width, height }: Rect): void => {
+  const { radius, line } = MENU.worn;
+  gfx.fillStyle(PALETTE.goalEarned, 1).fillRoundedRect(x, y, width, height, radius);
+  gfx.lineStyle(line, PALETTE.ink, 1).strokeRoundedRect(x, y, width, height, radius);
+};
+
 const drawSegment = (gfx: Gfx, { x, y, width, height }: Rect, fill: number, pressed: boolean): void => {
   const { radius, line, margin } = MENU.segment;
   const top = y + margin + (pressed ? UI.press.shift : 0);
@@ -127,6 +143,11 @@ const drawItem = (gfx: Gfx, { rect, look, preview }: MenuItem, pressed: boolean)
     case 'locked':
     case 'soon':
       drawFlat(gfx, rect, preview ? PALETTE.lockedWorld : PALETTE.lockedLevel, look === 'soon');
+      return;
+    case 'bare':
+      return;
+    case 'worn':
+      drawWorn(gfx, rect);
       return;
     case 'row':
       gfx.fillStyle(PALETTE.strip, 1).fillRoundedRect(rect.x, rect.y, rect.width, rect.height, UI.radius);

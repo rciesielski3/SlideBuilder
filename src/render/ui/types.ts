@@ -1,4 +1,4 @@
-import type { Point } from '../../core';
+import type { Look, Point } from '../../core';
 import type { Rect } from '../utils/layout';
 import type { MenuEvent } from '../utils/menuFlow';
 
@@ -20,11 +20,32 @@ export interface TextSpec {
 export type IconSpec =
   | { readonly kind: 'star'; readonly at: Point; readonly filled: boolean; readonly radius: number }
   | { readonly kind: 'switch'; readonly at: Point; readonly on: boolean }
-  | { readonly kind: 'lock'; readonly at: Point; readonly disc?: boolean }
-  | { readonly kind: 'back' | 'chevron' | 'play' | 'dot' | 'gear' | 'check'; readonly at: Point };
+  | { readonly kind: 'lock'; readonly at: Point; readonly disc?: boolean; readonly scale?: number }
+  | {
+      readonly kind: 'swatch';
+      readonly at: Point;
+      readonly colour: number;
+      readonly radius: number;
+      readonly ring: number;
+      readonly chosen: boolean;
+      readonly faded: boolean;
+    }
+  | { readonly kind: 'back' | 'chevron' | 'play' | 'dot' | 'gear' | 'check' | 'shirt' | 'worn'; readonly at: Point };
 
 export type ItemLook =
-  'button' | 'card' | 'locked' | 'soon' | 'selected' | 'row' | 'pill' | 'danger' | 'faded' | 'segment' | 'chosen';
+  | 'button'
+  | 'card'
+  | 'locked'
+  | 'soon'
+  | 'selected'
+  | 'row'
+  | 'pill'
+  | 'danger'
+  | 'faded'
+  | 'segment'
+  | 'chosen'
+  | 'worn'
+  | 'bare';
 
 /** A baked picture of a world's slide, drawn inside a world card. */
 export interface PreviewSpec {
@@ -32,6 +53,15 @@ export interface PreviewSpec {
   readonly theme: string;
   readonly muted: boolean;
   readonly rider: boolean;
+}
+
+/** A baked picture of the rider or of one thing he wears, drawn inside an item of the Look screen. */
+export interface PictureSpec {
+  readonly rect: Rect;
+  /** `scene` is the whole rider on the grass; the others are the one slot a card shows. */
+  readonly kind: 'scene' | 'head' | 'hair' | 'top';
+  readonly look: Look;
+  readonly muted: boolean;
 }
 
 export interface MenuItem {
@@ -44,6 +74,7 @@ export interface MenuItem {
   // share of the stars collected, drawn as a bar along the bottom of a world card
   readonly bar?: { readonly rect: Rect; readonly fraction: number };
   readonly preview?: PreviewSpec;
+  readonly picture?: PictureSpec;
   /** Where the app icon stands inside the item. */
   readonly appIcon?: Rect;
   readonly texts: readonly TextSpec[];

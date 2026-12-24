@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { css, PALETTE, textStyle } from './theme';
 
+// the colours of the things a rider can wear stay with their drawings in lookArt/
 const sources = import.meta.glob<string>(
-  ['./**/*.ts', '!./**/*.test.ts', '!./theme.ts', '../main.ts', '../../index.html'],
+  ['./**/*.ts', '!./**/*.test.ts', '!./theme.ts', '!./lookArt/**', '../main.ts', '../../index.html'],
   {
     query: '?raw',
     import: 'default',
