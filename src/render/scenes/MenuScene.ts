@@ -235,7 +235,6 @@ export class MenuScene extends Phaser.Scene {
     return shown;
   }
 
-  // each picture of the Look screen is painted once per look and size and then only moved
   private placePictures(items: readonly MenuItem[]): Phaser.GameObjects.Image[] {
     const ratio = ratioOf(this.scale);
     const shown: Phaser.GameObjects.Image[] = [];
