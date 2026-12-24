@@ -25,6 +25,8 @@ const CARD_PAD = 4;
 const LABEL_BOTTOM = 6;
 // the lock, the stars and the badge stand in these columns, so the drawing never lies under them
 export const MARK_COLUMN = 24;
+// a tall, narrow card gives the marks a row of their own, so the drawing takes the whole width below it
+export const MARK_ROW = 24;
 const SWATCH = { radius: 21, ring: 30, touch: 60, pitch: 76 } as const;
 export const LABEL_SIZE = { roomy: 13, compact: 11 } as const;
 // a card this wide holds the longest name on one line, so the picture gets the room of the second
@@ -42,6 +44,7 @@ export interface CardLayout {
   readonly label: Rect;
   readonly labelSize: number;
   readonly labelLines: 1 | 2;
+  readonly marks: 'columns' | 'row';
 }
 
 export interface LookLayout {
@@ -124,14 +127,25 @@ export const lookLayout = (screen: Size, safeArea: Insets, tab: LookTab, colours
       height: cardHeight,
     };
     const labelTop = rect.y + rect.height - LABEL_BOTTOM - labelHeight;
+    const beside = {
+      x: rect.x + MARK_COLUMN,
+      y: rect.y + CARD_PAD,
+      width: rect.width - 2 * MARK_COLUMN,
+      height: labelTop - rect.y - CARD_PAD,
+    };
+    const marks = beside.width < beside.height ? 'row' : 'columns';
     return {
       rect,
-      picture: {
-        x: rect.x + MARK_COLUMN,
-        y: rect.y + CARD_PAD,
-        width: rect.width - 2 * MARK_COLUMN,
-        height: labelTop - rect.y - CARD_PAD,
-      },
+      marks,
+      picture:
+        marks === 'row'
+          ? {
+              x: rect.x + CARD_PAD,
+              y: rect.y + MARK_ROW,
+              width: rect.width - 2 * CARD_PAD,
+              height: labelTop - rect.y - MARK_ROW,
+            }
+          : beside,
       label: { x: rect.x, y: labelTop, width: rect.width, height: labelHeight },
       labelSize,
       labelLines,

@@ -286,9 +286,19 @@ describe('the pictures on the cards', () => {
           const { box } = placed(card);
           expect(inside(box, card.rect), card.id).toBe(true);
           for (const icon of card.icons) {
+            // the lock reaches 12 above its centre and 10 below it; a star 7 and the badge 11 every way
             const reach =
-              icon.kind === 'lock' ? { w: 10, h: 14 } : icon.kind === 'worn' ? { w: 11, h: 11 } : { w: 7, h: 7 };
-            const mark = { x: icon.at.x - reach.w, y: icon.at.y - reach.h, width: 2 * reach.w, height: 2 * reach.h };
+              icon.kind === 'lock'
+                ? { w: 9, up: 12, down: 10 }
+                : icon.kind === 'worn'
+                  ? { w: 11, up: 11, down: 11 }
+                  : { w: 7, up: 7, down: 7 };
+            const mark = {
+              x: icon.at.x - reach.w,
+              y: icon.at.y - reach.up,
+              width: 2 * reach.w,
+              height: reach.up + reach.down,
+            };
             expect(apart(box, mark), `${card.id} ${icon.kind}`).toBe(true);
           }
         }
@@ -304,5 +314,25 @@ describe('the pictures on the cards', () => {
       (i) => i.id === 'skin:helmet' || i.id === 'skin:cap',
     );
     for (const card of cards) expect(placed(card).face, card.id).toBeGreaterThanOrEqual(least);
+  });
+});
+
+describe('the hair cards on a wide screen', () => {
+  it.each([
+    ['844x390', SCREENS[3]],
+    ['892x412', { name: '892x412', size: { width: 892, height: 412 }, safe: none }],
+  ] as const)('give the marks a row and the head the width of the card on %s', (_name, screen) => {
+    const view = viewOf('hair', earned('cap', 'ponytail', 'emo', 'bald'), screen);
+    const cards = view.base.items.filter((i) => i.id.startsWith('skin:'));
+    expect(cards.length).toBeGreaterThan(0);
+    for (const card of cards) {
+      const picture = card.picture;
+      if (!picture) throw new Error('no picture');
+      const art = riderArt(picture.look).head;
+      const { scale } = thumbnailPlacement('hair', art, picture.rect);
+      expect(art.width * scale, card.id).toBeGreaterThanOrEqual(0.7 * card.rect.width);
+      expect(picture.rect.width, card.id).toBeGreaterThan(card.rect.width - 12);
+      for (const icon of card.icons) expect(icon.at.y, `${card.id} ${icon.kind}`).toBeLessThan(picture.rect.y);
+    }
   });
 });

@@ -13,10 +13,10 @@ import type { Rect } from './layout';
 import type { Size } from './view';
 
 const LABEL_INSET = 8;
-const BADGE = { x: 13, y: 13 } as const;
-const LOCK = { x: 12, y: 17, scale: 0.7 } as const;
-// the stars of a trophy stand one above the other down the right edge
+const LOCK = { x: 12, scale: 0.7, columnY: 17, rowY: 13 } as const;
+// the stars of a trophy stand one above the other down the right edge, or side by side in the top row
 const GOLD_STAR = { radius: 6, pitch: 13, x: 12, y: 13 } as const;
+const BADGE = { x: 13, y: 13 } as const;
 
 const nameOf = (skin: Skin): string => skin.name[getLocale()];
 
@@ -62,12 +62,16 @@ const lockedCard = (skin: Skin, card: CardLayout, worlds: readonly WorldDef[]): 
         kind: 'star',
         filled: true,
         radius: GOLD_STAR.radius,
-        at: { x: rect.x + rect.width - GOLD_STAR.x, y: rect.y + GOLD_STAR.y + i * GOLD_STAR.pitch },
+        at:
+          card.marks === 'row'
+            ? { x: rect.x + rect.width - GOLD_STAR.x - (2 - i) * GOLD_STAR.pitch, y: rect.y + GOLD_STAR.y }
+            : { x: rect.x + rect.width - GOLD_STAR.x, y: rect.y + GOLD_STAR.y + i * GOLD_STAR.pitch },
       }))
     : [];
+  const lockY = card.marks === 'row' ? LOCK.rowY : LOCK.columnY;
   return {
     texts: [label(where, card, PALETTE.muted)],
-    icons: [{ kind: 'lock', at: { x: rect.x + LOCK.x, y: rect.y + LOCK.y }, scale: LOCK.scale }, ...stars],
+    icons: [{ kind: 'lock', at: { x: rect.x + LOCK.x, y: rect.y + lockY }, scale: LOCK.scale }, ...stars],
   };
 };
 

@@ -11,7 +11,7 @@ const CORNER = 11;
 const GROUND = { share: 0.14, line: 3, feet: 0.5 } as const;
 const MARGIN = 10;
 const SHADOW = { alpha: 0.2, radius: 95, height: 6 } as const;
-const FIT = 0.96;
+const FIT = 0.98;
 const MUTED_ALPHA = 0.5;
 
 const paintScene = (ctx: CanvasRenderingContext2D, size: Size, look: Look): void => {
@@ -70,7 +70,8 @@ export const thumbnailPlacement = (kind: 'head' | 'hair' | 'top', art: Art, size
       },
     };
   }
-  const scale = Math.min(fit, (size.height * FACE_SHARE) / FACE_HEIGHT);
+  // a hairstyle has no hat to make room for, so it takes all the room its own box fits in
+  const scale = kind === 'hair' ? fit : Math.min(fit, (size.height * FACE_SHARE) / FACE_HEIGHT);
   return {
     scale,
     at: {
