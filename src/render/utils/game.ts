@@ -88,7 +88,7 @@ export const leavesWorld = (worlds: readonly WorldDef[], game: GameState, event:
   event.button === 'next' &&
   endsWorld(worlds, game.flow, game.progress);
 
-// the main action goes last: Next after a clean finish, Fix track after any fall
+// the main action goes last: Next after three stars or a clean finish, Fix track after any other fall
 export const resultButtons = (
   worlds: readonly WorldDef[],
   { flow, progress }: GameState,
@@ -98,7 +98,7 @@ export const resultButtons = (
   const { ride } = flow.run;
   const fell = ride.outcome !== 'finished' || ride.dismount?.result === 'fell';
   if (!hasNext) return ['levels', 'build'];
-  return fell ? ['levels', 'next', 'build'] : ['levels', 'build', 'next'];
+  return fell && flow.evaluation.stars < 3 ? ['levels', 'next', 'build'] : ['levels', 'build', 'next'];
 };
 
 export const exitsLevel = (game: GameState, event: FlowEvent): boolean =>

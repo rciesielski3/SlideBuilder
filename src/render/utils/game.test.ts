@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { freshProgress, levelStars, type PieceKind, type Progress, type WorldDef } from '../../core';
+import { freshProgress, levelStars, type LevelDef, type PieceKind, type Progress, type WorldDef } from '../../core';
 import { TEST_WORLD } from '../testFixtures';
 import type { ButtonId, FlowEvent } from './flow';
 import {
@@ -175,6 +175,40 @@ describe('result buttons', () => {
   it('offers an already unlocked next level after a wipeout, with Fix track as the main action', () => {
     const progress: Progress = { ...freshProgress(), levels: { t1: { stars: 1, bestScore: 10, attempts: 1 } } };
     expect(resultButtons(worlds, ridden(begin(0, progress), ...CRASH))).toEqual(['levels', 'next', 'build']);
+  });
+
+  describe('when every star is a plain finish', () => {
+    const [base] = TEST_WORLD.levels;
+    if (!base) throw new Error('expected a level');
+    const easy = (id: string): LevelDef => ({
+      ...base,
+      id,
+      stars: [{ type: 'finish' }, { type: 'finish' }, { type: 'finish' }],
+    });
+    const easyWorld: readonly WorldDef[] = [{ ...TEST_WORLD, levels: [easy('e1'), easy('e2')] }];
+
+    it('keeps Next as the main action after a fall at the finish', () => {
+      const game = ridden(begin(0, freshProgress(), easyWorld), ...FELL);
+      if (game.flow.screen !== 'score') throw new Error('expected the result');
+      expect(game.flow.run.ride).toMatchObject({ outcome: 'finished', dismount: { result: 'fell' } });
+      expect(game.flow.evaluation.stars).toBe(3);
+      expect(resultButtons(easyWorld, game)).toEqual(['levels', 'build', 'next']);
+    });
+
+    it('still makes Fix track the main action after a fall below three stars', () => {
+      const progress: Progress = { ...freshProgress(), levels: { e1: { stars: 1, bestScore: 1, attempts: 1 } } };
+      const game = ridden(begin(0, progress, easyWorld), ...CRASH);
+      if (game.flow.screen !== 'score') throw new Error('expected the result');
+      expect(game.flow.evaluation.stars).toBeLessThan(3);
+      expect(resultButtons(easyWorld, game)).toEqual(['levels', 'next', 'build']);
+    });
+
+    it('offers no Next after the last level of the world', () => {
+      const game = ridden(begin(1, freshProgress(), easyWorld), ...FELL);
+      if (game.flow.screen !== 'score') throw new Error('expected the result');
+      expect(game.flow.evaluation.stars).toBe(3);
+      expect(resultButtons(easyWorld, game)).toEqual(['levels', 'build']);
+    });
   });
 
   it('offers nothing after the last level of the world, or outside the result screen', () => {
