@@ -197,6 +197,19 @@ describe('Rider', () => {
     expect(keys.size).toBe(0);
   });
 
+  it('removes the loose hair texture when the look changes to one without it', () => {
+    const { rider, keys } = setup();
+    rider.setLook({ ...DEFAULT_LOOK, hair: 'long' });
+    rider.draw(seated, view);
+    expect(keys.has('ride:rider:hair')).toBe(true);
+    rider.setLook({ ...DEFAULT_LOOK, hair: 'short' });
+    expect(keys.size).toBe(0);
+    rider.draw(seated, view);
+    expect(keys.has('ride:rider:hair')).toBe(false);
+    rider.destroy();
+    expect(keys.size).toBe(0);
+  });
+
   it('bakes the art once and removes it on destroy', () => {
     const { rider, images, keys } = setup();
     rider.draw(seated, view);

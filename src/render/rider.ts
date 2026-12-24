@@ -18,6 +18,7 @@ interface Images {
   readonly parts: Readonly<Record<PartName, Phaser.GameObjects.Image>>;
   readonly standing: Phaser.GameObjects.Image;
   readonly hair: Phaser.GameObjects.Image | undefined;
+  readonly keys: readonly string[];
   // setDepth queues a sort of the display list, so it runs only when this changes
   layered?: 'seated' | 'ragdoll';
 }
@@ -78,7 +79,7 @@ export class Rider {
     const images = this.images;
     if (!images) return;
     for (const image of [...Object.values(images.parts), images.standing, images.hair]) image?.destroy();
-    for (const name of Object.keys(riderArt(this.look)) as ArtName[]) this.scene.textures.remove(this.keyOf(name));
+    for (const key of images.keys) this.scene.textures.remove(key);
     this.images = undefined;
   }
 
@@ -110,6 +111,7 @@ export class Rider {
       parts,
       standing: image('standing', arts.standing).setDepth(RIDER_DEPTH.standing),
       hair,
+      keys: (Object.keys(arts) as (ArtName | 'hair')[]).map((name) => this.keyOf(name)),
     };
     return this.images;
   }
