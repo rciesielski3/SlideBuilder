@@ -33,6 +33,23 @@ const grantedSkins = (worlds: readonly WorldDef[]): ReadonlySet<string> =>
     worlds.flatMap((w) => w.levels.flatMap(({ reward }) => (reward?.kind === 'skin' ? [skinKey(reward.id)] : []))),
   );
 
+export interface SkinSource {
+  readonly worldId: string;
+  readonly levelIndex: number;
+  /** The trophy needs all three stars. */
+  readonly threeStars: boolean;
+}
+
+/** The level that gives a thing, if any. */
+export const skinSource = (worlds: readonly WorldDef[], id: string): SkinSource | undefined => {
+  for (const world of worlds) {
+    const levelIndex = world.levels.findIndex(({ reward }) => reward?.kind === 'skin' && reward.id === id);
+    const reward = world.levels[levelIndex]?.reward;
+    if (reward) return { worldId: world.id, levelIndex, threeStars: reward.when === 'threeStars' };
+  }
+  return undefined;
+};
+
 /** Free things and things a level of a loaded world gives; the rest (a world that is not in the game yet) stays hidden. */
 export const visibleSkins = (catalogue: LookCatalogue, worlds: readonly WorldDef[]): readonly SkinInfo[] => {
   const granted = grantedSkins(worlds);

@@ -183,3 +183,41 @@ describe('settings flow', () => {
     expect(step(worldMap, event)).toBe(worldMap);
   });
 });
+
+describe('look screen flow', () => {
+  const look: MenuState = { screen: 'look', tab: 'head' };
+
+  it('opens from home on the head tab and goes back home', () => {
+    expect(step(HOME, { type: 'look' })).toEqual(look);
+    expect(step(look, { type: 'back' })).toBe(HOME);
+    expect(handlesBack(look)).toBe(true);
+  });
+
+  it('switches tabs and ignores the tab that is open', () => {
+    expect(step(look, { type: 'lookTab', tab: 'hair' })).toEqual({ screen: 'look', tab: 'hair' });
+    expect(step(look, { type: 'lookTab', tab: 'head' })).toBe(look);
+    expect(step({ screen: 'look', tab: 'hair' }, { type: 'back' })).toBe(HOME);
+  });
+
+  it.each([{ type: 'look' }, { type: 'lookTab', tab: 'top' }, { type: 'wear', id: 'cap' }] as const)(
+    'ignores %j away from the screen that handles it',
+    (event) => {
+      for (const state of [worldMap, select, playing, { screen: 'settings', confirmingReset: false } as MenuState]) {
+        expect(step(state, event)).toBe(state);
+      }
+    },
+  );
+
+  it('does not move on a wear event, which only the navigator carries out', () => {
+    expect(step(look, { type: 'wear', id: 'cap' })).toBe(look);
+    expect(step(look, { type: 'wearColour', colour: 'red' })).toBe(look);
+  });
+
+  it('opens from nowhere but home', () => {
+    expect(step(worldMap, { type: 'look' })).toBe(worldMap);
+    expect(step({ screen: 'settings', confirmingReset: false }, { type: 'look' })).toEqual({
+      screen: 'settings',
+      confirmingReset: false,
+    });
+  });
+});

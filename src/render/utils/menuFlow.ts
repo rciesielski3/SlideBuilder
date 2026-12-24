@@ -1,4 +1,5 @@
 import type { Locale } from '../locale';
+import type { LookTab } from './lookLayout';
 import {
   hasProgressToReset,
   isLevelUnlocked,
@@ -14,6 +15,7 @@ export type MenuState =
   | { readonly screen: 'levelSelect'; readonly worldId: string }
   | { readonly screen: 'level'; readonly ref: LevelRef }
   | { readonly screen: 'settings'; readonly confirmingReset: boolean }
+  | { readonly screen: 'look'; readonly tab: LookTab }
   | { readonly screen: 'about' | 'privacy' | 'licences' };
 
 export type MenuEvent =
@@ -22,7 +24,10 @@ export type MenuEvent =
   | { readonly type: 'level'; readonly index: number }
   | { readonly type: 'nextWorld' }
   | { readonly type: 'back' }
-  | { readonly type: 'settings' | 'askReset' | 'reset' | 'about' }
+  | { readonly type: 'settings' | 'askReset' | 'reset' | 'about' | 'look' }
+  | { readonly type: 'lookTab'; readonly tab: LookTab }
+  | { readonly type: 'wear'; readonly id: string }
+  | { readonly type: 'wearColour'; readonly colour: string }
   | { readonly type: 'page'; readonly page: 'privacy' | 'licences' }
   | { readonly type: 'language'; readonly locale: Locale };
 
@@ -33,14 +38,16 @@ export const worldAfter = (worlds: readonly WorldDef[], worldId: string): WorldD
 
 export const HOME: MenuState = { screen: 'home' };
 const SETTINGS: MenuState = { screen: 'settings', confirmingReset: false };
+const LOOK: MenuState = { screen: 'look', tab: 'head' };
 
 // an open confirmation blocks everything under it
 const inSettings = (state: MenuState): boolean => state.screen === 'settings' && !state.confirmingReset;
 
 /** What an event does besides moving between screens; the navigator carries it out. */
-export const effectOf = (state: MenuState, event: MenuEvent): 'language' | 'reset' | undefined => {
+export const effectOf = (state: MenuState, event: MenuEvent): 'language' | 'reset' | 'wear' | undefined => {
   if (event.type === 'language' && inSettings(state)) return 'language';
   if (event.type === 'reset' && state.screen === 'settings' && state.confirmingReset) return 'reset';
+  if ((event.type === 'wear' || event.type === 'wearColour') && state.screen === 'look') return 'wear';
   return undefined;
 };
 
@@ -78,6 +85,13 @@ export const reduceMenu = (
       return inSettings(state) && hasProgressToReset(progress) ? { screen: 'settings', confirmingReset: true } : state;
     case 'reset':
       return effectOf(state, event) === 'reset' ? SETTINGS : state;
+    case 'look':
+      return state.screen === 'home' ? LOOK : state;
+    case 'lookTab':
+      return state.screen === 'look' && state.tab !== event.tab ? { screen: 'look', tab: event.tab } : state;
+    case 'wear':
+    case 'wearColour':
+      return state;
     case 'about':
       return inSettings(state) ? { screen: 'about' } : state;
     case 'page':
@@ -96,6 +110,8 @@ export const reduceMenu = (
           return { screen: 'levelSelect', worldId: state.ref.worldId };
         case 'settings':
           return state.confirmingReset ? SETTINGS : HOME;
+        case 'look':
+          return HOME;
         case 'about':
           return SETTINGS;
         case 'privacy':

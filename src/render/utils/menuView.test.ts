@@ -40,9 +40,9 @@ afterEach(() => {
 });
 
 describe('home view', () => {
-  it('has the Play button and the gear, and no button that leads to an empty screen', () => {
+  it('has the Play button, the Look button and the gear, and no button that leads to an empty screen', () => {
     const view = menuView(HOME, worlds, freshProgress(), screen, safe);
-    expect(view.base.items.map((i) => i.id)).toEqual(['play', 'settings']);
+    expect(view.base.items.map((i) => i.id)).toEqual(['play', 'look', 'settings']);
     expect(byId(view.base.items, 'settings').event).toEqual({ type: 'settings' });
     expect(byId(view.base.items, 'play').texts[0]?.text).toBe(STRINGS.play);
   });

@@ -3,13 +3,15 @@ import { DEFAULT_LOOK, LOOK_SLOTS, type Look } from '../core';
 import { HAIR_COLOURS, SKINS } from '../content/skins';
 import today from './lookArt/todayRider.fixture.json';
 import { recordPaint } from './lookArt/recordingContext';
-import { riderArt, RIDER_ART, type ArtName } from './riderArt';
+import { lookPictures, riderArt, RIDER_ART, type ArtName } from './riderArt';
 
 const NAMES = ['arm2', 'leg', 'torso', 'arm', 'head', 'headSurprised', 'standing'] as const;
 
 const drawn = (look: Look, name: ArtName): ReturnType<typeof recordPaint> => recordPaint(riderArt(look)[name].paint);
 
 const wearing = (change: Partial<Look>): Look => ({ ...DEFAULT_LOOK, ...change });
+
+const items = (): (readonly [string, 'head' | 'top' | 'hair'])[] => SKINS.map((k) => [k.id, k.slot] as const);
 
 const SLOT_KEY = { head: 'head', top: 'top', hair: 'hair' } as const;
 
@@ -138,5 +140,55 @@ describe('every thing of the look', () => {
 
   it('covers every slot', () => {
     expect(LOOK_SLOTS).toHaveLength(3);
+  });
+});
+
+describe('the pictures of the Look screen', () => {
+  const paths = (look: Look, picture: 'relaxed' | 'top'): string[] =>
+    recordPaint(lookPictures(look)[picture].paint).map(([, path]) => path);
+
+  it('hang the arms at the sides, where the standing rider has them raised', () => {
+    const raised = recordPaint(RIDER_ART.standing.paint).map(([, path]) => path);
+    expect(raised.some((path) => path.includes('Q120 108 134 34'))).toBe(true);
+    for (const picture of ['relaxed', 'top'] as const) {
+      const hanging = paths(DEFAULT_LOOK, picture);
+      expect(
+        hanging.some((path) => path.includes('M54 124 L98 172')),
+        picture,
+      ).toBe(true);
+      expect(
+        hanging.some((path) => path.includes('Q120 108 134 34')),
+        picture,
+      ).toBe(false);
+    }
+  });
+
+  it('leave the forearm bare under a short sleeve and put a hand at the end of a long one', () => {
+    const short = paths(wearing({ top: 'tshirt' }), 'top');
+    const long = paths(wearing({ top: 'hoodie' }), 'top');
+    expect(short.some((path) => path.includes('M98 172 L108 214'))).toBe(true);
+    expect(long.some((path) => path.includes('M98 212'))).toBe(false);
+    expect(long.some((path) => path.includes('M54 124 L98 212'))).toBe(true);
+  });
+
+  it('draw the top without a head or legs, and the whole rider with both', () => {
+    const topOnly = recordPaint(lookPictures(DEFAULT_LOOK).top.paint);
+    const whole = recordPaint(lookPictures(DEFAULT_LOOK).relaxed.paint);
+    expect(topOnly.length).toBeLessThan(whole.length);
+    expect(topOnly.some(([, path]) => path.startsWith('E'))).toBe(false);
+    expect(whole.some(([, path]) => path.startsWith('E'))).toBe(true);
+  });
+
+  it.each(items())('hold %s inside the box the whole rider is drawn in', (id, slot) => {
+    const { relaxed } = lookPictures(wearing({ [SLOT_KEY[slot]]: id }));
+    const plain = lookPictures(DEFAULT_LOOK).relaxed;
+    expect(relaxed.left).toBeLessThanOrEqual(plain.left);
+    expect(relaxed.top).toBeLessThanOrEqual(plain.top);
+    expect(relaxed.left + relaxed.width).toBeGreaterThanOrEqual(plain.left + plain.width);
+    expect(relaxed.pivotY).toBe(plain.pivotY);
+  });
+
+  it('are made once per look', () => {
+    expect(lookPictures(wearing({ head: 'cap' }))).toBe(lookPictures(wearing({ head: 'cap' })));
   });
 });

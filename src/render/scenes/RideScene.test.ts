@@ -31,7 +31,9 @@ const publishState = vi.hoisted(() =>
 );
 
 const insets = vi.hoisted(() => ({ top: 0, right: 0, bottom: 0, left: 0 }));
-const riders = vi.hoisted(() => [] as { draw: ReturnType<typeof vi.fn>; destroy: ReturnType<typeof vi.fn> }[]);
+const riders = vi.hoisted(
+  () => [] as { look?: unknown; draw: ReturnType<typeof vi.fn>; destroy: ReturnType<typeof vi.fn> }[],
+);
 const draw = vi.hoisted(() => ({
   drawButtons:
     vi.fn<
@@ -58,7 +60,9 @@ vi.mock('../rider', () => ({
   Rider: class {
     draw = vi.fn();
     destroy = vi.fn();
-    constructor() {
+    look: unknown;
+    constructor(_scene: unknown, look: unknown) {
+      this.look = look;
       riders.push(this);
     }
   },
@@ -1242,6 +1246,13 @@ describe('RideScene', () => {
     expect(published()).toEqual(barFor(390, 844));
     scene.input.emit('pointerupoutside');
     expect(pressed()).toBeUndefined();
+  });
+
+  it('dresses the rider in the saved look, and a thing the player does not have shows as the default one', () => {
+    start({ progress: { ...freshProgress(), look: { head: 'none', hairColor: 'red' } } });
+    expect(riders.at(-1)?.look).toEqual({ head: 'none', top: 'tshirt', hair: 'short', hairColor: 'red' });
+    start({ progress: { ...freshProgress(), look: { head: 'crown', top: 'hoodie' } } });
+    expect(riders.at(-1)?.look).toEqual({ head: 'helmet', top: 'tshirt', hair: 'short', hairColor: 'brown' });
   });
 
   it('seats the rider on the deck while building, then draws it riding and ragdolled', async () => {

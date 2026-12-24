@@ -1,5 +1,6 @@
 import * as Phaser from 'phaser';
-import type { Progress, WorldDef } from '../../core';
+import { resolveLook, type Progress, type WorldDef } from '../../core';
+import { CATALOGUE } from '../../content/skins';
 import type { Teaser } from '../../content/teaser';
 import { themeOf } from '../../content/themes';
 import { readSafeArea, type Insets } from '../../platform/safeArea';
@@ -8,7 +9,9 @@ import { addCanvasTexture, sceneKey } from '../canvasTexture';
 import appIconUrl from '../assets/app-icon.png';
 import { publishState } from '../debugState';
 import { drawItems, drawLayer, drawOverlay } from '../drawMenu';
+import { paintPicture } from '../paintLook';
 import { paintPreview } from '../paintPreview';
+import { lookKey } from '../riderArt';
 import { getLocale } from '../locale';
 import { pageText } from '../pageText';
 import { Rider } from '../rider';
@@ -73,6 +76,7 @@ export class MenuScene extends Phaser.Scene {
   private pool: Phaser.GameObjects.Text[] = [];
   private dialogPool: Phaser.GameObjects.Text[] = [];
   private previews = new Map<string, Phaser.GameObjects.Image>();
+  private pictures = new Map<string, Phaser.GameObjects.Image>();
   private baked = new Set<string>();
 
   constructor(private readonly deps: MenuDeps) {
@@ -87,6 +91,7 @@ export class MenuScene extends Phaser.Scene {
     this.pool = [];
     this.dialogPool = [];
     this.previews = new Map();
+    this.pictures = new Map();
     this.baked = new Set();
     this.pressed = undefined;
     this.cameras.main.setOrigin(0, 0).setZoom(ratioOf(this.scale));
@@ -119,7 +124,7 @@ export class MenuScene extends Phaser.Scene {
       this.backdrop = undefined;
       this.rider?.destroy();
       this.rider = undefined;
-      for (const image of this.previews.values()) image.destroy();
+      for (const image of [...this.previews.values(), ...this.pictures.values()]) image.destroy();
       for (const key of this.baked) this.textures.remove(key);
       this.gfx?.destroy();
       this.overlay?.destroy();
@@ -133,6 +138,7 @@ export class MenuScene extends Phaser.Scene {
       this.textPage?.hide();
       this.textPage = undefined;
       this.previews.clear();
+      this.pictures.clear();
       this.baked.clear();
     });
     this.handleResize();
@@ -191,6 +197,7 @@ export class MenuScene extends Phaser.Scene {
     const view = showcaseView(SHOWCASE_NODES, stage, horizon);
     backdrop.draw(scenery.theme, view, SHOWCASE_NODES, screen, SHOWCASE_PIECES);
     const [start] = SHOWCASE_NODES;
+    rider.setLook(resolveLook(this.progress, CATALOGUE, this.deps.worlds));
     if (start) rider.draw(deckFigure(start, view.scale), view);
   }
 
@@ -224,6 +231,41 @@ export class MenuScene extends Phaser.Scene {
         .setPosition(rect.x, rect.y + shift)
         .setDisplaySize(rect.width, rect.height);
       shown.push(image);
+    }
+    return shown;
+  }
+
+  // each picture of the Look screen is painted once per look and size and then only moved
+  private placePictures(items: readonly MenuItem[]): Phaser.GameObjects.Image[] {
+    const ratio = ratioOf(this.scale);
+    const shown: Phaser.GameObjects.Image[] = [];
+    const used = new Set<string>();
+    for (const item of items) {
+      const { picture } = item;
+      if (!picture) continue;
+      const { rect, kind, look, muted } = picture;
+      const key = sceneKey(
+        this,
+        `picture:${kind}:${lookKey(look)}:${muted ? 'muted' : 'colour'}:${String(rect.width)}x${String(rect.height)}@${String(ratio)}`,
+      );
+      if (!this.baked.has(key)) {
+        addCanvasTexture(this, key, textureSize(rect, ratio), { x: ratio, y: ratio }, paintPicture(picture, rect));
+        this.baked.add(key);
+      }
+      const shift = item.id === this.pressed && item.event !== undefined ? UI.press.shift : 0;
+      const image = this.pictures.get(item.id) ?? this.make.image({ key }, false).setOrigin(0, 0);
+      this.pictures.set(item.id, image);
+      used.add(item.id);
+      image
+        .setTexture(key)
+        .setPosition(rect.x, rect.y + shift)
+        .setDisplaySize(rect.width, rect.height);
+      shown.push(image);
+    }
+    for (const [id, image] of this.pictures) {
+      if (used.has(id)) continue;
+      image.destroy();
+      this.pictures.delete(id);
     }
     return shown;
   }
@@ -267,7 +309,7 @@ export class MenuScene extends Phaser.Scene {
     gfx.clear();
     overlay.clear();
     drawItems(gfx, view.base, screen, this.pressed);
-    const previews = this.placePreviews(view.base.items);
+    const previews = [...this.placePreviews(view.base.items), ...this.placePictures(view.base.items)];
     drawOverlay(overlay, view.base, this.pressed);
     this.sheet?.bake([gfx, ...previews, ...this.placeAppIcon(view.base.items), overlay]);
     this.placeTexts(layerTexts(view.base, this.pressed), this.pool, DEPTH.text);

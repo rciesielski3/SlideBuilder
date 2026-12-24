@@ -68,3 +68,63 @@ export const drawBar = (gfx: Gfx, rect: Rect, fraction: number, fill: number, li
   }
   gfx.lineStyle(BAR_LINE, line, 1).strokeRoundedRect(rect.x, rect.y, rect.width, rect.height, radius);
 };
+
+// B4-home: a T-shirt, the Look button
+const SHIRT = { line: 2.5, curve: 6 } as const;
+const SHIRT_OUTLINE: readonly Point[] = [
+  { x: 7, y: -13 },
+  { x: 18, y: -6 },
+  { x: 13, y: 4 },
+  { x: 9, y: 2 },
+  { x: 9, y: 14 },
+  { x: -9, y: 14 },
+  { x: -9, y: 2 },
+  { x: -13, y: 4 },
+  { x: -18, y: -6 },
+  { x: -7, y: -13 },
+];
+
+export const drawShirt = (gfx: Gfx, { x, y }: Point): void => {
+  // the neckline dips from one shoulder to the other along a quadratic curve
+  const neck = Array.from({ length: SHIRT.curve - 1 }, (_, i) => {
+    const t = (i + 1) / SHIRT.curve;
+    return { x: -7 + 14 * t, y: (1 - t) ** 2 * -13 + 2 * t * (1 - t) * -6 + t ** 2 * -13 };
+  });
+  const points = vectors([...SHIRT_OUTLINE, ...neck].map((p) => ({ x: x + p.x, y: y + p.y })));
+  gfx.fillStyle(PALETTE.ink, 1).fillPoints(points, true);
+  gfx.lineStyle(SHIRT.line, PALETTE.ink, 1).strokePoints(points, true);
+};
+
+const SWATCH_LINE = 3;
+const RING_LINE = 4;
+const FADED = 0.35;
+
+export const drawSwatch = (
+  gfx: Gfx,
+  { x, y }: Point,
+  colour: number,
+  {
+    radius,
+    ring,
+    chosen,
+    faded,
+  }: { readonly radius: number; readonly ring: number; readonly chosen: boolean; readonly faded: boolean },
+): void => {
+  const alpha = faded ? FADED : 1;
+  if (chosen) {
+    gfx.fillStyle(PALETTE.goalEarned, 1).fillCircle(x, y, ring);
+    gfx.lineStyle(RING_LINE, PALETTE.ink, 1).strokeCircle(x, y, ring);
+  }
+  gfx.fillStyle(colour, alpha).fillCircle(x, y, radius);
+  gfx.lineStyle(SWATCH_LINE, PALETTE.ink, alpha).strokeCircle(x, y, radius);
+};
+
+const WORN = { radius: 11, line: 2.5, check: 3 } as const;
+
+/** The green badge on the thing the rider wears. */
+export const drawWornBadge = (gfx: Gfx, { x, y }: Point): void => {
+  gfx.fillStyle(PALETTE.go, 1).fillCircle(x, y, WORN.radius);
+  gfx.lineStyle(WORN.line, PALETTE.ink, 1).strokeCircle(x, y, WORN.radius);
+  gfx.lineStyle(WORN.check, PALETTE.ink, 1);
+  gfx.lineBetween(x - 5, y, x - 1, y + 4).lineBetween(x - 1, y + 4, x + 6, y - 4);
+};

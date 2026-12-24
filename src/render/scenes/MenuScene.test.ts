@@ -27,7 +27,12 @@ const scenery = vi.hoisted(() => ({
     drawPlanes: ReturnType<typeof vi.fn>;
     destroy: ReturnType<typeof vi.fn>;
   }[],
-  riders: [] as { draw: ReturnType<typeof vi.fn>; hide: ReturnType<typeof vi.fn>; destroy: ReturnType<typeof vi.fn> }[],
+  riders: [] as {
+    draw: ReturnType<typeof vi.fn>;
+    hide: ReturnType<typeof vi.fn>;
+    destroy: ReturnType<typeof vi.fn>;
+    setLook: ReturnType<typeof vi.fn>;
+  }[],
   baked: [] as string[],
   sheets: [] as { renders: number; drawn: unknown[][]; sizes: unknown[][]; texture?: object }[],
   graphics: [] as { added: boolean; clears: number }[],
@@ -47,6 +52,7 @@ vi.mock('../rider', () => ({
     draw = vi.fn();
     hide = vi.fn();
     destroy = vi.fn();
+    setLook = vi.fn();
     constructor() {
       scenery.riders.push(this);
     }
@@ -279,6 +285,34 @@ describe('menu scene density', () => {
       expect(first.some((key) => key.includes('park:muted'))).toBe(false);
       expect(first.filter((key) => key.includes(':muted:'))).toHaveLength(1);
       expect(scenery.baked).toEqual(first);
+    });
+
+    it('bakes each picture of the Look screen once and again only for another look', () => {
+      const { scene, nav } = make();
+      nav.dispatch({ type: 'look' });
+      scenery.baked.length = 0;
+      render(scene);
+      const first = [...scenery.baked];
+      render(scene);
+      render(scene);
+      expect(first.every((key) => key.startsWith('menu:picture:'))).toBe(true);
+      expect(first.filter((key) => key.includes(':scene:'))).toHaveLength(1);
+      expect(first.filter((key) => key.includes(':head:'))).toHaveLength(2);
+      expect(scenery.baked).toEqual(first);
+      nav.dispatch({ type: 'wear', id: 'none' });
+      render(scene);
+      expect(scenery.baked.length).toBeGreaterThan(first.length);
+    });
+
+    it('shows the worn look on the home rider', () => {
+      const { nav } = make();
+      expect(scenery.riders.at(-1)?.setLook.mock.lastCall?.[0]).toEqual({
+        head: 'helmet',
+        top: 'tshirt',
+        hair: 'short',
+        hairColor: 'brown',
+      });
+      expect(nav.state().screen).toBe('home');
     });
 
     it('keeps the cards off the display list and bakes them into one texture only when the menu changes', () => {

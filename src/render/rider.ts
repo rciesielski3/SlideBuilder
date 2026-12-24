@@ -15,7 +15,6 @@ const BAKE_RADIUS_DP = riderRadius(MAX_BUILD_SCALE);
 
 interface Images {
   readonly ratio: number;
-  readonly look: string;
   readonly parts: Readonly<Record<PartName, Phaser.GameObjects.Image>>;
   readonly standing: Phaser.GameObjects.Image;
   // setDepth queues a sort of the display list, so it runs only when this changes
@@ -104,7 +103,6 @@ export class Rider {
     >;
     this.images = {
       ratio,
-      look: lookKey(this.look),
       parts,
       standing: image('standing').setDepth(RIDER_DEPTH.standing),
     };

@@ -1,5 +1,5 @@
 import type { LookCatalogue, LookSlot, SkinInfo } from '../core';
-import skinsJson from './skins.json';
+import skinsJson from './skins.json' with { type: 'json' };
 import type { LocalizedName } from './names';
 
 export interface Skin extends SkinInfo {

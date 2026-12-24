@@ -1,9 +1,11 @@
 import { PALETTE } from '../theme';
-import { outlined, paintShape, rounded, shape } from './paint';
+import { oval, outlined, paintShape, rounded, shape } from './paint';
 
 export interface Top {
   readonly body: number;
   readonly sleeve: number;
+  /** A sleeve that ends above the elbow leaves the forearm bare. */
+  readonly short?: boolean;
   /** The pattern and neckline on the chest, seen only when the rider stands. */
   readonly pattern: (ctx: CanvasRenderingContext2D) => void;
 }
@@ -13,11 +15,12 @@ const neckline = (ctx: CanvasRenderingContext2D): void => {
   shape(ctx, 'M-26 104 Q0 128 26 104', { stroke: INK, width: 9 });
 };
 
-const tshirt: Top = { body: PALETTE.torso, sleeve: PALETTE.arm, pattern: neckline };
+const tshirt: Top = { body: PALETTE.torso, sleeve: PALETTE.arm, short: true, pattern: neckline };
 
 const stripedTee: Top = {
   body: PALETTE.surface,
   sleeve: 0x2fa7a0,
+  short: true,
   pattern: (ctx) => {
     ctx.lineCap = 'butt';
     for (const [y, half] of [
@@ -71,4 +74,21 @@ export const TOPS: Readonly<Record<string, Top>> = {
   hoodie,
   'explorer-jacket': explorerJacket,
   'ski-jacket': skiJacket,
+};
+
+const SLEEVE_END = { short: 172, long: 212 } as const;
+
+/** An arm hanging at the side, as the Look screen shows the rider; the rides raise the arms instead. */
+export const relaxedArm = (ctx: CanvasRenderingContext2D, side: number, { short, sleeve }: Top): void => {
+  const end = short === true ? SLEEVE_END.short : SLEEVE_END.long;
+  const limb = `M${String(54 * side)} 124 L${String(98 * side)} ${String(end)}`;
+  shape(ctx, limb, { stroke: PALETTE.ink, width: 58 });
+  if (short === true) {
+    const forearm = `M${String(98 * side)} ${String(end)} L${String(108 * side)} 214`;
+    shape(ctx, forearm, { stroke: PALETTE.ink, width: 42 });
+    shape(ctx, forearm, { stroke: PALETTE.head, width: 22 });
+  } else {
+    oval(ctx, 106 * side, 232, 20, 20, outlined(PALETTE.head, 9));
+  }
+  shape(ctx, limb, { stroke: sleeve, width: 37 });
 };

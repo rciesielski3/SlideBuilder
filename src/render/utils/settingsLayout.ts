@@ -6,6 +6,7 @@ import type { Size } from './view';
 
 export const APP_ICON_SIZE = 92;
 const GEAR = { size: 52, right: 12 } as const;
+const LOOK_GAP = 12;
 const PANEL = { maxWidth: 720, side: 16, top: 4 } as const;
 // below this width a row of two columns has no room for a label beside its control
 const NARROW_PANEL = 500;
@@ -21,6 +22,11 @@ export const gearRect = (screen: Size, safeArea: Insets): Rect => ({
   width: GEAR.size,
   height: GEAR.size,
 });
+
+export const lookRect = (screen: Size, safeArea: Insets): Rect => {
+  const gear = gearRect(screen, safeArea);
+  return { ...gear, x: gear.x - LOOK_GAP - gear.width };
+};
 
 interface PanelLayout {
   readonly header: HeaderLayout;

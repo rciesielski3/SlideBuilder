@@ -6,7 +6,7 @@ import { HAIR_COLOURS } from '../content/skins';
 import { HATS } from './lookArt/hats';
 import { HAIRDOS } from './lookArt/hair';
 import { oval, outlined, paintShape, pill, reach, roundEnds, shape } from './lookArt/paint';
-import { TOPS } from './lookArt/tops';
+import { relaxedArm, TOPS } from './lookArt/tops';
 import { DRAW_ORDER, type PartName, type Parts } from './utils/riderPose';
 
 /** A box in art units; the pivot is (0, pivotY) and `unit` is the art unit in rider radii. */
@@ -95,7 +95,17 @@ const pick = <T>(table: Readonly<Record<string, T>>, id: string, fallback: strin
 
 const hairColour = (id: string): number => HAIR_COLOURS.find((c) => c.id === id)?.hex ?? PALETTE.hair;
 
-const riderArtFor = ({ head, top, hair, hairColor }: Look): RiderArt => {
+const BODY = 'M-52 96 H52 Q76 100 74 140 L68 246 H-68 L-74 140 Q-76 100 -52 96 Z';
+
+interface Dressed {
+  readonly hat: (typeof HATS)[string];
+  readonly hairdo: (typeof HAIRDOS)[string];
+  readonly shirt: (typeof TOPS)[string];
+  readonly colour: number;
+  readonly crown: (ctx: CanvasRenderingContext2D) => void;
+}
+
+const dressed = ({ head, top, hair, hairColor }: Look): Dressed => {
   const hat = pick(HATS, head, DEFAULT_LOOK.head);
   const hairdo = pick(HAIRDOS, hair, DEFAULT_LOOK.hair);
   const shirt = pick(TOPS, top, DEFAULT_LOOK.top);
@@ -104,6 +114,11 @@ const riderArtFor = ({ head, top, hair, hairColor }: Look): RiderArt => {
     (hat.open === true ? hairdo.top : hairdo.fringe)?.(ctx, colour);
     hat.paint(ctx);
   };
+  return { hat, hairdo, shirt, colour, crown };
+};
+
+const riderArtFor = (look: Look): RiderArt => {
+  const { hat, hairdo, shirt, colour, crown } = dressed(look);
   const headArt = (surprised: boolean): Art => ({
     ...boxOf(reach(FACE_BOX, hat.extent, hairdo.extent)),
     unit: HEAD_UNIT,
@@ -125,7 +140,7 @@ const riderArtFor = ({ head, top, hair, hairColor }: Look): RiderArt => {
       legs(ctx);
       raisedArm(ctx, -1, shirt.sleeve);
       raisedArm(ctx, 1, shirt.sleeve);
-      shape(ctx, 'M-52 96 H52 Q76 100 74 140 L68 246 H-68 L-74 140 Q-76 100 -52 96 Z', outlined(shirt.body));
+      shape(ctx, BODY, outlined(shirt.body));
       shirt.pattern(ctx);
       face(ctx, false);
       crown(ctx);
@@ -142,6 +157,44 @@ const riderArtFor = ({ head, top, hair, hairColor }: Look): RiderArt => {
   };
 };
 
+export interface LookPictures {
+  /** The whole rider with arms hanging, for the Look screen. */
+  readonly relaxed: Art;
+  /** Only the top: body, arms and pattern. */
+  readonly top: Art;
+}
+
+// the arms hang within the body's width, so the box is narrower than the one for raised arms
+const RELAXED_BOX = { left: -140, top: -135, right: 140, bottom: FEET_Y + 18 };
+const TOP_BOX = { left: -150, top: 70, right: 150, bottom: 262 };
+
+const lookPicturesFor = (look: Look): LookPictures => {
+  const { hat, hairdo, shirt, colour, crown } = dressed(look);
+  const wear = (ctx: CanvasRenderingContext2D): void => {
+    roundEnds(ctx);
+    relaxedArm(ctx, -1, shirt);
+    relaxedArm(ctx, 1, shirt);
+    shape(ctx, BODY, outlined(shirt.body));
+    shirt.pattern(ctx);
+  };
+  const { standing } = riderArt(look);
+  return {
+    relaxed: {
+      ...standing,
+      ...boxOf(reach(RELAXED_BOX, hat.extent, hairdo.extent)),
+      paint: (ctx): void => {
+        roundEnds(ctx);
+        hairdo.back?.(ctx, colour);
+        legs(ctx);
+        wear(ctx);
+        face(ctx, false);
+        crown(ctx);
+      },
+    },
+    top: { ...boxOf(TOP_BOX), unit: STANDING_UNIT, pivotY: 0, paint: wear },
+  };
+};
+
 export const lookKey = (look: Look): string => [look.head, look.top, look.hair, look.hairColor].join('|');
 
 const cache = new Map<string, RiderArt>();
@@ -153,6 +206,17 @@ export const riderArt = (look: Look): RiderArt => {
   if (known) return known;
   const made = riderArtFor(look);
   cache.set(key, made);
+  return made;
+};
+
+const pictures = new Map<string, LookPictures>();
+
+export const lookPictures = (look: Look): LookPictures => {
+  const key = lookKey(look);
+  const known = pictures.get(key);
+  if (known) return known;
+  const made = lookPicturesFor(look);
+  pictures.set(key, made);
   return made;
 };
 

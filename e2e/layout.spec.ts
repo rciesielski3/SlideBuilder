@@ -281,6 +281,29 @@ const menuStates: readonly (readonly [string, MenuState])[] = [
   ['licences', { screen: 'licences' }],
 ];
 
+const expectTextsFit = async (page: Page, texts: readonly TextSpec[]): Promise<void> => {
+  const wraps = (spec: TextSpec): boolean => spec.maxLines > 1 && spec.wrapWidth !== undefined;
+  const metrics = await measureAll(
+    page,
+    texts.filter((spec) => !wraps(spec)).map((spec): WidthRequest => [spec.text, spec.size]),
+    texts.filter(wraps).map((spec): WrapRequest => [spec.text, spec.size, spec.wrapWidth ?? 0]),
+  );
+  for (const spec of texts) {
+    const { box, at, originX, size: fontSize, maxLines, wrapWidth } = spec;
+    const rows = wraps(spec) ? metrics.lines(spec.text, fontSize, wrapWidth ?? 0) : [spec.text];
+    expect(rows.length, spec.text).toBeLessThanOrEqual(maxLines);
+    for (const row of rows) {
+      const width = metrics.width(row, fontSize);
+      const left = at.x - width * originX;
+      expect(left - box.x, `${row} left`).toBeGreaterThanOrEqual(MIN_SLACK);
+      expect(box.x + box.width - (left + width), `${row} right`).toBeGreaterThanOrEqual(MIN_SLACK);
+    }
+    const half = (rows.length * fontSize * LINE_HEIGHT) / 2;
+    expect(at.y - half - box.y, `${spec.text} top`).toBeGreaterThanOrEqual(MIN_SLACK / 2);
+    expect(box.y + box.height - (at.y + half), `${spec.text} bottom`).toBeGreaterThanOrEqual(MIN_SLACK / 2);
+  }
+};
+
 test.describe('menu screens', () => {
   for (const { name, size, insets } of screenVariants) {
     for (const [label, state] of menuStates) {
@@ -291,26 +314,31 @@ test.describe('menu screens', () => {
             const { base, dialog } = menuView(state, menuWorlds, progress, size, insets, TEASER, '10.10.10');
             return [base, ...(dialog ? [dialog] : [])].flatMap((layer) => layerTexts(layer));
           });
-          const wraps = (spec: TextSpec): boolean => spec.maxLines > 1 && spec.wrapWidth !== undefined;
-          const metrics = await measureAll(
-            page,
-            texts.filter((spec) => !wraps(spec)).map((spec): WidthRequest => [spec.text, spec.size]),
-            texts.filter(wraps).map((spec): WrapRequest => [spec.text, spec.size, spec.wrapWidth ?? 0]),
+          await expectTextsFit(page, texts);
+        });
+      }
+    }
+  }
+});
+
+// the cards show a name when the thing is owned and where it comes from when it is not, so both are checked
+const everyReward = {
+  ...freshProgress(),
+  rewards: allWorlds.flatMap((world) =>
+    world.levels.flatMap(({ reward }) => (reward ? [`${reward.kind}:${reward.id}`] : [])),
+  ),
+};
+
+test.describe('look screen', () => {
+  for (const { name, size, insets } of screenVariants) {
+    for (const tab of ['head', 'top', 'hair'] as const) {
+      for (const locale of LOCALES) {
+        test(`fits every ${locale} text of the ${tab} tab with room to spare on ${name}`, async ({ page }) => {
+          setLocale(locale);
+          const texts = [freshProgress(), everyReward].flatMap((progress) =>
+            layerTexts(menuView({ screen: 'look', tab }, allWorlds, progress, size, insets).base),
           );
-          for (const spec of texts) {
-            const { box, at, originX, size: fontSize, maxLines, wrapWidth } = spec;
-            const rows = wraps(spec) ? metrics.lines(spec.text, fontSize, wrapWidth ?? 0) : [spec.text];
-            expect(rows.length, spec.text).toBeLessThanOrEqual(maxLines);
-            for (const row of rows) {
-              const width = metrics.width(row, fontSize);
-              const left = at.x - width * originX;
-              expect(left - box.x, `${row} left`).toBeGreaterThanOrEqual(MIN_SLACK);
-              expect(box.x + box.width - (left + width), `${row} right`).toBeGreaterThanOrEqual(MIN_SLACK);
-            }
-            const half = (rows.length * fontSize * LINE_HEIGHT) / 2;
-            expect(at.y - half - box.y, `${spec.text} top`).toBeGreaterThanOrEqual(MIN_SLACK / 2);
-            expect(box.y + box.height - (at.y + half), `${spec.text} bottom`).toBeGreaterThanOrEqual(MIN_SLACK / 2);
-          }
+          await expectTextsFit(page, texts);
         });
       }
     }

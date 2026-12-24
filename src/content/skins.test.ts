@@ -9,6 +9,7 @@ import {
   ownsSkin,
   resolveLook,
   skinKey,
+  skinSource,
   visibleSkins,
   type Progress,
 } from '../core';
@@ -174,5 +175,27 @@ describe('a saved look that cannot be shown', () => {
     const p: Progress = { ...loaded(), rewards: [], keyUnlocked: [], look: { head: 'cap' } };
     expect(resolveLook(p, CATALOGUE, WORLDS).head).toBe('helmet');
     expect(resolveLook({ ...p, rewards: [skinKey('cap')] }, CATALOGUE, WORLDS).head).toBe('cap');
+  });
+});
+
+describe('where a thing comes from', () => {
+  it('names the level of every reward and whether it needs three stars', () => {
+    for (const reward of rewards) {
+      const source = skinSource(WORLDS, reward.id);
+      expect(source, reward.id).toBeDefined();
+      const world = WORLDS.find((w) => w.id === source?.worldId);
+      expect(world?.levels[source?.levelIndex ?? -1]?.reward?.id).toBe(reward.id);
+      expect(source?.threeStars).toBe(reward.when === 'threeStars');
+    }
+  });
+
+  it('knows no source for a free thing or a thing no level gives', () => {
+    expect(skinSource(WORLDS, 'helmet')).toBeUndefined();
+    expect(skinSource(WORLDS, 'pompom-hat')).toBeUndefined();
+  });
+
+  it('points at the levels the design names', () => {
+    expect(skinSource(WORLDS, 'crown')).toEqual({ worldId: 'w1', levelIndex: 9, threeStars: true });
+    expect(skinSource(WORLDS, 'explorer-hat')).toEqual({ worldId: 'w2', levelIndex: 4, threeStars: false });
   });
 });
