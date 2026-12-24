@@ -59,7 +59,7 @@ export const createHudTexts = (add: Phaser.GameObjects.GameObjectFactory, resolu
       count.setPosition(layout.countText.x, layout.countText.y).setText(hud.count);
       chips.forEach((text, i) => {
         const pill = pills[i];
-        const view = result ? undefined : hud.goals[i];
+        const view = result || !pill ? undefined : hud.goals[i];
         text.setPosition(pill?.text.x ?? 0, pill?.text.y ?? 0).setText(view?.chip ?? '');
       });
 
