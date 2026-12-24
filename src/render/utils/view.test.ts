@@ -10,6 +10,8 @@ import {
   rideDraft,
   RIDER_HEIGHT,
   seatedPose,
+  SLOWMO_SPEED,
+  SLOWMO_WINDOW,
   standingPose,
   TRACK_START,
   type DraftRun,
@@ -26,9 +28,11 @@ import { SHOWCASE_NODES } from './showcase';
 import {
   buildView,
   cameraFocusOf,
+  easeIntoPlayback,
   fitBounds,
   focusOf,
   followShare,
+  INTRO_S,
   LEAD_MAX_M,
   leadOf,
   MAX_BUILD_SCALE,
@@ -451,6 +455,115 @@ describe('the end of a ride', () => {
       const { x } = view.toScreen(point);
       expect(x).toBeGreaterThanOrEqual(insets.left - 1e-6);
       expect(x).toBeLessThanOrEqual(phone.width - insets.right + 1e-6);
+    }
+  });
+});
+
+describe('the frame between building, riding and the result', () => {
+  const layout = hudLayout(phone, { top: 0, right: 0, bottom: 0, left: 0 });
+  const buildInsets = worldInsets('build', layout, 24);
+  const playInsets = worldInsets('playing', layout, 24);
+  const ahead = (x: number): Point => ({ x, y: 4 });
+  const sample = (view: { toScreen: (p: Point) => Point }, run: DraftRun): Point[] =>
+    [...run.nodes, ...run.ride.samples.filter((_, i) => i % 20 === 0)].map((p) => view.toScreen(p));
+
+  it.each<[string, readonly PieceKind[]]>([
+    ['short', ['straight', 'straight']],
+    ['demo', DEMO_TRACK.pieces],
+    ['long', straights(MAX_PIECES)],
+  ])('starts the ride on the frame the builder saw and ends in the playback camera on a %s track', (_name, pieces) => {
+    const run = runOf(pieces);
+    const built = buildView(run.nodes, phone, buildInsets, layout.topBar.height);
+    const followed = playbackCamera()(run, phone, playInsets, cameraFocusOf(playbackAt(run.ride, run.crash, 0)), 0);
+    const [anchor] = run.nodes;
+    if (!anchor) throw new Error('expected nodes');
+    const first = easeIntoPlayback(built, followed, anchor, 0);
+    expect(first.scale).toBeCloseTo(built.scale);
+    sample(first, run).forEach((p, i) => {
+      expect(p.x).toBeCloseTo(sample(built, run)[i]?.x ?? NaN, 6);
+      expect(p.y).toBeCloseTo(sample(built, run)[i]?.y ?? NaN, 6);
+    });
+    expect(easeIntoPlayback(built, followed, anchor, INTRO_S)).toBe(followed);
+    expect(easeIntoPlayback(built, followed, anchor, INTRO_S + 3)).toBe(followed);
+  });
+
+  it('moves between the two frames in steps of a few pixels, never in a jump', () => {
+    const run = runOf(DEMO_TRACK.pieces);
+    const built = buildView(run.nodes, phone, buildInsets, layout.topBar.height);
+    const followed = playbackCamera()(run, phone, playInsets, cameraFocusOf(playbackAt(run.ride, run.crash, 0)), 0);
+    const [anchor] = run.nodes;
+    if (!anchor) throw new Error('expected nodes');
+    const probe = run.nodes.at(-1) ?? anchor;
+    let previous = built.toScreen(probe);
+    for (let t = 1 / 60; t <= INTRO_S + 1 / 60; t += 1 / 60) {
+      const now = easeIntoPlayback(built, followed, anchor, t).toScreen(probe);
+      expect(Math.hypot(now.x - previous.x, now.y - previous.y)).toBeLessThan(
+        (Math.hypot(
+          followed.toScreen(probe).x - built.toScreen(probe).x,
+          followed.toScreen(probe).y - built.toScreen(probe).y,
+        ) +
+          1) /
+          10,
+      );
+      previous = now;
+    }
+  });
+
+  it('eases for half a second: still between the frames just before, in the playback camera from then on', () => {
+    const run = runOf(DEMO_TRACK.pieces);
+    const built = buildView(run.nodes, phone, buildInsets, layout.topBar.height);
+    const followed = playbackCamera()(run, phone, playInsets, cameraFocusOf(playbackAt(run.ride, run.crash, 0)), 0);
+    const [anchor] = run.nodes;
+    if (!anchor) throw new Error('expected nodes');
+    expect(INTRO_S).toBe(0.5);
+    expect(easeIntoPlayback(built, followed, anchor, 0.49)).not.toBe(followed);
+    expect(easeIntoPlayback(built, followed, anchor, 0.5)).toBe(followed);
+    const middle = easeIntoPlayback(built, followed, anchor, 0.25);
+    expect(middle.scale).toBeCloseTo((built.scale + followed.scale) / 2, 6);
+  });
+
+  it('does not ease without a frame to start from', () => {
+    const run = runOf(['straight']);
+    const followed = playbackCamera()(run, phone, playInsets, { x: 0, y: 0 }, 0);
+    expect(easeIntoPlayback(undefined, followed, { x: 0, y: 0 }, 0)).toBe(followed);
+  });
+
+  it('keeps the follow state when the ragdoll answer replaces the run during the ride', () => {
+    const run = runOf(straights(MAX_PIECES));
+    const same = playbackCamera();
+    const answered = playbackCamera();
+    for (const camera of [same, answered]) {
+      camera(run, phone, playInsets, ahead(0), 0);
+      camera(run, phone, playInsets, ahead(20), 0.2);
+    }
+    const kept = same(run, phone, playInsets, ahead(20), 0.22).toScreen(ahead(20));
+    const replaced = answered({ ...run }, phone, playInsets, ahead(20), 0.22).toScreen(ahead(20));
+    expect(replaced.x).toBeCloseTo(kept.x, 6);
+    expect(replaced.y).toBeCloseTo(kept.y, 6);
+  });
+
+  it('holds the frame from the end of a ride to the result within a pixel and a half', () => {
+    for (const pieces of [straights(MAX_PIECES), ['straight', 'straight'] as PieceKind[]]) {
+      const run = runOf(pieces);
+      const { ride, crash } = run;
+      const camera = playbackCamera();
+      const end = ride.time + (crash ? crash.crashEnd + SLOWMO_WINDOW / SLOWMO_SPEED : 0) + 0.8;
+      let last: ReturnType<typeof playbackCamera> extends (...a: never[]) => infer V ? V : never = camera(
+        run,
+        phone,
+        playInsets,
+        cameraFocusOf(playbackAt(ride, crash, 0)),
+        0,
+      );
+      for (let t = 0; t <= end; t += 1 / 60) {
+        last = camera(run, phone, playInsets, cameraFocusOf(playbackAt(ride, crash, t)), t);
+      }
+      const settled = camera(run, phone, playInsets, cameraFocusOf(playbackAt(ride, crash, Infinity)));
+      const probe = ride.samples.at(-1) ?? { x: 0, y: 0 };
+      const a = last.toScreen(probe);
+      const b = settled.toScreen(probe);
+      expect(last.scale).toBe(settled.scale);
+      expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeLessThan(1.5);
     }
   });
 });

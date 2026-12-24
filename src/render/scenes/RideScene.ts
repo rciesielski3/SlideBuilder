@@ -3,6 +3,7 @@ import {
   buildTrack,
   draftSpec,
   entryLevel,
+  evaluateStars,
   freshProgress,
   levelStars,
   needsRagdoll,
@@ -28,8 +29,9 @@ import { dpSize, ratioOf, toDp } from '../utils/density';
 import { Rider } from '../rider';
 import { RideEffects } from '../rideEffects';
 import { Sheet } from '../sheet';
+import { SkipChip } from '../skipChip';
 import type { DebugBanner } from '../debugTypes';
-import { hudText, resultBanners, type Hud } from '../utils/hud';
+import { hudText, resultBanners, starsLit, type Hud } from '../utils/hud';
 import { createRagdollWorker, type RagdollWorkerClient } from '../utils/ragdollWorker';
 import {
   buttonEvent,
@@ -49,6 +51,7 @@ import {
   hitButton,
   hudLayout,
   hudStrips,
+  pillsBounds,
   type HudLayout,
   worldInsets,
   type Button,
@@ -57,7 +60,14 @@ import { prepareRide } from '../utils/prepareRide';
 import { deckFigure, figureAt, rideMotion, type Motion } from '../utils/riderPose';
 import { isTap } from '../utils/tap';
 import type { Bounds } from '../utils/rideEffects';
-import { buildView, cameraFocusOf, playbackCamera, type Size, type ViewTransform } from '../utils/view';
+import {
+  buildView,
+  cameraFocusOf,
+  easeIntoPlayback,
+  playbackCamera,
+  type Size,
+  type ViewTransform,
+} from '../utils/view';
 
 const BUILD_MARGIN_PX = 24;
 const PLAY_MARGIN_PX = 24;
@@ -113,6 +123,10 @@ export class RideScene extends Phaser.Scene {
   private hudKey: readonly unknown[] = [];
   private texts: HudTexts | undefined;
   private gauge: Gauge | undefined;
+  private skip: SkipChip | undefined;
+  // the frame the builder last saw; the ride starts on it
+  private buildFrame: { readonly view: ViewTransform; readonly size: Size } | undefined;
+  private stars: { readonly ride: DraftRun['ride']; readonly earned: number } | undefined;
   private hintTimer: Phaser.Time.TimerEvent | undefined;
   private effects: RideEffects | undefined;
   private view: ViewTransform | undefined;
@@ -173,6 +187,8 @@ export class RideScene extends Phaser.Scene {
     this.cameras.main.setOrigin(0, 0).setZoom(ratioOf(this.scale));
     this.texts = createHudTexts(this.add, ratioOf(this.scale));
     this.gauge = new Gauge(this);
+    this.skip = new SkipChip(this);
+    this.buildFrame = undefined;
 
     this.input.on('pointerdown', this.handlePress);
     this.input.on('pointerup', this.handleTap);
@@ -207,6 +223,8 @@ export class RideScene extends Phaser.Scene {
       this.sheets = undefined;
       this.gauge?.destroy();
       this.gauge = undefined;
+      this.skip?.destroy();
+      this.skip = undefined;
       this.gfx?.destroy();
       this.modal?.destroy();
       this.gfx = undefined;
@@ -264,6 +282,7 @@ export class RideScene extends Phaser.Scene {
     this.effectClock = state.screen === 'playing' ? state.elapsed : this.effectClock + dt;
     effects.update({
       ride: state.run.ride,
+      crash: state.run.crash,
       clock: this.effectClock,
       view,
       bounds: this.bounds,
@@ -432,26 +451,36 @@ export class RideScene extends Phaser.Scene {
       const [start] = nodes;
       if (start) rider.draw(deckFigure(start, view.scale), view);
       this.view = undefined;
+      this.buildFrame = { view, size: screen };
     } else {
       const { nodes, ride, crash } = state.run;
       const settled = needsRagdoll(ride) && !crash ? ride.time : Number.POSITIVE_INFINITY;
       const elapsed = state.screen === 'playing' ? state.elapsed : settled;
       const playback = playbackAt(ride, crash, elapsed, state.run.params.gravity);
       const insets = worldInsets(state.screen, layout, PLAY_MARGIN_PX);
-      const view = this.camera(
+      const followed = this.camera(
         state.run,
         screen,
         insets,
         cameraFocusOf(playback),
         state.screen === 'playing' ? elapsed : undefined,
       );
+      const { buildFrame } = this;
+      const [start] = nodes;
+      const startsOnBuild =
+        state.screen === 'playing' &&
+        buildFrame?.size.width === screen.width &&
+        buildFrame.size.height === screen.height;
+      const view = startsOnBuild && start ? easeIntoPlayback(buildFrame.view, followed, start, elapsed) : followed;
       backdrop.draw(themeId, view, nodes, screen, state.draft.pieces);
       this.view = view;
       const figure = { ride, crash, motion: this.motionOf(ride) };
       rider.draw(figureAt(figure, playback, elapsed, this.holdSeconds, view.scale), view);
     }
-    const hud = hudText(state, this.banners, levelStars(this.app.progress, state.session.level.id));
+    const lit = state.screen === 'playing' ? this.litStars(state) : 0;
+    const hud = hudText(state, this.banners, levelStars(this.app.progress, state.session.level.id), lit);
     this.gauge?.update(hud.speed, layout.gauge);
+    this.skip?.update(state.screen === 'playing', layout.skip);
     const key = [
       state.screen,
       state.session,
@@ -464,10 +493,20 @@ export class RideScene extends Phaser.Scene {
       this.app.progress,
       state.screen === 'score' ? state.evaluation : undefined,
       hud.result?.banners.length,
+      lit,
     ];
     if (sameKey(key, this.hudKey)) return;
     this.hudKey = key;
     this.drawHud(hud, layout, themeId);
+  }
+
+  // the stars light one after another once the ride is over; the evaluation is the one the result will show
+  private litStars(state: Extract<FlowState, { screen: 'playing' }>): number {
+    const { ride } = state.run;
+    if (this.stars?.ride !== ride) {
+      this.stars = { ride, earned: evaluateStars(state.session.level, ride, state.run.score).stars };
+    }
+    return starsLit(state.elapsed - ride.time, this.stars.earned);
   }
 
   private drawHud(hud: Hud, layout: HudLayout, themeId: WorldDef['theme']): void {
@@ -478,7 +517,8 @@ export class RideScene extends Phaser.Scene {
     modal.clear();
     drawStrips(gfx, hudStrips(state.screen, layout));
     const card = cardLayout(screen, safeArea, resultButtons(this.deps.worlds, this.app), hud.result?.banners.length);
-    const pills = state.screen === 'build' ? goalPills(layout.goals, hud.goals) : [];
+    const pills =
+      state.screen === 'score' ? [] : goalPills(state.screen === 'build' ? layout.goals : layout.rideGoals, hud.goals);
     const { context } = state.session;
     const isDimmed = (id: ButtonId): boolean => !isEnabled(id, state.draft, context);
     const pressed = this.pressed !== undefined && !isDimmed(this.pressed) ? this.pressed : undefined;
@@ -487,9 +527,9 @@ export class RideScene extends Phaser.Scene {
     if (state.screen === 'build') {
       drawPanel(gfx, layout.barPanel);
       drawButtons(gfx, [...layout.barButtons, layout.back], look);
-      drawGoalPills(gfx, pills, hud.goals);
       drawCountPill(gfx, layout, hud.full, slide);
     }
+    drawGoalPills(gfx, pills, hud.goals);
     const confirm = this.confirming ? confirmLayout(screen, safeArea) : undefined;
     const icons = this.texts?.update(hud, layout, pills, card, confirm, pressed);
     if (confirm) {
@@ -500,8 +540,10 @@ export class RideScene extends Phaser.Scene {
       drawCard(modal, screen, card, hud.result, state.session.level.stars);
       drawButtons(modal, card.buttons, { ...look, main: card.main }, icons);
     }
-    // while riding only the top strip holds HUD art
-    sheets.hud.bake([gfx], state.screen === 'playing' ? layout.topBar : undefined);
+    // while riding the pills are all the sheet holds, so only they are composited each frame; under the result it holds nothing
+    const crop = state.screen === 'playing' ? pillsBounds(pills) : undefined;
+    if (state.screen === 'score' || (state.screen === 'playing' && !crop)) sheets.hud.hide();
+    else sheets.hud.bake([gfx], crop);
     if (confirm || state.screen === 'score') sheets.modal.bake([modal]);
     else sheets.modal.hide();
   }

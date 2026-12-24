@@ -17,6 +17,7 @@ const MAX_GAP = 16;
 const PADDING = 8;
 const TOP_ROW_HEIGHT = 48;
 const MENU_GAP = 8;
+const SKIP_CHIP = { width: 64, height: 44 } as const;
 const MAX_BANNERS = 2;
 
 export interface Rect extends Point, Size {}
@@ -42,6 +43,10 @@ export interface HudLayout {
   readonly back: Button;
   /** Where the goal pills line up, between the back button and the piece counter. */
   readonly goals: Rect;
+  /** The ride has no back button or counter, so its pills start at the corner. */
+  readonly rideGoals: Rect;
+  /** The skip chip, bottom right; it only shows, a tap anywhere skips. */
+  readonly skip: Rect;
   readonly count: Rect;
   readonly countIcon: Point;
   readonly countText: Point;
@@ -158,6 +163,12 @@ export const hudLayout = (screen: Size, safeArea: Insets, pieces: readonly Piece
     gauge,
     back: { id: 'back', ...header.back },
     goals: { ...header.title, width: count.x - MENU_GAP - header.title.x },
+    rideGoals: { ...header.title, x: safe.left, width: screen.width - safe.left - safe.right },
+    skip: {
+      x: screen.width - safe.right - SKIP_CHIP.width,
+      y: screen.height - safe.bottom - SKIP_CHIP.height,
+      ...SKIP_CHIP,
+    },
     count,
     countIcon: { x: count.x + COUNT_PILL.icon, y: middle },
     countText: { x: count.x + COUNT_PILL.text, y: middle },
@@ -382,11 +393,27 @@ export const buttonLayout = (
   return [...hud.barButtons, hud.back];
 };
 
-// B4-build shows the world behind the goal pills, so building keeps only the bottom bar
-export const hudStrips = (screen: FlowState['screen'], { topBar, bottomBar }: HudLayout): readonly Rect[] =>
-  screen === 'build' ? [bottomBar] : [topBar];
+// B4-build and the ride show the world behind the goal pills, so only building keeps a bar, the bottom one
+export const hudStrips = (screen: FlowState['screen'], { bottomBar }: HudLayout): readonly Rect[] =>
+  screen === 'build' ? [bottomBar] : [];
 
-// the strips are opaque, so the world is fitted between them; the margin is breathing room inside that area
+const PILLS_OUTLINE = 2;
+
+/** The rectangle around a row of pills, outlines included; undefined with no pills. */
+export const pillsBounds = (pills: readonly GoalPill[]): Rect | undefined => {
+  const first = pills[0];
+  const last = pills.at(-1);
+  if (!first || !last) return undefined;
+  return {
+    x: first.rect.x - PILLS_OUTLINE,
+    y: first.rect.y - PILLS_OUTLINE,
+    width: last.rect.x + last.rect.width - first.rect.x + 2 * PILLS_OUTLINE,
+    height: first.rect.height + 2 * PILLS_OUTLINE,
+  };
+};
+
+// the top row stays clear on every screen (the pills and the back button live there), so the frame holds from building to the ride;
+// only the bottom bar is gone once the ride starts, and the camera eases over that difference
 export const worldInsets = (
   screen: FlowState['screen'],
   { safe, topBar, bottomBar }: HudLayout,

@@ -1,9 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEMO_TRACK, rideDraft, type RideResult } from '../core';
+import { DEMO_TRACK, rideDraft, type PieceKind, type Ragdoll, type RideResult } from '../core';
 import { getLocale, setLocale, type Locale } from './locale';
 import { RideEffects, type EffectsFrame } from './rideEffects';
 import { STRINGS } from './strings';
-import { CONFETTI_COUNT, hopCueBonus, hopCueGold, hopCueSize, hopPath, PUFF_CIRCLES } from './utils/rideEffects';
+import {
+  CONFETTI_COUNT,
+  hopCueBonus,
+  hopCueGold,
+  hopCueSize,
+  hopPath,
+  impactOf,
+  PUFF_CIRCLES,
+} from './utils/rideEffects';
 
 vi.mock('phaser', () => ({}));
 const baked = vi.hoisted(() => ({ keys: [] as string[] }));
@@ -96,9 +104,17 @@ const hopBonusShown = hopCueBonus(hop.airtime, hopIndex) ?? 0;
 const crashed = rideDraft({
   pieces: ['straight', 'straight', 'straight', 'straight', 'curve-down', 'straight'],
 })?.ride;
+const runOf = (...pieces: PieceKind[]): NonNullable<ReturnType<typeof rideDraft>> => {
+  const run = rideDraft({ pieces });
+  if (!run?.crash) throw new Error('expected a ride that falls');
+  return run;
+};
+const FLEW = runOf('straight', 'straight', 'straight', 'straight', 'straight', 'curve-down');
+const FELL_AT_FINISH = runOf('straight', 'straight', 'straight', 'straight', 'straight', 'curve-up');
 
-const frame = (ride: RideResult, clock: number, reducedMotion = false): EffectsFrame => ({
+const frame = (ride: RideResult, clock: number, reducedMotion = false, crash?: Ragdoll): EffectsFrame => ({
   ride,
+  crash,
   clock,
   view,
   bounds: BOUNDS,
@@ -108,7 +124,7 @@ const frame = (ride: RideResult, clock: number, reducedMotion = false): EffectsF
 const visible = (sprites: readonly Sprite[], from: number, count: number): number =>
   sprites.slice(from, from + count).filter((s) => s.visible).length;
 
-// pools are created in this order: dust, trail, confetti, then the two cues
+// pools are created in this order: dust, trail, confetti, then the three cues: hop, end of the ride, impact
 const DUST = { from: 0, count: 3 * PUFF_CIRCLES };
 const TRAIL = { from: DUST.count, count: 48 };
 const CONFETTI = { from: DUST.count + TRAIL.count, count: CONFETTI_COUNT };
@@ -214,7 +230,7 @@ describe('RideEffects', () => {
     const { effects, sprites } = setup();
     effects.update(frame(landed, landed.time + 0.3));
     expect(sprites[CUES + 1]?.texture).toContain(STRINGS.dismountCue(50));
-    expect(sprites[CUES + 1]?.texture).toContain('|g');
+    expect(sprites[CUES + 1]?.texture).toContain('|gold');
   });
 
   it('frees its textures when destroyed', () => {
@@ -308,14 +324,14 @@ describe('RideEffects', () => {
     const size = hopCueSize(hopBonusShown);
     const gold = hopCueGold(hopBonusShown);
     expect(baked.keys).toContain(
-      `ride:effects:cue:${STRINGS.hopCue(hopBonusShown)}|${String(size)}|${gold ? 'g' : 'w'}`,
+      `ride:effects:cue:${STRINGS.hopCue(hopBonusShown)}|${String(size)}|${gold ? 'gold' : 'white'}`,
     );
   });
 
   it('bakes the finish cue at the landed size, in yellow, and lives for 2.4 s', () => {
     const { effects, sprites } = setup();
     effects.update(frame(landed, 0));
-    expect(baked.keys).toContain(`ride:effects:cue:${STRINGS.dismountCue(50)}|58|g`);
+    expect(baked.keys).toContain(`ride:effects:cue:${STRINGS.dismountCue(50)}|58|gold`);
     effects.update(frame(landed, landed.time + 2.35));
     expect(sprites[CUES + 1]?.visible).toBe(true);
     effects.update(frame(landed, landed.time + 2.45));
@@ -330,12 +346,67 @@ describe('RideEffects', () => {
     expect(visible(sprites, DUST.from, DUST.count)).toBe(0);
   });
 
-  it('shows neither confetti, finish cue nor final dust when the rider did not land', () => {
+  it('says "Wywrotka!" in white at the start of a fall off the track and not for long', () => {
+    const { effects, sprites } = setup();
+    expect(FLEW.ride.dismount).toBeUndefined();
+    effects.update(frame(FLEW.ride, FLEW.ride.time + 0.3, false, FLEW.crash));
+    expect(sprites[CUES + 1]?.visible).toBe(true);
+    expect(sprites[CUES + 1]?.texture).toContain(`${STRINGS.fellCue}|54|white`);
+    effects.update(frame(FLEW.ride, FLEW.ride.time + 1.45, false, FLEW.crash));
+    expect(sprites[CUES + 1]?.visible).toBe(true);
+    effects.update(frame(FLEW.ride, FLEW.ride.time + 1.55, false, FLEW.crash));
+    expect(sprites[CUES + 1]?.visible).toBe(false);
+  });
+
+  it('says "Meta!" in yellow when the finish was too fast to land but still counts', () => {
+    const { effects, sprites } = setup();
+    expect(FELL_AT_FINISH.ride.outcome).toBe('finished');
+    expect(FELL_AT_FINISH.ride.dismount?.result).toBe('fell');
+    effects.update(frame(FELL_AT_FINISH.ride, FELL_AT_FINISH.ride.time + 0.3, false, FELL_AT_FINISH.crash));
+    expect(sprites[CUES + 1]?.texture).toContain(`${STRINGS.finishCue}|54|gold`);
+    expect(sprites[CUES + 1]?.visible).toBe(true);
+  });
+
+  it('bursts the impact word where the fallen rider first touches the ground, once the ragdoll is known', () => {
+    const { effects, sprites } = setup();
+    const { ride, crash } = FLEW;
+    const hit = crash && impactOf(crash);
+    if (!hit) throw new Error('expected an impact');
+    effects.update(frame(ride, ride.time + hit.t + 0.1));
+    expect(sprites[CUES + 2]?.visible).toBe(false);
+    effects.update(frame(ride, ride.time + hit.t - 0.05, false, crash));
+    expect(sprites[CUES + 2]?.visible).toBe(false);
+    effects.update(frame(ride, ride.time + hit.t + 0.1, false, crash));
+    expect(sprites[CUES + 2]?.visible).toBe(true);
+    expect(sprites[CUES + 2]?.texture).toContain(`${STRINGS.impactCue}|34|burst`);
+    effects.update(frame(ride, ride.time + hit.t + 0.6, false, crash));
+    expect(sprites[CUES + 2]?.visible).toBe(false);
+  });
+
+  it('bakes all the fall words with the ride, so nothing is painted when the rider falls', () => {
+    const { effects } = setup();
+    effects.update(frame(FLEW.ride, 0));
+    const count = baked.keys.length;
+    expect(baked.keys.some((key) => key.includes(`${STRINGS.fellCue}|54|white`))).toBe(true);
+    expect(baked.keys.some((key) => key.includes(`${STRINGS.impactCue}|34|burst`))).toBe(true);
+    effects.update(frame(FLEW.ride, FLEW.ride.time + 0.3, false, FLEW.crash));
+    effects.update(frame(FLEW.ride, FLEW.ride.time + 0.9, false, FLEW.crash));
+    expect(baked.keys).toHaveLength(count);
+  });
+
+  it('shows no fall words on a ride that stays on its feet or stalls', () => {
+    const { effects, sprites } = setup();
+    effects.update(frame(landed, landed.time + 0.2));
+    expect(baked.keys.some((key) => key.includes('|burst'))).toBe(false);
+    expect(sprites[CUES + 2]?.visible).toBe(false);
+  });
+
+  it('shows neither confetti, landing cue nor final dust when the rider did not land', () => {
     if (!crashed || crashed.dismount?.result === 'landed') throw new Error('expected a ride without a landing');
     const { effects, sprites } = setup();
     effects.update(frame(crashed, crashed.time + 0.3));
     expect(visible(sprites, CONFETTI.from, CONFETTI.count)).toBe(0);
-    expect(sprites[CUES + 1]?.visible).toBe(false);
+    expect(sprites[CUES + 1]?.texture).not.toContain(STRINGS.dismountCue(50));
     expect(visible(sprites, DUST.from, DUST.count)).toBe(0);
   });
 
@@ -375,6 +446,16 @@ describe('RideEffects', () => {
     expect(getLocale()).toBe(locale);
     expect(baked.keys.some((key) => key.includes(`Hop! +${String(hopBonusShown)}|`))).toBe(true);
     expect(baked.keys.some((key) => key.includes(`${finish}|`))).toBe(true);
+  });
+
+  it('bakes the fall words in English', () => {
+    setLocale('en');
+    const { effects } = setup();
+    effects.update(frame(FLEW.ride, 0));
+    effects.update(frame(FELL_AT_FINISH.ride, 0));
+    expect(baked.keys.some((key) => key.includes('Wipeout!|'))).toBe(true);
+    expect(baked.keys.some((key) => key.includes('Finish!|'))).toBe(true);
+    expect(baked.keys.some((key) => key.includes('BAM!|'))).toBe(true);
   });
 
   it('bakes the texts of the next ride before it plays', () => {

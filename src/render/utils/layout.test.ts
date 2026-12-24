@@ -21,6 +21,7 @@ import {
   MIN_INSET,
   MIN_TARGET,
   PILL_CHAR,
+  pillsBounds,
   RIDE_GAP,
   TIGHT_BUTTON_SIZE,
   worldInsets,
@@ -155,6 +156,24 @@ describe.each(cases)('HUD on a $width x $height screen with insets $safe', ({ wi
     }
   });
 
+  it('puts the ride goal pills in the top left corner and the skip chip in the bottom right, inside the safe area', () => {
+    expect(hud.rideGoals.x).toBe(hud.safe.left);
+    expect(contains(inSafeArea, hud.skip)).toBe(true);
+    expect(hud.skip.x + hud.skip.width).toBe(inSafeArea.x + inSafeArea.width);
+    expect(hud.skip.y + hud.skip.height).toBe(inSafeArea.y + inSafeArea.height);
+    expect(overlap(hud.skip, hud.gauge)).toBe(false);
+    const pills = goalPills(hud.rideGoals, [
+      { goal: { type: 'finish' }, chip: '' },
+      { goal: { type: 'minHops' }, chip: '×12' },
+      { goal: { type: 'minScore' }, chip: '9999' },
+    ]);
+    const bounds = pillsBounds(pills);
+    for (const pill of pills) expect(contains(inSafeArea, pill.rect)).toBe(true);
+    expect(bounds && contains(bounds, pills[0]?.rect ?? hud.skip)).toBe(true);
+    expect(bounds && overlap(bounds, hud.skip)).toBe(false);
+    expect(bounds && overlap(bounds, hud.gauge)).toBe(false);
+  });
+
   const worldOf = (screen: 'build' | 'playing' | 'score'): Rect => {
     const { top, right, bottom, left } = worldInsets(screen, hud, 16);
     return { x: left, y: top, width: width - left - right, height: height - top - bottom };
@@ -167,10 +186,14 @@ describe.each(cases)('HUD on a $width x $height screen with insets $safe', ({ wi
     for (const strip of hudStrips(screen, hud)) expect(overlap(world, strip)).toBe(false);
   });
 
-  it('reserves the bottom bar only on the build screen, without moving the camera from ride to score', () => {
+  it('draws a bar only while building: the world fills the screen on the ride and under the result', () => {
     expect(hudStrips('build', hud)).toEqual([hud.bottomBar]);
-    expect(hudStrips('playing', hud)).toEqual([hud.topBar]);
-    expect(hudStrips('score', hud)).toEqual([hud.topBar]);
+    expect(hudStrips('playing', hud)).toEqual([]);
+    expect(hudStrips('score', hud)).toEqual([]);
+  });
+
+  it('keeps the top inset the same on every screen and reserves the bottom bar only while building', () => {
+    expect(worldInsets('playing', hud, 16).top).toBe(worldInsets('build', hud, 16).top);
     expect(worldOf('score')).toEqual(worldOf('playing'));
     const bottomEdge = (world: Rect): number => world.y + world.height;
     expect(bottomEdge(worldOf('playing'))).toBe(height - Math.max(MIN_INSET, safe.bottom) - 16);
@@ -281,8 +304,8 @@ describe.each(cases)('HUD on a $width x $height screen with insets $safe', ({ wi
   it('lines the goal pills up between Back and the counter, star first, apart from each other', () => {
     const views = [
       { goal: { type: 'finish' }, chip: '' },
-      { goal: { type: 'minTopSpeed' }, chip: '28' },
-      { goal: { type: 'minScore' }, chip: '265' },
+      { goal: { type: 'minHops' }, chip: '×12' },
+      { goal: { type: 'minScore' }, chip: '9999' },
     ];
     const pills = goalPills(hud.goals, views);
     pills.forEach((pill, i) => {

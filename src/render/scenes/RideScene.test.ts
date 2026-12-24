@@ -2,9 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { freshProgress, needsRagdoll, rideDraft, type Progress } from '../../core';
 import { STRINGS } from '../strings';
 import { TEST_WORLD } from '../testFixtures';
-import { hudLayout, type Button } from '../utils/layout';
+import { hudLayout, type Button, type Rect } from '../utils/layout';
 import { DRAW_ORDER, type Figure, type Parts } from '../utils/riderPose';
 import { TAP_SLOP_PX } from '../utils/tap';
+import type { ViewTransform } from '../utils/view';
 import { runRagdollTask, type RagdollWorkerRequest, type RagdollWorkerResponse } from '../workers/ragdollTask';
 import { HINT_EVENT, RideScene, type SceneDeps } from './RideScene';
 
@@ -115,7 +116,7 @@ vi.mock('../backdrop', () => ({
   },
 }));
 const effects = vi.hoisted(() => ({
-  frames: [] as ({ ride: { time: number }; clock: number; reducedMotion: boolean } | undefined)[],
+  frames: [] as ({ ride: { time: number }; crash?: unknown; clock: number; reducedMotion: boolean } | undefined)[],
   destroyed: 0,
 }));
 vi.mock('../rideEffects', () => ({
@@ -157,6 +158,21 @@ vi.mock('../sheet', () => ({
       readonly name: string,
     ) {
       sheets.push(this);
+    }
+  },
+}));
+const chips = vi.hoisted(() => [] as { visible: boolean; area: unknown }[]);
+vi.mock('../skipChip', () => ({
+  SkipChip: class {
+    visible = false;
+    area: unknown;
+    destroy = vi.fn();
+    constructor() {
+      chips.push(this);
+    }
+    update(visible: boolean, area: unknown): void {
+      this.visible = visible;
+      this.area = area;
     }
   },
 }));
@@ -410,17 +426,108 @@ describe('RideScene', () => {
     expect(sheetNamed('modal')?.visible).toBe(true);
   });
 
-  it('crops the HUD sheet to the top bar while riding and shows it whole while building and on the result', () => {
+  it('crops the HUD sheet to the goal pills while riding, shows it whole while building and hides it on the result', () => {
     const scene = start();
-    const { topBar } = hudLayout({ width: 844, height: 390 }, insets);
+    const layout = hudLayout({ width: 844, height: 390 }, insets);
     expect(sheetNamed('hud')?.crop).toBeUndefined();
     tap(scene, 'straight', 'ride');
-    expect(sheetNamed('hud')?.crop).toEqual(topBar);
+    const crop = sheetNamed('hud')?.crop as Rect | undefined;
+    expect(crop).toBeDefined();
+    expect(crop?.x).toBeLessThanOrEqual(layout.rideGoals.x);
+    expect(crop?.y).toBeLessThanOrEqual(layout.rideGoals.y);
+    expect(crop?.height).toBeLessThan(layout.topBar.height);
+    expect(crop?.width).toBeLessThan(layout.rideGoals.width);
     skip(scene);
-    expect(sheetNamed('hud')?.crop).toBeUndefined();
+    expect(sheetNamed('hud')?.visible).toBe(false);
+    for (let i = 0; i < 40; i += 1) frame(scene);
     tap(scene, 'build');
     expect(sheetNamed('hud')?.crop).toBeUndefined();
     expect(sheetNamed('hud')?.visible).toBe(true);
+  });
+
+  it('shows the skip chip in the bottom right corner on every ride phase and nowhere else', () => {
+    const scene = start();
+    const layout = hudLayout({ width: 844, height: 390 }, insets);
+    const chip = (): (typeof chips)[number] | undefined => chips.at(-1);
+    expect(chip()?.visible).toBe(false);
+    tap(scene, 'straight', 'ride');
+    expect(chip()).toMatchObject({ visible: true, area: layout.skip });
+    for (let i = 0; i < 20; i += 1) frame(scene);
+    expect(chip()?.visible).toBe(true);
+    skip(scene);
+    expect(chip()?.visible).toBe(false);
+  });
+
+  it('keeps the skip chip through the slow motion of a fall, publishes no button for it and lets a tap on it skip', async () => {
+    const draft = rideDraft({ pieces: [...FELL_PIECES] });
+    if (!draft) throw new Error('expected a ride draft');
+    const scene = start();
+    const layout = hudLayout({ width: 844, height: 390 }, insets);
+    tap(scene, ...FELL_PIECES, 'ride');
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    let slowMotionFrames = 0;
+    const screenNow = (): string | undefined => publishState.mock.lastCall?.[0].screen;
+    for (let i = 0; i < 400 && screenNow() === 'playing'; i += 1) {
+      scene.update(0, 50);
+      if (screenNow() !== 'playing') break;
+      expect(chips.at(-1)?.visible).toBe(true);
+      expect(published()).toEqual([]);
+      if ((lastFrame()?.clock ?? 0) > draft.ride.time) slowMotionFrames += 1;
+    }
+    expect(slowMotionFrames).toBeGreaterThan(2);
+    const centre = { x: layout.skip.x + layout.skip.width / 2, y: layout.skip.y + layout.skip.height / 2 };
+    scene.input.emit('pointerup', { ...centre, wasCanceled: false, getDistance: () => 0 });
+    expect(publishState.mock.lastCall?.[0].screen).toBe('score');
+    expect(chips.at(-1)?.visible).toBe(false);
+  });
+
+  it('lights no goal star before the ride ends and lights the earned one only after it, baking once for it', () => {
+    const draft = rideDraft({ pieces: ['straight'] });
+    if (!draft) throw new Error('expected a ride draft');
+    const scene = start();
+    const earned = (): boolean[] | undefined =>
+      (draw.drawGoalPills.mock.lastCall?.[2] as { earned: boolean }[] | undefined)?.map((g) => g.earned);
+    tap(scene, 'straight', 'ride');
+    scene.update(0, (draft.ride.time - 0.1) * 1000);
+    expect(earned()).toEqual([false, false, false]);
+    const before = hudBakes();
+    scene.update(0, 20);
+    expect(hudBakes()).toBe(before);
+    scene.update(0, 150);
+    expect(earned()).toEqual([true, false, false]);
+    expect(hudBakes()).toBe(before + 1);
+    scene.update(0, 20);
+    expect(hudBakes()).toBe(before + 1);
+  });
+
+  it('starts the ride on the frame the builder last saw and settles into the camera within half a second', () => {
+    const scene = start();
+    const drawn = (): ViewTransform => backdrops.at(-1)?.draw.mock.lastCall?.[1] as ViewTransform;
+    const probe = { x: 3, y: 1 };
+    tap(scene, 'straight', 'straight', 'straight');
+    scene.update(0, 16);
+    const built = { at: drawn().toScreen(probe), scale: drawn().scale };
+    tap(scene, 'ride');
+    scene.update(0, 1);
+    const first = drawn().toScreen(probe);
+    expect(Math.hypot(first.x - built.at.x, first.y - built.at.y)).toBeLessThan(1);
+    expect(drawn().scale).toBeCloseTo(built.scale, 2);
+    scene.update(0, 600);
+    const settled = drawn().toScreen(probe);
+    expect(Math.hypot(settled.x - built.at.x, settled.y - built.at.y)).toBeGreaterThan(20);
+  });
+
+  it('hands the effects the ragdoll once the worker has answered', async () => {
+    const scene = start();
+    tap(scene, ...FELL_PIECES, 'ride');
+    expect(effects.frames.at(-1)?.crash).toBeUndefined();
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    scene.update(0, 16);
+    expect(effects.frames.at(-1)?.crash).toBeDefined();
   });
 
   it('bakes the HUD again after a lost WebGL context', () => {
@@ -872,7 +979,7 @@ describe('RideScene', () => {
     scene.update(0, 16);
     expect(gauge()?.shown).toBeGreaterThanOrEqual(0);
     expect(gauge()?.area).toEqual(hudLayout({ width: 844, height: 390 }, insets).gauge);
-    expect(onScreen()).toEqual([]);
+    expect(onScreen()).toEqual(['×1', '300']);
     expect(draw.drawCard).not.toHaveBeenCalled();
     scene.input.emit('pointerup', { x: 1, y: 1, wasCanceled: false, getDistance: () => 0 });
     expect(draw.drawCard).toHaveBeenCalled();

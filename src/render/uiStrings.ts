@@ -26,6 +26,9 @@ export const UI_STRINGS = {
   speedUnit: entry('km/h', 'km/h'),
   hopCue: entry('Hop! +{bonus}', 'Hop! +{bonus}'),
   dismountCue: entry('Na nogi! +{bonus}', 'On your feet! +{bonus}'),
+  fellCue: entry('Wywrotka!', 'Wipeout!'),
+  finishCue: entry('Meta!', 'Finish!'),
+  impactCue: entry('ŁUP!', 'BAM!'),
   'goal.finish': entry('Dojedź do mety', 'Reach the finish'),
   'goal.minHops': entry(
     { one: 'Zrób {n} hop', few: 'Zrób {n} hopy', many: 'Zrób {n} hopów' },

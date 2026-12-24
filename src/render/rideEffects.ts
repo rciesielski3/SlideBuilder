@@ -1,19 +1,23 @@
 import type * as Phaser from 'phaser';
-import { dismountBonus, RIDER_HEIGHT, type Point, type RideResult } from '../core';
+import { dismountBonus, needsRagdoll, RIDER_HEIGHT, type Point, type Ragdoll, type RideResult } from '../core';
 import { addCanvasTexture, sceneKey } from './canvasTexture';
 import { STRINGS } from './strings';
 import { CONFETTI_COLOURS, css, FONT_FAMILY, PALETTE } from './theme';
 import { ratioOf } from './utils/density';
 import {
   clampCentre,
+  BURST,
   CONFETTI_COUNT,
   confettiAt,
   cueAt,
+  FALL_CUE,
   HOP_CUE,
   hopCueBonus,
   hopCueGold,
   hopCueSize,
   hopPath,
+  IMPACT_CUE,
+  impactOf,
   LANDED_CUE,
   PUFF_CIRCLES,
   PUFF_LIFE,
@@ -23,6 +27,7 @@ import {
   type CueFrame,
   type Disc,
   type HopPath,
+  type Impact,
   type Piece,
 } from './utils/rideEffects';
 import type { ViewTransform } from './utils/view';
@@ -44,6 +49,8 @@ export interface EffectsFrame {
   readonly ride: RideResult;
   /** Seconds since the start of the ride; keeps running after the ride ends so a finish can play out. */
   readonly clock: number;
+  /** Undefined until the ragdoll worker has answered, and for rides that never fall. */
+  readonly crash: Ragdoll | undefined;
   readonly view: ViewTransform;
   /** Screen area, in dp, the cues must stay inside. */
   readonly bounds: Bounds;
@@ -74,13 +81,21 @@ interface Baked {
   readonly height: number;
 }
 
+type Tone = 'white' | 'gold' | 'burst';
+
+interface EndCue {
+  readonly key: string;
+  readonly life: number;
+}
+
 interface Parts {
   readonly ratio: number;
   readonly dust: Pool;
   readonly trail: Pool;
   readonly confetti: Pool;
   readonly hopCue: CueSprite;
-  readonly finishCue: CueSprite;
+  readonly endCue: CueSprite;
+  readonly impactCue: CueSprite;
 }
 
 const paintDisc = (ctx: CanvasRenderingContext2D): void => {
@@ -99,13 +114,44 @@ const paintPiece = (ctx: CanvasRenderingContext2D): void => {
 
 const fontOf = (size: number): string => `bold ${String(size)}px ${FONT_FAMILY}`;
 
-const cueKey = (text: string, size: number, gold: boolean): string => `${text}|${String(size)}|${gold ? 'g' : 'w'}`;
+const cueKey = (text: string, size: number, tone: Tone): string => `${text}|${String(size)}|${tone}`;
+
+const toneOf = (gold: boolean): Tone => (gold ? 'gold' : 'white');
+
+// the word that closes the ride: standing on the feet, or the fall that follows a too fast finish or a flight off the track
+const endWord = (ride: RideResult): { text: string; size: number; tone: Tone; life: number } | undefined => {
+  if (ride.dismount?.result === 'landed') {
+    const bonus = dismountBonus(ride);
+    return bonus > 0
+      ? { text: STRINGS.dismountCue(bonus), size: LANDED_CUE.size, tone: 'gold', life: LANDED_CUE.life }
+      : undefined;
+  }
+  if (!needsRagdoll(ride)) return undefined;
+  return ride.dismount
+    ? { text: STRINGS.finishCue, size: FALL_CUE.size, tone: 'gold', life: FALL_CUE.life }
+    : { text: STRINGS.fellCue, size: FALL_CUE.size, tone: 'white', life: FALL_CUE.life };
+};
+
+const burstPoints = (size: number): Point[] =>
+  Array.from({ length: BURST.points }, (_, i) => {
+    const angle = (i * 2 * Math.PI) / BURST.points;
+    const radius = size * BURST.reach * (i % 2 === 0 ? 1 : BURST.inner);
+    return { x: Math.cos(angle) * radius * BURST.stretch, y: Math.sin(angle) * radius };
+  });
 
 /** Hop trail, landing dust, confetti and the floating cues; every sprite is pooled and drawn from baked textures. */
 export class RideEffects {
   private parts: Parts | undefined;
   private paths: { readonly ride: RideResult; readonly byHop: (HopPath | undefined)[] } | undefined;
-  private baked: { readonly ride: RideResult; readonly keys: Map<string, Baked> } | undefined;
+  private baked:
+    | {
+        readonly ride: RideResult;
+        readonly keys: Map<string, Baked>;
+        readonly end: EndCue | undefined;
+        readonly impactKey: string | undefined;
+      }
+    | undefined;
+  private impact: { readonly crash: Ragdoll; readonly at: Impact | undefined } | undefined;
   private readonly cue: CueFrame = { alpha: 1, rise: 0, scale: 1 };
   private readonly disc: Disc = { x: 0, y: 0, radius: 0 };
   private readonly piece: Piece = { x: 0, y: 0, angle: 0 };
@@ -125,7 +171,7 @@ export class RideEffects {
       return;
     }
     const parts = this.prepare();
-    const { ride, clock, view, reducedMotion } = frame;
+    const { ride, crash, clock, view, reducedMotion } = frame;
     if (this.paths?.ride !== ride) this.paths = { ride, byHop: [] };
     if (this.baked?.ride !== ride) this.bake(ride);
     const origin = view.toScreen(ORIGIN);
@@ -160,12 +206,12 @@ export class RideEffects {
 
     const landed = ride.dismount?.result === 'landed';
     const last = ride.samples.at(-1);
-    const sinceLanding = clock - ride.time;
+    const sinceEnd = clock - ride.time;
     if (landed && last) {
-      if (sinceLanding >= 0 && sinceLanding <= PUFF_LIFE && puffs < PUFF_SLOTS) {
-        this.puff(parts, puffs++, this.sx(last.x), this.sy(last.y), sinceLanding);
+      if (sinceEnd >= 0 && sinceEnd <= PUFF_LIFE && puffs < PUFF_SLOTS) {
+        this.puff(parts, puffs++, this.sx(last.x), this.sy(last.y), sinceEnd);
       }
-      this.confetti(parts, sinceLanding, this.sx(last.x), this.sy(last.y), reducedMotion);
+      this.confetti(parts, sinceEnd, this.sx(last.x), this.sy(last.y), reducedMotion);
     } else parts.confetti.show(0);
     parts.dust.show(puffs * PUFF_CIRCLES);
 
@@ -175,24 +221,20 @@ export class RideEffects {
       const path = this.pathOf(ride, cueHop);
       this.placeCue(
         parts.hopCue,
-        cueKey(STRINGS.hopCue(bonus), hopCueSize(bonus), hopCueGold(bonus)),
+        cueKey(STRINGS.hopCue(bonus), hopCueSize(bonus), toneOf(hopCueGold(bonus))),
         HOP_CUE.life,
         clock - hop.landingT,
         path.landing,
         frame,
       );
     } else this.hideCue(parts.hopCue);
-    const finish = dismountBonus(ride);
-    if (landed && finish > 0 && last) {
-      this.placeCue(
-        parts.finishCue,
-        cueKey(STRINGS.dismountCue(finish), LANDED_CUE.size, true),
-        LANDED_CUE.life,
-        sinceLanding,
-        last,
-        frame,
-      );
-    } else this.hideCue(parts.finishCue);
+    const { end, impactKey } = this.baked ?? {};
+    if (end && last) this.placeCue(parts.endCue, end.key, end.life, sinceEnd, last, frame);
+    else this.hideCue(parts.endCue);
+    const impact = crash && impactKey ? this.impactAt(crash) : undefined;
+    if (impact && impactKey) {
+      this.placeCue(parts.impactCue, impactKey, IMPACT_CUE.life, sinceEnd - impact.t, impact, frame);
+    } else this.hideCue(parts.impactCue);
   }
 
   destroy(): void {
@@ -200,12 +242,17 @@ export class RideEffects {
     const { parts } = this;
     if (!parts) return;
     for (const pool of [parts.dust, parts.trail, parts.confetti]) for (const image of pool.images) image.destroy();
-    parts.hopCue.image.destroy();
-    parts.finishCue.image.destroy();
+    for (const cue of [parts.hopCue, parts.endCue, parts.impactCue]) cue.image.destroy();
     this.scene.textures.remove(this.key('disc'));
     this.scene.textures.remove(this.key('piece'));
     this.parts = undefined;
     this.paths = undefined;
+    this.impact = undefined;
+  }
+
+  private impactAt(crash: Ragdoll): Impact | undefined {
+    if (this.impact?.crash !== crash) this.impact = { crash, at: impactOf(crash) };
+    return this.impact.at;
   }
 
   private pathOf(ride: RideResult, index: number): HopPath {
@@ -290,8 +337,7 @@ export class RideEffects {
     const { parts } = this;
     if (!parts) return;
     for (const pool of [parts.dust, parts.trail, parts.confetti]) pool.show(0);
-    this.hideCue(parts.hopCue);
-    this.hideCue(parts.finishCue);
+    for (const cue of [parts.hopCue, parts.endCue, parts.impactCue]) this.hideCue(cue);
   }
 
   private textureKey(key: string): string {
@@ -301,8 +347,7 @@ export class RideEffects {
   private dropCues(): void {
     const { parts } = this;
     if (parts) {
-      parts.hopCue.key = '';
-      parts.finishCue.key = '';
+      for (const cue of [parts.hopCue, parts.endCue, parts.impactCue]) cue.key = '';
     }
     for (const key of this.baked?.keys.keys() ?? []) this.scene.textures.remove(this.textureKey(key));
     this.baked = undefined;
@@ -312,27 +357,37 @@ export class RideEffects {
   private bake(ride: RideResult): void {
     this.dropCues();
     const keys = new Map<string, Baked>();
-    this.baked = { ride, keys };
     const ratio = ratioOf(this.scene.scale);
-    const words: { text: string; size: number; gold: boolean }[] = [];
+    const words: { text: string; size: number; tone: Tone }[] = [];
     ride.hops.forEach((hop, index) => {
       const bonus = hopCueBonus(hop.airtime, index);
       if (bonus !== undefined)
-        words.push({ text: STRINGS.hopCue(bonus), size: hopCueSize(bonus), gold: hopCueGold(bonus) });
+        words.push({ text: STRINGS.hopCue(bonus), size: hopCueSize(bonus), tone: toneOf(hopCueGold(bonus)) });
     });
-    const finish = dismountBonus(ride);
-    if (ride.dismount?.result === 'landed' && finish > 0) {
-      words.push({ text: STRINGS.dismountCue(finish), size: LANDED_CUE.size, gold: true });
-    }
+    const closing = endWord(ride);
+    if (closing) words.push(closing);
+    const impact = needsRagdoll(ride)
+      ? { text: STRINGS.impactCue, size: IMPACT_CUE.size, tone: 'burst' as const }
+      : undefined;
+    if (impact) words.push(impact);
+    this.baked = {
+      ride,
+      keys,
+      end: closing && { key: cueKey(closing.text, closing.size, closing.tone), life: closing.life },
+      impactKey: impact && cueKey(impact.text, impact.size, impact.tone),
+    };
     const probe = document.createElement('canvas').getContext('2d');
     if (!probe) throw new Error('2d canvas is unavailable');
-    for (const { text, size, gold } of words) {
-      const key = cueKey(text, size, gold);
+    for (const { text, size, tone } of words) {
+      const key = cueKey(text, size, tone);
       if (keys.has(key)) continue;
       probe.font = fontOf(size);
-      const stroke = size * STROKE_SHARE;
-      const width = Math.ceil(probe.measureText(text).width + stroke * 2);
-      const height = Math.ceil(size * 1.4 + stroke * 2);
+      const burst = tone === 'burst';
+      const stroke = burst ? BURST.line : size * STROKE_SHARE;
+      const width = Math.ceil(
+        burst ? size * BURST.reach * 2 * BURST.stretch + stroke * 2 : probe.measureText(text).width + stroke * 2,
+      );
+      const height = Math.ceil(burst ? size * BURST.reach * 2 + stroke * 2 : size * 1.4 + stroke * 2);
       keys.set(key, { width: width * ratio, height: height * ratio });
       addCanvasTexture(
         this.scene,
@@ -346,7 +401,21 @@ export class RideEffects {
           ctx.lineJoin = 'round';
           ctx.lineWidth = stroke;
           ctx.strokeStyle = css(PALETTE.ink);
-          ctx.fillStyle = css(gold ? PALETTE.star : PALETTE.surface);
+          if (burst) {
+            ctx.beginPath();
+            burstPoints(size).forEach(({ x, y }, i) => {
+              if (i === 0) ctx.moveTo(width / 2 + x, height / 2 + y);
+              else ctx.lineTo(width / 2 + x, height / 2 + y);
+            });
+            ctx.closePath();
+            ctx.fillStyle = css(PALETTE.star);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = css(PALETTE.ink);
+            ctx.fillText(text, width / 2, height / 2);
+            return;
+          }
+          ctx.fillStyle = css(tone === 'gold' ? PALETTE.star : PALETTE.surface);
           ctx.strokeText(text, width / 2, height / 2);
           ctx.fillText(text, width / 2, height / 2);
         },
@@ -399,7 +468,8 @@ export class RideEffects {
         1 / ratio,
       ),
       hopCue: cue(),
-      finishCue: cue(),
+      endCue: cue(),
+      impactCue: cue(),
     };
     return this.parts;
   }

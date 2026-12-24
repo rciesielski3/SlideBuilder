@@ -82,6 +82,15 @@ export const STRINGS = {
   get speedUnit(): string {
     return t('speedUnit');
   },
+  get fellCue(): string {
+    return t('fellCue');
+  },
+  get finishCue(): string {
+    return t('finishCue');
+  },
+  get impactCue(): string {
+    return t('impactCue');
+  },
   starCount: (stars: number, max: number): string => `${String(stars)}/${String(max)}`,
   hopCue: (bonus: number): string => t('hopCue', { bonus }),
   dismountCue: (bonus: number): string => t('dismountCue', { bonus }),
