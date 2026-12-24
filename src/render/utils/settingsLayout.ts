@@ -52,7 +52,8 @@ export interface SettingsLayout {
 export const settingsLayout = (screen: Size, safeArea: Insets): SettingsLayout => {
   const { header, panel, narrow } = panelLayout(screen, safeArea);
   const [language = panel, about = panel] = panelRows(panel, 2, narrow ? 1 : 2);
-  const [resetColumn = panel, versionColumn = panel] = panelRows(panel, 2);
+  // right column: the dialog's deleting button is on the left, so a double tap on Reset cannot reach it
+  const [versionColumn = panel, resetColumn = panel] = panelRows(panel, 2);
   const line = { y: about.y + ROW.height + RESET.above, height: RESET.height };
   const reset = { ...resetColumn, ...line };
   return {

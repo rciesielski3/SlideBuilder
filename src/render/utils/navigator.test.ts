@@ -89,10 +89,11 @@ describe('navigator', () => {
   });
 
   it('clears and saves the progress after the confirmation, keeping the purchases', () => {
-    const { nav, saveProgress } = setup(played);
+    const { nav, saveProgress, pickLanguage } = setup(played);
     nav.dispatch({ type: 'settings' });
     nav.dispatch({ type: 'askReset' });
     expect(nav.dispatch({ type: 'reset' })).toBe(true);
+    expect(pickLanguage).not.toHaveBeenCalled();
     const cleared = { ...freshProgress(), keyUnlocked: ['skin:hoodie'], packs: ['keys_1'] };
     expect(nav.progress()).toEqual(cleared);
     expect(saveProgress.mock.calls).toEqual([[cleared]]);

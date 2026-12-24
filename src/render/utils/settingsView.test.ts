@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { freshProgress, type Progress } from '../../core';
 import { setLocale, type Locale } from '../locale';
 import { TEST_WORLD } from '../testFixtures';
@@ -6,8 +6,9 @@ import { UI } from '../theme';
 import { centre } from '../ui/items';
 import type { MenuItem, MenuView } from '../ui/types';
 import { MIN_TARGET, type Rect } from './layout';
-import type { MenuState } from './menuFlow';
+import type { MenuEvent, MenuState } from './menuFlow';
 import { activeLayer, layerTexts, menuView, tapEvent } from './menuView';
+import { createNavigator, type Navigator } from './navigator';
 import type { Size } from './view';
 
 const none = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -16,7 +17,28 @@ const SCREENS = [
   { name: '640x360 notched', size: { width: 640, height: 360 }, safe: { top: 24, right: 0, bottom: 16, left: 48 } },
   { name: '568x320 notched', size: { width: 568, height: 320 }, safe: { top: 0, right: 59, bottom: 21, left: 59 } },
   { name: '844x390', size: { width: 844, height: 390 }, safe: none },
+  { name: '844x390 notched', size: { width: 844, height: 390 }, safe: { top: 24, right: 0, bottom: 16, left: 48 } },
 ] as const;
+const OTHER_SIZES = [
+  { width: 390, height: 844 },
+  { width: 412, height: 915 },
+  { width: 863, height: 360 },
+  { width: 915, height: 412 },
+  { width: 2400, height: 1080 },
+  { width: 568, height: 320 },
+];
+const INSETS = [
+  none,
+  { top: 24, right: 0, bottom: 16, left: 48 },
+  { top: 0, right: 59, bottom: 21, left: 59 },
+  { top: 24, right: 48, bottom: 0, left: 0 },
+];
+const TAP_SCREENS = [
+  ...SCREENS,
+  ...[...OTHER_SIZES, { width: 640, height: 360 }, { width: 844, height: 390 }].flatMap((size) =>
+    INSETS.map((safe) => ({ name: `${String(size.width)}x${String(size.height)}`, size, safe })),
+  ),
+];
 const SETTINGS: MenuState = { screen: 'settings', confirmingReset: false };
 const ASKING: MenuState = { screen: 'settings', confirmingReset: true };
 const STATES: readonly MenuState[] = [
@@ -97,6 +119,48 @@ describe('reset question', () => {
   ])('counts the real stars in %s for %j', (locale, stars, expected) => {
     setLocale(locale);
     expect(texts(viewOf(ASKING, SCREENS[0], starred(stars)))).toContain(expected);
+  });
+});
+
+describe('a double tap on the reset button', () => {
+  const overlap = (a: Rect, b: Rect): boolean =>
+    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+  it.each(TAP_SCREENS)('cannot reach the deleting button on $name with insets $safe', (screen) => {
+    const opener = find(viewOf(SETTINGS, screen), 'reset').rect;
+    const confirm = find(viewOf(ASKING, screen), 'reset:confirm').rect;
+    expect(overlap(opener, confirm)).toBe(false);
+  });
+});
+
+describe('every control on the way to the settings and on their screens', () => {
+  const settings: MenuEvent[] = [{ type: 'settings' }];
+  const about: MenuEvent[] = [...settings, { type: 'about' }];
+  const paths: readonly (readonly [string, readonly MenuEvent[]])[] = [
+    ['home', []],
+    ['settings', settings],
+    ['reset question', [...settings, { type: 'askReset' }]],
+    ['about', about],
+    ['privacy', [...about, { type: 'page', page: 'privacy' }]],
+    ['licences', [...about, { type: 'page', page: 'licences' }]],
+  ];
+
+  const navigatorAt = (path: readonly MenuEvent[]): Navigator => {
+    const nav = createNavigator({
+      worlds: [TEST_WORLD],
+      progress: freshProgress(),
+      show: vi.fn(),
+      pickLanguage: vi.fn(),
+      saveProgress: vi.fn(),
+    });
+    for (const event of path) nav.dispatch(event);
+    return nav;
+  };
+
+  it.each(paths)('does something on %s', (_name, path) => {
+    const events = activeLayer(viewOf(navigatorAt(path).state())).items.flatMap(({ event }) => (event ? [event] : []));
+    expect(events.length).toBeGreaterThan(0);
+    for (const event of events) expect(navigatorAt(path).dispatch(event), JSON.stringify(event)).toBe(true);
   });
 });
 
