@@ -36,8 +36,6 @@ export const PALETTE = {
   near: 0xff9d1a,
   full: 0xffd9b8,
   check: 0x17854a,
-  // painted with the saturation blend it takes the colour out of whatever is under it
-  neutral: 0x808080,
 } as const;
 
 // sizes shared by the drawn UI; dp, like the layout

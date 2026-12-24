@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { themeOf, type Theme } from '../content/themes';
 import themesJson from '../content/themes.json';
 import { WORLDS } from '../content/worlds';
-import { paintPlane } from './paintBackdrop';
+import { paintPlane, paintProps, paintSun, paintTower, paintTrackFront } from './paintBackdrop';
 import { BARRIERS, HORIZONS, paintFence, paintReflection, PROPS, TREES } from './paintScenery';
-import { PLANES, type PlaneId } from './utils/planes';
+import { PLANES, sunCentre, type PlaneId } from './utils/planes';
+import { towerBox } from './utils/tower';
 
 type Call = readonly [string, ...number[]];
 
@@ -56,7 +57,7 @@ const lake = WORLDS.map((w) => themeOf(w.theme)).find((t) => HORIZONS[t.horizon]
 describe('trees and props', () => {
   const { width, height } = plane('fence');
 
-  it.each(WORLDS.map((w) => w.theme))('are not clipped by the tile of theme %s', (id) => {
+  it.each(Object.keys(themesJson))('are not clipped by the tile of theme %s', (id) => {
     const theme = themeOf(id);
     const bare = { ...theme, barrier: 'picket' as const };
     const { left, right, top } = extent(record(paintFence(bare, width, height)));
@@ -175,5 +176,160 @@ describe('scenery elements', () => {
     const calls = PLANES.filter((spec) => spec.id !== 'stage').flatMap((spec) => record(paintPlane(theme, spec)));
     if (reflection) calls.push(...record(paintReflection(theme, reflection)));
     expect(calls.filter(([name]) => name.startsWith('stroke'))).toEqual([]);
+  });
+});
+
+interface Ink {
+  readonly name: string;
+  readonly args: readonly number[];
+  readonly style: unknown;
+  readonly stroke: unknown;
+}
+
+// like `record`, but with the fill and stroke styles in force at each call
+const inked = (paint: (ctx: CanvasRenderingContext2D) => void): Ink[] => {
+  const calls: Ink[] = [];
+  let style: unknown;
+  let stroke: unknown;
+  const ctx = new Proxy(
+    {},
+    {
+      get:
+        (_t, name: string) =>
+        (...args: number[]): { addColorStop: () => void } => {
+          calls.push({ name, args, style, stroke });
+          return { addColorStop: (): void => undefined };
+        },
+      set: (_t, name, value): boolean => {
+        if (name === 'fillStyle') style = value;
+        if (name === 'strokeStyle') stroke = value;
+        return true;
+      },
+    },
+  ) as CanvasRenderingContext2D;
+  paint(ctx);
+  return calls;
+};
+
+describe.each([
+  {
+    id: 'playground',
+    flakes: 0,
+    ground: '#57b65a',
+    crowns: 'round',
+    colours: { farHills: '#b3e0db', nearHills: '#aadbc0', sun: '#ffd84d', cloud: '#f2faff' },
+    fence: { leaves: '#8bcead', shine: '#aeddc6', trunk: '#8aa4bd', picket: '#e0f1e3' },
+    built: { slide: '#ff7a1a', post: '#3f7fd6', pit: '#f2d28b' },
+  },
+  {
+    id: 'winter',
+    flakes: 36,
+    ground: '#ffffff',
+    crowns: 'pine',
+    colours: { farHills: '#d9e4fe', nearHills: '#e1eafd', sun: '#fff1c9', cloud: '#f5f8ff' },
+    fence: { leaves: '#98a7d0', trunk: '#929fbd', picket: '#f6f9fe' },
+    built: { slide: '#e0392f', post: '#46588a', pit: '#dfe8fb' },
+  },
+])('look of the $id theme', ({ id, flakes, ground, crowns, colours, fence, built }) => {
+  const theme = themeOf(id);
+  const plane = (planeId: PlaneId): Ink[] =>
+    PLANES.filter((spec) => spec.id === planeId).flatMap((spec) => inked(paintPlane(theme, spec)));
+  const only = (calls: readonly Ink[], name: string): Ink[] => calls.filter((call) => call.name === name);
+
+  it('has rolling hills on the horizon, with no tree line, water or reflection', () => {
+    for (const planeId of ['farHills', 'nearHills'] as const) {
+      const calls = plane(planeId);
+      expect(only(calls, 'lineTo').length).toBeGreaterThan(50);
+      expect(only(calls, 'quadraticCurveTo')).toEqual([]);
+      expect(only(calls, 'fillRect')).toEqual([]);
+    }
+    expect(HORIZONS[theme.horizon].reflection).toBeUndefined();
+  });
+
+  it('paints its hills, clouds and sun in its own colours', () => {
+    const styles = (calls: readonly Ink[], name: string): unknown[] => [
+      ...new Set(only(calls, name).map((c) => c.style)),
+    ];
+    expect(styles(plane('farHills'), 'fill')).toEqual([colours.farHills]);
+    expect(styles(plane('nearHills'), 'fill')).toEqual([colours.nearHills]);
+    expect(styles(inked(paintSun(theme, 80)), 'arc')).toEqual([colours.sun]);
+    expect(only(plane('clouds'), 'ellipse').concat(only(plane('clouds'), 'arc'))[0]?.style).toBe(colours.cloud);
+  });
+
+  it('has nothing behind the slide but its trees and the barrier: no lamp or bench', () => {
+    const calls = plane('fence').filter(({ name }) => name === 'fill' || name === 'fillRect');
+    expect(new Set(calls.map((c) => c.style))).toEqual(new Set(Object.values(fence)));
+  });
+
+  it('colours the slide, the tower posts and the sand pit', () => {
+    const box = towerBox(3);
+    const track = { left: 0, top: 3, width: 100, height: 100 };
+    const points = [
+      { x: 0, y: 3 },
+      { x: 2, y: 1 },
+    ];
+    const strokes = inked(paintTrackFront(theme, points, [], track, 10)).map((c) => c.stroke);
+    expect(strokes).toContain(built.slide);
+    expect(inked(paintTower(theme, box)).map((c) => c.style)).toContain(built.post);
+    expect(only(inked(paintProps(theme)), 'fill')[0]?.style).toBe(built.pit);
+  });
+
+  it('has a picket barrier across the whole tile', () => {
+    const posts = only(plane('fence'), 'roundRect');
+    expect(posts.map(({ args }) => args[0])).toEqual(Array.from({ length: 20 }, (_, i) => 4 + 24 * i));
+  });
+
+  it(`has two ${crowns} trees at a fifth and seven tenths of the tile`, () => {
+    const calls = plane('fence');
+    if (crowns === 'round') {
+      const discs = only(calls, 'arc').filter(({ args }) => (args[2] ?? 0) > 0);
+      // a crown, two side puffs and a light patch to a tree, the second tree at 0.8 of the first
+      expect(discs.map(({ args }) => args[0])).toEqual([96, 76, 116, 88, 336, 320, 352, 329.6]);
+      [28, 17, 17, 12, 22.4, 13.6, 13.6, 9.6].forEach((radius, i) => {
+        expect(discs[i]?.args[2]).toBeCloseTo(radius);
+      });
+      expect(only(calls, 'lineTo')).toEqual([]);
+    } else {
+      // three tiers to a pine, each a move to its left foot, its apex and its right foot
+      const apexes = only(calls, 'lineTo').filter((_, i) => i % 2 === 0);
+      expect(apexes.map(({ args }) => args[0])).toEqual([96, 96, 96, 336, 336, 336]);
+      const feet = only(calls, 'moveTo');
+      [26, 20, 14, 20.8, 16, 11.2].forEach((half, i) => {
+        expect((apexes[i]?.args[0] ?? 0) - (feet[i]?.args[0] ?? 0)).toBeCloseTo(half);
+      });
+      [54, 28, 4, 63.2, 42.4, 23.2].forEach((y, i) => {
+        expect(apexes[i]?.args[1]).toBeCloseTo(y);
+      });
+      expect(only(calls, 'arc')).toEqual([]);
+    }
+    expect(only(calls, 'ellipse')).toEqual([]);
+  });
+
+  it('has puffy clouds', () => {
+    const calls = plane('clouds');
+    expect(only(calls, 'ellipse')).toEqual([]);
+    // three clouds of three puffs, each repeated on both sides of the tile edge
+    expect(only(calls, 'arc').filter(({ args }) => (args[2] ?? 0) > 5)).toHaveLength(27);
+  });
+
+  it(`has ${String(flakes)} white snowflakes in the sky`, () => {
+    const small = only(plane('clouds'), 'arc').filter(({ args }) => (args[2] ?? 0) < 5);
+    expect(small).toHaveLength(flakes);
+    expect(new Set(small.map((call) => call.style))).toEqual(new Set(flakes ? ['#ffffff'] : []));
+  });
+
+  it(`has ${ground} ground`, () => {
+    const below = only(plane('stage'), 'fillRect')[1];
+    expect(below?.style).toBe(ground);
+  });
+
+  it('keeps an 80 dp sun near the top right, wherever the horizon is', () => {
+    const screen = { width: 640, height: 360 };
+    for (const horizon of [200, 284, 500]) {
+      const sun = sunCentre(theme.sunAt, screen, horizon);
+      expect(sun.x).toBeCloseTo(499.2);
+      expect(sun.y).toBe(100);
+    }
+    expect(theme.sunAt.size).toBe(80);
   });
 });

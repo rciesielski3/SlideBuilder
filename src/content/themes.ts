@@ -76,6 +76,12 @@ const within = (id: string, field: string, value: unknown, max: number): number 
   return value;
 };
 
+const positive = (id: string, field: string, value: unknown, max: number): number => {
+  const n = within(id, field, value, max);
+  if (n === 0) throw new Error(`theme ${id}: ${field} must be above 0`);
+  return n;
+};
+
 const list = (id: string, field: string, value: unknown): Readonly<Record<string, unknown>>[] => {
   if (!Array.isArray(value)) throw new Error(`theme ${id}: ${field} must be a list`);
   return value.map((item: unknown) => record(id, item));
@@ -115,7 +121,7 @@ export const parseTheme = (id: string, json: unknown): Theme => {
     sunAt: {
       anchor: oneOf(id, 'sun anchor', SUN_ANCHORS, sunAt.anchor),
       offset: within(id, 'sun offset', sunAt.offset, MAX_SUN_DP),
-      size: within(id, 'sun size', sunAt.size, MAX_SUN_DP),
+      size: positive(id, 'sun size', sunAt.size, MAX_SUN_DP),
     },
     snow,
   };
