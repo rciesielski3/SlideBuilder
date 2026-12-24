@@ -14,7 +14,18 @@ import {
 import { HORIZONS, paintReflection } from './paintScenery';
 import { addCanvasTexture, sceneKey } from './canvasTexture';
 import { ratioOf } from './utils/density';
-import { PLANES, planeTop, snap, sunCentre, texelRatio, textureSize, tileOffset, tileScale } from './utils/planes';
+import {
+  PLANES,
+  planeTop,
+  skyTop,
+  skyVisible,
+  snap,
+  sunCentre,
+  texelRatio,
+  textureSize,
+  tileOffset,
+  tileScale,
+} from './utils/planes';
 import { propsCorner, supportOf } from './utils/stageProps';
 import { textureHeightM, towerBox, towerPlacement, TOWER_REF_SCALE } from './utils/tower';
 import { jointsOf, trackBox, trackPlacement, trackStale, type TrackBox, type TrackKey } from './utils/trackLayer';
@@ -25,7 +36,7 @@ export const DEPTH = {
   sun: -9.95,
   planes: -10,
   // on the water of the near plane and behind the fence plane
-  reflection: -9.5,
+  reflection: -9.4,
   ground: -9.3,
   tower: -4,
   props: -3.5,
@@ -161,7 +172,11 @@ export class Backdrop {
     for (const [i, spec] of PLANES.entries()) {
       const plane = layers.planes[i];
       if (!plane) continue;
-      plane.sprite.setPosition(0, snap(planeTop(spec, anchor.y), ratio));
+      if (spec.rise === undefined) plane.sprite.setPosition(0, snap(planeTop(spec, anchor.y), ratio));
+      else {
+        const top = skyTop(spec, anchor.y, this.screen.height);
+        plane.sprite.setPosition(0, snap(top, ratio)).setVisible(skyVisible(spec, top, this.screen.height));
+      }
       plane.sprite.tilePositionX = tileOffset(anchor.x, spec.factor, plane.scale.x, plane.texture);
     }
     const stage = PLANES.at(-1);

@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildTrack, TRACK_START, type TrackNode } from '../core';
 import { themeOf } from '../content/themes';
+import themesJson from '../content/themes.json';
 import { WORLDS } from '../content/worlds';
 import { Backdrop, DEPTH } from './backdrop';
 import { HORIZONS } from './paintScenery';
-import { PLANES, sunCentre } from './utils/planes';
+import { PLANES, sunCentre, texelRatio, textureSize } from './utils/planes';
 import { buildView, easeIntoPlayback, INTRO_S } from './utils/view';
 
 const paints = vi.hoisted(() => {
@@ -44,8 +45,19 @@ const chain = (): object => {
 const nodesOf = (...pieces: Parameters<typeof buildTrack>[0]['pieces']): TrackNode[] =>
   buildTrack({ ...TRACK_START, pieces });
 
+interface Tile {
+  key: string;
+  x: number;
+  y: number;
+  visible: boolean;
+  depth: number;
+  tilePositionX: number;
+  destroyed: boolean;
+}
+
 interface Setup {
   backdrop: Backdrop;
+  tiles: Tile[];
   scene: { scale: { zoom: number } };
   added: string[];
   removed: string[];
@@ -58,6 +70,43 @@ const setup = (zoom = 0.5, key = 'ride'): Setup => {
   const removed: string[] = [];
   const depths = new Map<string, number>();
   const positions = new Map<string, { x: number; y: number }>();
+  const tiles: Tile[] = [];
+  const tileSprite = (_x: number, _y: number, _w: number, _h: number, key: string): object => {
+    const tile: Tile = { key, x: 0, y: 0, visible: true, depth: 0, tilePositionX: 0, destroyed: false };
+    tiles.push(tile);
+    const self: object = new Proxy(tile, {
+      get: (t, prop: string): unknown => {
+        if (prop === 'height') return 10;
+        if (prop === 'tilePositionX') return t.tilePositionX;
+        if (prop === 'setPosition')
+          return (x: number, y: number): object => {
+            Object.assign(t, { x, y });
+            return self;
+          };
+        if (prop === 'setVisible')
+          return (visible: boolean): object => {
+            t.visible = visible;
+            return self;
+          };
+        if (prop === 'setDepth')
+          return (depth: number): object => {
+            t.depth = depth;
+            depths.set(key, depth);
+            return self;
+          };
+        if (prop === 'destroy')
+          return (): void => {
+            t.destroyed = true;
+          };
+        return (): object => self;
+      },
+      set: (t, prop: string, value: number): boolean => {
+        if (prop === 'tilePositionX') t.tilePositionX = value;
+        return true;
+      },
+    });
+    return self;
+  };
   const image = (_x: number, _y: number, key: string): object => {
     const self: object = new Proxy(
       {},
@@ -91,9 +140,9 @@ const setup = (zoom = 0.5, key = 'ride'): Setup => {
         removed.push(key);
       },
     },
-    add: { tileSprite: chain, rectangle: chain, image },
+    add: { tileSprite, rectangle: chain, image },
   };
-  return { backdrop: new Backdrop(scene as never), scene, added, removed, depths, positions };
+  return { backdrop: new Backdrop(scene as never), scene, added, removed, depths, positions, tiles };
 };
 
 const drawOn = (backdrop: Backdrop, themeId: string, nodes: TrackNode[], screen = SCREEN): void => {
@@ -123,7 +172,7 @@ describe('Backdrop textures', () => {
     const { backdrop, added } = setup();
     drawOn(backdrop, themeOfWorld(0), nodes);
     expect(added.filter((k) => PLANES.some((p) => k === `ride:backdrop:${p.id}`))).toHaveLength(PLANES.length);
-    expect(PLANES).toHaveLength(5);
+    expect(PLANES).toHaveLength(6);
     expect(added).toEqual(expect.arrayContaining(['ride:backdrop:sun', 'ride:backdrop:tower', 'ride:backdrop:props']));
     expect(added.filter((k) => k.startsWith('ride:backdrop:track'))).toEqual([
       'ride:backdrop:track:back:1',
@@ -315,7 +364,7 @@ describe('Backdrop sun and reflection', () => {
   it('draws the reflection over the near plane that holds the water and behind the fence plane', () => {
     const { backdrop, depths } = setup();
     backdrop.drawPlanes(mirrored, SCREEN, 320);
-    const planeDepth = (id: string): number => DEPTH.planes + PLANES.findIndex((p) => p.id === id) / PLANES.length;
+    const planeDepth = (id: string): number => depths.get(`ride:backdrop:${id}`) ?? NaN;
     expect(depths.get('ride:backdrop:reflection')).toBeGreaterThan(planeDepth('nearHills'));
     expect(depths.get('ride:backdrop:reflection')).toBeLessThan(planeDepth('fence'));
   });
@@ -342,5 +391,125 @@ describe('Backdrop sun and reflection', () => {
     backdrop.drawPlanes(mirrored, SCREEN, 320);
     backdrop.destroy();
     expect(removed.sort()).toEqual([...added].sort());
+  });
+});
+
+describe('Backdrop high clouds', () => {
+  const spec = PLANES.find((p) => p.id === 'highClouds');
+  if (!spec) throw new Error('highClouds missing');
+  const key = 'ride:backdrop:highClouds';
+  const themeIds = Object.keys(themesJson);
+  const tileOf = (tiles: Tile[]): Tile => {
+    const tile = tiles.filter((t) => t.key === key).at(-1);
+    if (!tile) throw new Error('no high clouds sprite');
+    return tile;
+  };
+  const sinceHorizon = (horizon: number): number => (horizon - SCREEN.height) * 0.35 - 240;
+
+  it('is one extra plane, 640 by 240 dp at half quality, following the camera at 0.3', () => {
+    expect(spec).toMatchObject({ factor: 0.3, rise: 0.35, periodDp: 640, heightDp: 240, quality: 0.5 });
+    expect(PLANES.filter((p) => p.rise !== undefined)).toHaveLength(1);
+  });
+
+  it.each(themeIds)('stays hidden in menu views whose horizon is on screen, in theme %s', (theme) => {
+    const { backdrop, tiles } = setup();
+    for (const horizon of [60, SCREEN.height - 60, SCREEN.height]) {
+      backdrop.drawPlanes(theme, SCREEN, horizon);
+      expect(tileOf(tiles).visible).toBe(false);
+    }
+  });
+
+  it.each(themeIds)('stays hidden in ground-level ride views, in theme %s', (theme) => {
+    const { backdrop, tiles } = setup();
+    for (const track of [nodes, nodesOf('straight'), nodesOf('straight', 'curve-down', 'curve-down')]) {
+      drawOn(backdrop, theme, track);
+      expect(tileOf(tiles).visible).toBe(false);
+    }
+  });
+
+  it.each(themeIds)('shows once the horizon has dropped below the screen, in theme %s', (theme) => {
+    const { backdrop, tiles } = setup();
+    backdrop.drawPlanes(theme, SCREEN, SCREEN.height + 200);
+    expect(tileOf(tiles).visible).toBe(true);
+    backdrop.drawPlanes(theme, SCREEN, SCREEN.height - 1);
+    expect(tileOf(tiles).visible).toBe(false);
+  });
+
+  it('is hidden again when the horizon is so far down that its band has left the bottom of the screen', () => {
+    const { backdrop, tiles } = setup();
+    backdrop.drawPlanes(themeOfWorld(0), SCREEN, SCREEN.height + 5_000);
+    expect(tileOf(tiles).visible).toBe(false);
+  });
+
+  it('sinks with the horizon at 0.35 of its drop below the screen', () => {
+    const { backdrop, tiles } = setup();
+    const ys = [600, 800, 1000].map((horizon) => {
+      backdrop.drawPlanes(themeOfWorld(0), SCREEN, horizon);
+      return tileOf(tiles).y;
+    });
+    expect(ys).toEqual([600, 800, 1000].map(sinceHorizon));
+    expect((ys[2] ?? 0) - (ys[0] ?? 0)).toBeCloseTo(400 * 0.35);
+  });
+
+  it('scrolls horizontally at 0.3 of the camera shift', () => {
+    const { backdrop, tiles } = setup();
+    const view = buildView(nodes, SCREEN, INSETS);
+    const tile = (shift: number): number => {
+      backdrop.draw(
+        themeOfWorld(0),
+        { ...view, toScreen: (p) => ({ ...view.toScreen(p), x: view.toScreen(p).x + shift }) },
+        nodes,
+        SCREEN,
+      );
+      return tileOf(tiles).tilePositionX;
+    };
+    const ratio = 1 / 0.5;
+    const texture = textureSize(
+      { width: spec.periodDp, height: spec.heightDp },
+      texelRatio(ratio, spec.quality, { width: spec.periodDp, height: spec.heightDp }),
+    );
+    const dpPerPixel = spec.periodDp / texture.width;
+    const base = view.toScreen({ x: 0, y: 0 }).x;
+    const expected = (shift: number): number =>
+      (((-((base + shift) * 0.3) / dpPerPixel) % texture.width) + texture.width) % texture.width;
+    for (const shift of [0, 10, 100]) expect(tile(shift)).toBeCloseTo(expected(shift));
+  });
+
+  it('sits between the sky clouds and the far hills, under everything that stands on the ground', () => {
+    const { backdrop, depths } = setup();
+    backdrop.drawPlanes(themeOfWorld(0), SCREEN, 320);
+    const at = (id: string): number => depths.get(`ride:backdrop:${id}`) ?? NaN;
+    expect(at('highClouds')).toBeGreaterThan(at('clouds'));
+    expect(at('highClouds')).toBeLessThan(at('farHills'));
+    const order = PLANES.map((p) => at(p.id));
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
+
+  it('is built once and never repainted while the horizon sinks, the view pans or the screen resizes', () => {
+    const { backdrop, added } = setup();
+    for (const horizon of [240, 800, 1600]) backdrop.drawPlanes(themeOfWorld(0), SCREEN, horizon);
+    for (const width of [640, 844]) drawOn(backdrop, themeOfWorld(0), nodes, { width, height: 360 });
+    expect(added.filter((k) => k === key)).toHaveLength(1);
+    expect(planePaints('highClouds')).toBe(1);
+  });
+
+  it('is rebuilt and the old one freed when the theme changes', () => {
+    const { backdrop, tiles, removed } = setup();
+    backdrop.drawPlanes(themeOfWorld(0), SCREEN, 320);
+    const first = tileOf(tiles);
+    backdrop.drawPlanes(themeOfWorld(1), SCREEN, 320);
+    expect(first.destroyed).toBe(true);
+    expect(removed).toContain(key);
+    expect(planePaints('highClouds')).toBe(2);
+    expect(tileOf(tiles)).not.toBe(first);
+    expect(tileOf(tiles).destroyed).toBe(false);
+  });
+
+  it('is freed on destroy', () => {
+    const { backdrop, tiles, removed } = setup();
+    backdrop.drawPlanes(themeOfWorld(0), SCREEN, 320);
+    backdrop.destroy();
+    expect(tileOf(tiles).destroyed).toBe(true);
+    expect(removed).toContain(key);
   });
 });
