@@ -6,6 +6,8 @@ export interface Hat {
   readonly extent?: Extent;
   /** A hat that leaves the crown of the head bare, so the hair shows on top. */
   readonly open?: boolean;
+  /** A hat narrower than the head: nothing of the face or the hair behind it is drawn above this line. */
+  readonly brim?: number;
 }
 
 const STRAP = 0x174f96;
@@ -42,6 +44,7 @@ const crown: Hat = {
 };
 
 const explorerHat: Hat = {
+  brim: -12,
   extent: { left: -159, right: 159, top: -129 },
   paint: (ctx) => {
     shape(ctx, 'M-78 -30 Q-78 -122 -34 -122 Q0 -106 34 -122 Q78 -122 78 -30 Z', outlined(0xb98a4e));

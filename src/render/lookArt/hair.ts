@@ -6,6 +6,8 @@ type Paint = (ctx: CanvasRenderingContext2D, colour: number) => void;
 export interface Hairdo {
   /** Behind the face. */
   readonly back?: Paint;
+  /** Behind the face under a hat that covers the crown: it starts below the brim. Left out when `back` already fits. */
+  readonly tucked?: Paint;
   /** Over the crown, when the head is not covered. */
   readonly top?: Paint;
   /** The part that stays out from under a hat. */
@@ -37,6 +39,13 @@ const long: Hairdo = {
       hairOutline(c),
     );
   },
+  tucked: (ctx, c) => {
+    shape(
+      ctx,
+      'M-70 -10 Q-112 4 -118 60 Q-120 120 -130 168 Q-96 186 -60 166 Q-20 178 30 160 Q60 110 40 60 Z',
+      hairOutline(c),
+    );
+  },
   top: (ctx, c) => {
     shape(
       ctx,
@@ -47,9 +56,12 @@ const long: Hairdo = {
 };
 
 const ponytail: Hairdo = {
-  extent: { left: -185, bottom: 112 },
+  extent: { left: -185, bottom: 130 },
   back: (ctx, c) => {
     shape(ctx, 'M-84 -30 Q-170 -44 -172 34 Q-170 92 -128 104 Q-146 60 -120 34 Q-104 20 -90 22 Z', hairOutline(c));
+  },
+  tucked: (ctx, c) => {
+    shape(ctx, 'M-84 -4 Q-164 -14 -168 56 Q-166 112 -124 122 Q-142 80 -116 54 Q-100 40 -88 42 Z', hairOutline(c));
   },
   top: (ctx, c) => {
     shape(
@@ -65,6 +77,9 @@ const emo: Hairdo = {
   extent: { left: -133, bottom: 90, top: -125 },
   back: (ctx, c) => {
     shape(ctx, 'M-66 -78 Q-126 -20 -122 64 L-104 58 L-100 84 L-64 60 Z', hairOutline(c));
+  },
+  tucked: (ctx, c) => {
+    shape(ctx, 'M-70 -8 Q-112 8 -118 66 L-102 60 L-98 86 L-62 62 Z', hairOutline(c));
   },
   top: (ctx, c) => {
     shape(

@@ -101,8 +101,9 @@ interface Dressed {
   readonly hat: (typeof HATS)[string];
   readonly hairdo: (typeof HAIRDOS)[string];
   readonly shirt: (typeof TOPS)[string];
-  readonly colour: number;
   readonly crown: (ctx: CanvasRenderingContext2D) => void;
+  readonly hairBehind: (ctx: CanvasRenderingContext2D) => void;
+  readonly faceUnder: (ctx: CanvasRenderingContext2D, surprised: boolean) => void;
 }
 
 const dressed = ({ head, top, hair, hairColor }: Look): Dressed => {
@@ -114,19 +115,37 @@ const dressed = ({ head, top, hair, hairColor }: Look): Dressed => {
     (hat.open === true ? hairdo.top : hairdo.fringe)?.(ctx, colour);
     hat.paint(ctx);
   };
-  return { hat, hairdo, shirt, colour, crown };
+  const underBrim = (ctx: CanvasRenderingContext2D, paint: () => void): void => {
+    if (hat.brim === undefined) {
+      paint();
+      return;
+    }
+    ctx.save();
+    ctx.clip(new Path2D(`M-250 ${String(hat.brim)} H250 V400 H-250 Z`));
+    paint();
+    ctx.restore();
+  };
+  const hairBehind = (ctx: CanvasRenderingContext2D): void => {
+    underBrim(ctx, () => (hat.open === true ? hairdo.back : (hairdo.tucked ?? hairdo.back))?.(ctx, colour));
+  };
+  const faceUnder = (ctx: CanvasRenderingContext2D, surprised: boolean): void => {
+    underBrim(ctx, () => {
+      face(ctx, surprised);
+    });
+  };
+  return { hat, hairdo, shirt, crown, hairBehind, faceUnder };
 };
 
 const riderArtFor = (look: Look): RiderArt => {
-  const { hat, hairdo, shirt, colour, crown } = dressed(look);
+  const { hat, hairdo, shirt, crown, hairBehind, faceUnder } = dressed(look);
   const headArt = (surprised: boolean): Art => ({
     ...boxOf(reach(FACE_BOX, hat.extent, hairdo.extent)),
     unit: HEAD_UNIT,
     pivotY: 0,
     paint: (ctx): void => {
       roundEnds(ctx);
-      hairdo.back?.(ctx, colour);
-      face(ctx, surprised);
+      hairBehind(ctx);
+      faceUnder(ctx, surprised);
       crown(ctx);
     },
   });
@@ -136,13 +155,13 @@ const riderArtFor = (look: Look): RiderArt => {
     pivotY: FEET_Y,
     paint: (ctx): void => {
       roundEnds(ctx);
-      hairdo.back?.(ctx, colour);
+      hairBehind(ctx);
       legs(ctx);
       raisedArm(ctx, -1, shirt.sleeve);
       raisedArm(ctx, 1, shirt.sleeve);
       shape(ctx, BODY, outlined(shirt.body));
       shirt.pattern(ctx);
-      face(ctx, false);
+      faceUnder(ctx, false);
       crown(ctx);
     },
   };
@@ -169,7 +188,7 @@ const RELAXED_BOX = { left: -140, top: -135, right: 140, bottom: FEET_Y + 18 };
 const TOP_BOX = { left: -150, top: 70, right: 150, bottom: 262 };
 
 const lookPicturesFor = (look: Look): LookPictures => {
-  const { hat, hairdo, shirt, colour, crown } = dressed(look);
+  const { hat, hairdo, shirt, crown, hairBehind, faceUnder } = dressed(look);
   const wear = (ctx: CanvasRenderingContext2D): void => {
     roundEnds(ctx);
     relaxedArm(ctx, -1, shirt);
@@ -184,10 +203,10 @@ const lookPicturesFor = (look: Look): LookPictures => {
       ...boxOf(reach(RELAXED_BOX, hat.extent, hairdo.extent)),
       paint: (ctx): void => {
         roundEnds(ctx);
-        hairdo.back?.(ctx, colour);
+        hairBehind(ctx);
         legs(ctx);
         wear(ctx);
-        face(ctx, false);
+        faceUnder(ctx, false);
         crown(ctx);
       },
     },
