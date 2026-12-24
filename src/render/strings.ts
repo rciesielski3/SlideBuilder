@@ -104,7 +104,16 @@ export const STRINGS = {
   pointsMissing: (n: number): string => t('pointsMissing', { n }),
   scoreTarget: (n: number): string => t('scoreTarget', { n }),
   worldName: ({ id, name }: { readonly id: string; readonly name: string }): string => named(WORLD_NAMES, id, name),
-  rewardBanner: ({ id }: Reward): string => t('banner.reward', { name: named(REWARD_NAMES, id, id) }),
+  rewardName: ({ id }: Reward): string => named(REWARD_NAMES, id, id),
+  get rewardTitle(): string {
+    return t('reward.title');
+  },
+  get later(): string {
+    return t('reward.later');
+  },
+  get wear(): string {
+    return t('reward.wear');
+  },
   unlockBanner: (names: readonly string[]): string => {
     const [first = '', ...rest] = names;
     return `${t('banner.unlock', { name: first })}${rest.length > 0 ? ` +${String(rest.length)}` : ''}`;

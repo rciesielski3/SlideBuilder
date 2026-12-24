@@ -28,7 +28,18 @@ export const DISMOUNT_LINGER = 0.8;
 export const CONFIRM_CLEAR_PIECES = 3;
 
 export type ButtonId =
-  PieceKind | 'undo' | 'clear' | 'confirm' | 'cancel' | 'ride' | 'build' | 'levels' | 'next' | 'back';
+  | PieceKind
+  | 'undo'
+  | 'clear'
+  | 'confirm'
+  | 'cancel'
+  | 'ride'
+  | 'build'
+  | 'levels'
+  | 'next'
+  | 'back'
+  | 'later'
+  | 'wear';
 
 export interface LevelSession {
   readonly ref: LevelRef;
@@ -69,7 +80,16 @@ export type FlowEvent =
 export const startFlow = (session: LevelSession): FlowState => ({ screen: 'build', session, draft: { pieces: [] } });
 
 export const isEnabled = (id: ButtonId, draft: TrackDraft, context: LevelContext = DEFAULT_CONTEXT): boolean => {
-  if (id === 'build' || id === 'levels' || id === 'next' || id === 'confirm' || id === 'cancel' || id === 'back') {
+  if (
+    id === 'build' ||
+    id === 'levels' ||
+    id === 'next' ||
+    id === 'confirm' ||
+    id === 'cancel' ||
+    id === 'back' ||
+    id === 'later' ||
+    id === 'wear'
+  ) {
     return true;
   }
   if (id === 'ride') return canRide(draft);
@@ -134,7 +154,9 @@ const edit = (
     button === 'next' ||
     button === 'confirm' ||
     button === 'cancel' ||
-    button === 'back'
+    button === 'back' ||
+    button === 'later' ||
+    button === 'wear'
   ) {
     return state;
   }

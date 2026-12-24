@@ -393,6 +393,17 @@ const playLevel = async (page: Page, index: number, pieces?: readonly ButtonId[]
   await finishRide(page, pieces ?? levels[index]?.reference ?? []);
 };
 
+const expectRewardDialog = (page: Page, id: string): Promise<void> =>
+  expect
+    .poll(async () => (await debugState(page))?.rewardDialog, { timeout: READY_TIMEOUT_MS })
+    .toEqual({ id, active: true });
+
+const answerReward = async (page: Page, id: string, button: 'later' | 'wear' = 'later'): Promise<void> => {
+  await expectRewardDialog(page, id);
+  await tapButton(page, button);
+  await expect.poll(async () => (await debugState(page))?.rewardDialog).toBeUndefined();
+};
+
 const bannerTexts = async (page: Page): Promise<string[] | undefined> =>
   (await debugState(page))?.banners?.map((b) => b.text);
 
@@ -412,7 +423,9 @@ test.describe('result banners', () => {
   test('crossing 16 stars unlocks world 2 and grants the reward once', async ({ page }) => {
     await seedProgress(page, threeStars(FIRST_FIVE), ['skin:cap']);
     await playLevel(page, 5);
-    expect(await bannerTexts(page)).toEqual(['Nowa nagroda: Bluza z kapturem', 'Odblokowano świat: Park']);
+    expect(await bannerTexts(page)).toEqual(['Odblokowano świat: Park']);
+    await answerReward(page, 'hoodie');
+    expect(await bannerTexts(page)).toEqual(['Odblokowano świat: Park']);
 
     await tapButton(page, 'build');
     await expectState(page, { screen: 'build' });
@@ -440,7 +453,8 @@ test.describe('result banners', () => {
   test('a world already open at 16 stars is not announced again', async ({ page }) => {
     await seedProgress(page, { ...threeStars(FIRST_FIVE), 'w1-l06': 1 }, ['skin:cap']);
     await playLevel(page, 5);
-    expect(await bannerTexts(page)).toEqual(['Nowa nagroda: Bluza z kapturem']);
+    await answerReward(page, 'hoodie');
+    expect(await bannerTexts(page)).toEqual([]);
   });
 
   test('a zero-star result on a rewarded level shows no banners and grants nothing', async ({ page }) => {
@@ -457,6 +471,7 @@ test.describe('result banners', () => {
   test('Levels on a result opens the level select without starting the level under the button', async ({ page }) => {
     await seedProgress(page, threeStars(FIRST_FIVE), ['skin:cap']);
     await playLevel(page, 5);
+    await answerReward(page, 'hoodie');
     await tapButton(page, 'levels');
     await expectMenu(page, { scene: 'menu', screen: 'levelSelect', worldId: 'w1' });
     await page.waitForTimeout(300);
@@ -466,6 +481,7 @@ test.describe('result banners', () => {
   test('Next after the last level opens the level select of the unlocked next world', async ({ page }) => {
     await seedProgress(page, threeStars(levels.slice(0, 9).map((level) => level.id)), ['skin:cap']);
     await playLevel(page, 9);
+    await answerReward(page, 'crown');
     await tapButton(page, 'next');
     await expectMenu(page, { scene: 'menu', screen: 'levelSelect', worldId: 'w2' });
   });
@@ -473,6 +489,7 @@ test.describe('result banners', () => {
   test('Next after the last level returns to the world map while the next world is locked', async ({ page }) => {
     await seedProgress(page, Object.fromEntries(levels.slice(0, 9).map((level) => [level.id, 1])), ['skin:cap']);
     await playLevel(page, 9);
+    await answerReward(page, 'crown');
     await tapButton(page, 'next');
     await expectMenu(page, { scene: 'menu', screen: 'worldMap' });
   });
@@ -481,10 +498,11 @@ test.describe('result banners', () => {
 test.describe('in English', () => {
   test.use({ locale: 'en-US' });
 
-  test('names a new reward in English on the result', async ({ page }) => {
+  test('answers the new reward window in English and keeps the reward off the banners', async ({ page }) => {
     await seedProgress(page, { ...threeStars(FIRST_FIVE), 'w1-l06': 1 }, ['skin:cap']);
     await playLevel(page, 5);
-    expect(await bannerTexts(page)).toEqual(['New reward: Hoodie']);
+    await answerReward(page, 'hoodie');
+    expect(await bannerTexts(page)).toEqual([]);
   });
 });
 

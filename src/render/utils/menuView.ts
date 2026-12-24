@@ -5,9 +5,10 @@ import {
   levelStars,
   maxStars,
   missingStars,
+  rewardKey,
   totalStars,
 } from '../../core';
-import type { Point, Progress, WorldDef } from '../../core';
+import type { LevelDef, Point, Progress, WorldDef } from '../../core';
 import type { Teaser } from '../../content/teaser';
 import type { Insets } from '../../platform/safeArea';
 import { STRINGS } from '../strings';
@@ -45,6 +46,8 @@ const CELL = {
   pitch: 2.3,
   fit: 8,
 };
+// the gift waits in the top corner, above the number; its size follows the card so it stays clear of the digits
+export const GIFT = { top: 3, right: 6, share: 0.15, max: 18, spread: 0.58, star: 0.38, gap: 3 } as const;
 const DOT = { spread: 5 } as const;
 const PLAY_LABEL_SIZE = 32;
 const TITLE_OUTLINE = { width: 10, shadow: 5 } as const;
@@ -250,6 +253,19 @@ const cellStars = (rect: Rect, stars: number): IconSpec[] => {
   }));
 };
 
+// a reward that is not earned yet; a trophy for three stars gets a small star beside the gift
+const giftIcons = (level: LevelDef | undefined, rect: Rect, progress: Progress): IconSpec[] => {
+  const { reward } = level ?? {};
+  if (!reward || progress.rewards.includes(rewardKey(reward))) return [];
+  const size = Math.min(GIFT.max, rect.height * GIFT.share);
+  const at = { x: rect.x + rect.width - GIFT.right - GIFT.spread * size, y: rect.y + GIFT.top + size / 2 };
+  const radius = size * GIFT.star;
+  const gift: IconSpec = { kind: 'gift', at, size };
+  if (reward.when !== 'threeStars') return [gift];
+  const x = at.x - GIFT.spread * size - GIFT.gap - radius;
+  return [{ kind: 'star', filled: true, radius, at: { x, y: at.y } }, gift];
+};
+
 const levelCell = (
   world: WorldDef,
   index: number,
@@ -272,7 +288,10 @@ const levelCell = (
     ...(unlocked && { event }),
     stars,
     texts: [centred(String(index + 1), digit, rect, at(CELL.number), colour)],
-    icons: unlocked ? cellStars(rect, stars) : [{ kind: 'lock', at: at(CELL.stars) }],
+    icons: [
+      ...(unlocked ? cellStars(rect, stars) : [{ kind: 'lock' as const, at: at(CELL.stars) }]),
+      ...giftIcons(world.levels[index], rect, progress),
+    ],
   });
 };
 

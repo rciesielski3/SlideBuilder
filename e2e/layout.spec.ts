@@ -211,11 +211,6 @@ test.describe('build and result screens', () => {
   }
 });
 
-const rewardBanners = (): string[] =>
-  [
-    ...allWorlds.flatMap((w) => w.levels.flatMap((level) => (level.reward ? [level.reward] : []))),
-    { kind: 'skin' as const, id: 'unknown-reward-id', when: 'complete' as const },
-  ].map((reward) => STRINGS.rewardBanner(reward));
 const unlockBanners = (): string[] => {
   const names = allWorlds.map(STRINGS.worldName);
   const widest = [...names].sort((a, b) => b.length - a.length)[0] ?? '';
@@ -227,7 +222,7 @@ test.describe('result banners', () => {
     for (const locale of LOCALES) {
       test(`fit their ${locale} rows inside the card with room to spare on ${name}`, async ({ page }) => {
         setLocale(locale);
-        const texts = [...rewardBanners(), ...unlockBanners()];
+        const texts = unlockBanners();
         const { width: widthOf } = await measureAll(
           page,
           texts.map((text): WidthRequest => [text, TEXT_SIZE.label]),

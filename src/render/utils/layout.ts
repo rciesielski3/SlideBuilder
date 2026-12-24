@@ -64,6 +64,18 @@ export interface ConfirmLayout {
   readonly buttons: readonly (Button & { readonly id: ConfirmButtonId })[];
 }
 
+type RewardButtonId = Extract<ButtonId, 'later' | 'wear'>;
+
+export interface RewardLayout {
+  readonly card: Rect;
+  readonly title: Point;
+  /** The yellow disc the picture stands on. */
+  readonly disc: Point & { readonly radius: number };
+  readonly picture: Rect;
+  readonly name: Point;
+  readonly buttons: readonly (Button & { readonly id: RewardButtonId })[];
+}
+
 export interface ResultRowLayout {
   readonly rect: Rect;
   readonly star: Point;
@@ -96,6 +108,8 @@ export const RESULT_BUTTONS: readonly ResultButtonId[] = ['levels', 'build', 'ne
 
 export interface ButtonSet {
   readonly confirming?: boolean;
+  /** The "New reward!" window is up and takes every tap. */
+  readonly reward?: boolean;
   readonly pieces?: readonly PieceKind[];
   readonly result?: readonly ResultButtonId[];
   readonly banners?: number;
@@ -362,6 +376,46 @@ export const confirmLayout = (screen: Size, safeArea: Insets): ConfirmLayout => 
   };
 };
 
+// the safe choice on the left, wearing it on the right; a short screen scales the card down
+const REWARD = {
+  width: 440,
+  height: 280,
+  title: 32,
+  disc: { y: 112, radius: 54, pictureShare: 1.16 },
+  name: 184,
+  button: 60,
+  padding: 16,
+  bottom: 20,
+} as const;
+
+export const rewardLayout = (screen: Size, safeArea: Insets): RewardLayout => {
+  const safe = floored(safeArea);
+  const usable = { width: screen.width - safe.left - safe.right, height: screen.height - safe.top - safe.bottom };
+  const k = Math.min(1, usable.height / REWARD.height);
+  const width = Math.min(REWARD.width, usable.width);
+  const height = REWARD.height * k;
+  const card = { x: safe.left + (usable.width - width) / 2, y: safe.top + (usable.height - height) / 2, width, height };
+  const centre = card.x + width / 2;
+  const radius = REWARD.disc.radius * k;
+  const disc = { x: centre, y: card.y + REWARD.disc.y * k, radius };
+  const side = 2 * radius * REWARD.disc.pictureShare;
+  const buttonHeight = REWARD.button * k;
+  const buttonWidth = (width - 3 * REWARD.padding) / 2;
+  const y = card.y + height - REWARD.bottom * k - buttonHeight;
+  const at = (column: number): number => card.x + REWARD.padding + column * (buttonWidth + REWARD.padding);
+  return {
+    card,
+    title: { x: centre, y: card.y + REWARD.title * k },
+    disc,
+    picture: { x: disc.x - side / 2, y: disc.y - side / 2, width: side, height: side },
+    name: { x: centre, y: card.y + REWARD.name * k },
+    buttons: [
+      { id: 'later', x: at(0), y, width: buttonWidth, height: buttonHeight },
+      { id: 'wear', x: at(1), y, width: buttonWidth, height: buttonHeight },
+    ],
+  };
+};
+
 export const LABEL_ICON = { width: 24, gap: 10, margin: 8 } as const;
 
 // an icon and its label centred together on a button; the label width is only known once the text is set.
@@ -384,9 +438,10 @@ export const buttonLayout = (
   screen: FlowState['screen'],
   size: Size,
   safeArea: Insets,
-  { confirming = false, pieces = ALL_PIECES, result = RESULT_BUTTONS, banners = 0 }: ButtonSet = {},
+  { confirming = false, reward = false, pieces = ALL_PIECES, result = RESULT_BUTTONS, banners = 0 }: ButtonSet = {},
 ): readonly Button[] => {
   if (screen === 'playing') return [];
+  if (reward) return rewardLayout(size, safeArea).buttons;
   if (screen === 'score') return cardLayout(size, safeArea, result, banners).buttons;
   if (confirming) return confirmLayout(size, safeArea).buttons;
   const hud = hudLayout(size, safeArea, pieces);

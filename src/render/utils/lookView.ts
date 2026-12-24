@@ -20,7 +20,7 @@ const BADGE = { x: 13, y: 13 } as const;
 
 const nameOf = (skin: Skin): string => skin.name[getLocale()];
 
-const pictureLook = (look: Look, tab: LookTab, id: string): Look => {
+export const pictureLook = (look: Look, tab: LookTab, id: string): Look => {
   switch (tab) {
     case 'head':
       return { ...look, head: id };

@@ -23,6 +23,7 @@ import {
   PILL_CHAR,
   pillsBounds,
   RIDE_GAP,
+  rewardLayout,
   TIGHT_BUTTON_SIZE,
   worldInsets,
   worldMapLayout,
@@ -663,5 +664,55 @@ describe('menu layouts', () => {
       expect(playLabel.x).toBeGreaterThan(playIcon.x);
       expect(playLabel.x + playLabel.width).toBeCloseTo(play.x + play.width, 9);
     });
+  });
+});
+
+describe('rewardLayout', () => {
+  const variants = [
+    { size: { width: 568, height: 320 }, insets: none },
+    { size: { width: 568, height: 320 }, insets: { top: 0, right: 59, bottom: 21, left: 59 } },
+    { size: { width: 640, height: 360 }, insets: none },
+    { size: { width: 844, height: 390 }, insets: notched },
+    { size: { width: 2400, height: 1080 }, insets: none },
+  ];
+
+  it.each(variants)(
+    'fits the card, the picture and the buttons in the safe area on $size.width dp',
+    ({ size, insets }) => {
+      const { card, picture, disc, title, name, buttons } = rewardLayout(size, insets);
+      const safe = {
+        x: insets.left,
+        y: insets.top,
+        width: size.width - insets.left - insets.right,
+        height: size.height - insets.top - insets.bottom,
+      };
+      const inside = (outer: Rect, inner: Rect): boolean =>
+        inner.x >= outer.x - 1e-6 &&
+        inner.y >= outer.y - 1e-6 &&
+        inner.x + inner.width <= outer.x + outer.width + 1e-6 &&
+        inner.y + inner.height <= outer.y + outer.height + 1e-6;
+      expect(inside(safe, card)).toBe(true);
+      expect(inside(card, picture)).toBe(true);
+      for (const button of buttons) {
+        expect(inside(card, button)).toBe(true);
+        expect(Math.min(button.width, button.height)).toBeGreaterThanOrEqual(MIN_TARGET);
+      }
+      expect(title.y).toBeLessThan(picture.y);
+      expect(picture.y + picture.height).toBeLessThanOrEqual(name.y);
+      expect(name.y).toBeLessThan(buttons[0]?.y ?? 0);
+      expect(disc.radius).toBeGreaterThan(0);
+    },
+  );
+
+  it('puts Later left of Wear it, apart, and hands only their taps to the window', () => {
+    const { buttons } = rewardLayout({ width: 640, height: 360 }, none);
+    expect(buttons.map((b) => b.id)).toEqual(['later', 'wear']);
+    const [later, wear] = buttons;
+    if (!later || !wear) throw new Error('expected two buttons');
+    expect(later.x + later.width).toBeLessThan(wear.x);
+    const set = buttonLayout('score', { width: 640, height: 360 }, none, { reward: true });
+    expect(set).toEqual(buttons);
+    expect(hitButton(set, { x: wear.x + 1, y: wear.y + 1 })).toBe('wear');
+    expect(hitButton(set, { x: 2, y: 2 })).toBeUndefined();
   });
 });

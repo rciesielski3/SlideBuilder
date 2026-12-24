@@ -1,6 +1,7 @@
 import { rotate, type Point } from '../../core';
 import { vectors, type Gfx } from '../draw';
 import { PALETTE } from '../theme';
+import { mix } from '../utils/colour';
 import { starPoints } from '../utils/iconShapes';
 import type { Rect } from '../utils/layout';
 
@@ -127,4 +128,33 @@ export const drawWornBadge = (gfx: Gfx, { x, y }: Point): void => {
   gfx.lineStyle(WORN.line, PALETTE.ink, 1).strokeCircle(x, y, WORN.radius);
   gfx.lineStyle(WORN.check, PALETTE.ink, 1);
   gfx.lineBetween(x - 5, y, x - 1, y + 4).lineBetween(x - 1, y + 4, x + 6, y - 4);
+};
+
+const GIFT = { line: 1.6, lid: 0.3, lidOver: 0.08, ribbon: 0.22, bow: 0.16, bodyHeight: 0.7, lidShade: 0.3 } as const;
+
+// full colour on every card, even a greyed one: it is the one thing on a locked card that says what waits there
+export const drawGift = (gfx: Gfx, { x, y }: Point, size: number): void => {
+  const { line, lid, lidOver, ribbon, bow } = GIFT;
+  const left = x - size / 2;
+  const top = y - size / 2;
+  const lidHeight = size * lid;
+  const bodyTop = top + size - size * GIFT.bodyHeight;
+  const over = size * lidOver;
+  const bodyColour = PALETTE.tower;
+  const ribbonWidth = size * ribbon;
+  gfx.fillStyle(bodyColour, 1).fillRect(left, bodyTop + lidHeight / 2, size, size * GIFT.bodyHeight - lidHeight / 2);
+  gfx
+    .lineStyle(line, PALETTE.ink, 1)
+    .strokeRect(left, bodyTop + lidHeight / 2, size, size * GIFT.bodyHeight - lidHeight / 2);
+  gfx
+    .fillStyle(mix(bodyColour, PALETTE.surface, GIFT.lidShade), 1)
+    .fillRect(left - over, bodyTop, size + 2 * over, lidHeight);
+  gfx.lineStyle(line, PALETTE.ink, 1).strokeRect(left - over, bodyTop, size + 2 * over, lidHeight);
+  gfx.fillStyle(PALETTE.star, 1).fillRect(x - ribbonWidth / 2, bodyTop, ribbonWidth, size * GIFT.bodyHeight);
+  gfx.lineStyle(line, PALETTE.ink, 1).strokeRect(x - ribbonWidth / 2, bodyTop, ribbonWidth, size * GIFT.bodyHeight);
+  const loop = size * bow;
+  for (const side of [-1, 1]) {
+    gfx.fillStyle(PALETTE.star, 1).fillCircle(x + side * loop, bodyTop - loop * 0.6, loop);
+    gfx.lineStyle(line, PALETTE.ink, 1).strokeCircle(x + side * loop, bodyTop - loop * 0.6, loop);
+  }
 };

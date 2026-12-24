@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { freshProgress, needsRagdoll, rideDraft, SLOWMO_SPEED, SLOWMO_WINDOW, type Progress } from '../../core';
 import { STRINGS } from '../strings';
 import { TEST_WORLD } from '../testFixtures';
-import { hudLayout, type Button, type Rect } from '../utils/layout';
+import { hudLayout, rewardLayout, type Button, type Rect } from '../utils/layout';
 import { DRAW_ORDER, type Figure, type Parts } from '../utils/riderPose';
 import { TAP_SLOP_PX } from '../utils/tap';
 import { INTRO_S, type ViewTransform } from '../utils/view';
@@ -15,6 +15,7 @@ const publishState = vi.hoisted(() =>
       pieceCount: number;
       screen: string;
       scoreReady: boolean;
+      rewardDialog?: { id: string; active: boolean };
       outcome?: string;
       dismount?: { result: string; impactSpeed: number };
       rideMs?: number;
@@ -32,7 +33,13 @@ const publishState = vi.hoisted(() =>
 
 const insets = vi.hoisted(() => ({ top: 0, right: 0, bottom: 0, left: 0 }));
 const riders = vi.hoisted(
-  () => [] as { look?: unknown; draw: ReturnType<typeof vi.fn>; destroy: ReturnType<typeof vi.fn> }[],
+  () =>
+    [] as {
+      look?: unknown;
+      draw: ReturnType<typeof vi.fn>;
+      destroy: ReturnType<typeof vi.fn>;
+      setLook: ReturnType<typeof vi.fn>;
+    }[],
 );
 const draw = vi.hoisted(() => ({
   drawButtons:
@@ -61,6 +68,9 @@ vi.mock('../rider', () => ({
     draw = vi.fn();
     destroy = vi.fn();
     look: unknown;
+    setLook = vi.fn((look: unknown) => {
+      this.look = look;
+    });
     constructor(_scene: unknown, look: unknown) {
       this.look = look;
       riders.push(this);
@@ -180,6 +190,26 @@ vi.mock('../replayBars', () => ({
     }
     update(visible: boolean): void {
       this.visible = visible;
+    }
+    destroy(): void {
+      this.destroyed = true;
+    }
+  },
+}));
+const rewardWindows = vi.hoisted(
+  () => [] as { view: { name: string } | undefined; destroyed: boolean; updates: number }[],
+);
+vi.mock('../rewardDialog', () => ({
+  RewardDialog: class {
+    view: { name: string } | undefined;
+    destroyed = false;
+    updates = 0;
+    constructor() {
+      rewardWindows.push(this);
+    }
+    update(view: { name: string } | undefined): void {
+      this.view = view;
+      this.updates += 1;
     }
     destroy(): void {
       this.destroyed = true;
@@ -1381,5 +1411,134 @@ describe('RideScene', () => {
     tap(scene, 'levels');
     expect(onExitLevel).toHaveBeenCalledTimes(2);
     expect(publishState).toHaveBeenLastCalledWith(expect.objectContaining({ screen: 'score' }));
+  });
+});
+
+describe('RideScene reward window', () => {
+  const cap = { kind: 'skin', id: 'cap', when: 'complete' } as const;
+  const rewarded = {
+    ...TEST_WORLD,
+    levels: TEST_WORLD.levels.map((level, i) => (i === 0 ? { ...level, reward: cap } : level)),
+  };
+  const frames = (scene: FakeScene, count: number): void => {
+    for (let i = 0; i < count; i += 1) frame(scene);
+  };
+  const dialog = (): { id: string; active: boolean } | undefined => publishState.mock.lastCall?.[0].rewardDialog;
+  const saved = (): Progress | undefined => save.mock.lastCall?.[0];
+  // a real tap presses the button before it lets go
+  const answer = (scene: FakeScene, id: string): void => {
+    scene.input.emit('pointerdown', pointer(id));
+    scene.input.emit('pointerup', pointer(id));
+  };
+  // the result is ready after 0.5 s and its window answers 0.5 s after that
+  const opened = (deps: Partial<SceneDeps> = {}): FakeScene => {
+    const scene = start({ worlds: [rewarded], ...deps });
+    tap(scene, 'straight', 'ride');
+    skip(scene);
+    frames(scene, 40);
+    return scene;
+  };
+  const answerable = (deps: Partial<SceneDeps> = {}): FakeScene => {
+    const scene = opened(deps);
+    frames(scene, 40);
+    return scene;
+  };
+
+  it('saves the reward with the stars at once and opens the window when the result is ready', () => {
+    const scene = start({ worlds: [rewarded] });
+    tap(scene, 'straight', 'ride');
+    skip(scene);
+    expect(saved()?.rewards).toEqual(['skin:cap']);
+    expect(dialog()).toBeUndefined();
+    expect(rewardWindows.at(-1)?.view).toBeUndefined();
+    frames(scene, 40);
+    expect(dialog()).toEqual({ id: 'cap', active: false });
+    expect(rewardWindows.at(-1)?.view).toMatchObject({ name: 'Czapka z daszkiem' });
+    frames(scene, 40);
+    expect(dialog()).toEqual({ id: 'cap', active: true });
+    expect(published().map((b) => b.id)).toEqual(['later', 'wear']);
+  });
+
+  it('keeps Next, Levels, the exit and Android back from acting before the window is answered', () => {
+    const onExitLevel = vi.fn();
+    const scene = start({ worlds: [rewarded], onExitLevel });
+    tap(scene, 'straight', 'ride');
+    skip(scene);
+    expect(scene.handleBack()).toBe(true);
+    frames(scene, 40);
+    expect(scene.handleBack()).toBe(true);
+    expect(published()).toEqual([]);
+    expect(onExitLevel).not.toHaveBeenCalled();
+    expect(publishState).toHaveBeenLastCalledWith(expect.objectContaining({ screen: 'score' }));
+    expect(dialog()).toEqual({ id: 'cap', active: false });
+  });
+
+  it('does nothing for a press during the lock that is released after it', () => {
+    const scene = opened();
+    const { buttons } = rewardLayout({ width: 844, height: 390 }, insets);
+    const wear = buttons.find((b) => b.id === 'wear');
+    if (!wear) throw new Error('no wear button');
+    const at = { x: wear.x + 4, y: wear.y + 4, wasCanceled: false, getDistance: (): number => 0 };
+    scene.input.emit('pointerdown', at);
+    scene.input.emit('pointerup', at);
+    frames(scene, 40);
+    scene.input.emit('pointerup', at);
+    expect(dialog()).toEqual({ id: 'cap', active: true });
+    expect(saved()?.look).toEqual({});
+  });
+
+  it('wears the thing on Wear it, saves it with the stars once and changes the rider at once', () => {
+    const scene = answerable();
+    const before = save.mock.calls.length;
+    answer(scene, 'wear');
+    expect(save).toHaveBeenCalledTimes(before + 1);
+    expect(saved()?.look).toEqual({ head: 'cap' });
+    expect(saved()?.rewards).toEqual(['skin:cap']);
+    expect(saved()?.levels.t1?.stars).toBeGreaterThan(0);
+    expect(riders.at(-1)?.setLook).toHaveBeenLastCalledWith(expect.objectContaining({ head: 'cap' }));
+    expect(dialog()).toBeUndefined();
+    expect(rewardWindows.at(-1)?.view).toBeUndefined();
+    expect(published().map((b) => b.id)).toEqual(['levels', 'build', 'next']);
+  });
+
+  it('closes on Later and on Android back without saving a look, and the result works again', () => {
+    const closers: ((scene: FakeScene) => void)[] = [
+      (scene): void => {
+        answer(scene, 'later');
+      },
+      (scene): void => {
+        scene.handleBack();
+      },
+    ];
+    for (const close of closers) {
+      const onExitLevel = vi.fn();
+      const scene = answerable({ onExitLevel });
+      const before = save.mock.calls.length;
+      close(scene);
+      expect(dialog()).toBeUndefined();
+      expect(save).toHaveBeenCalledTimes(before);
+      expect(saved()?.look).toEqual({});
+      expect(onExitLevel).not.toHaveBeenCalled();
+      tap(scene, 'levels');
+      expect(onExitLevel).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('ignores a tap on the backdrop and frees the window on shutdown', () => {
+    const scene = answerable();
+    skip(scene);
+    expect(dialog()).toEqual({ id: 'cap', active: true });
+    scene.events.emit('shutdown');
+    expect(rewardWindows.at(-1)?.destroyed).toBe(true);
+  });
+
+  it('opens no window for a reward the save already holds', () => {
+    const earned: Progress = { ...freshProgress(), rewards: ['skin:cap'] };
+    const scene = start({ worlds: [rewarded], progress: earned });
+    tap(scene, 'straight', 'ride');
+    skip(scene);
+    frames(scene, 80);
+    expect(dialog()).toBeUndefined();
+    expect(published().map((b) => b.id)).toEqual(['levels', 'build', 'next']);
   });
 });

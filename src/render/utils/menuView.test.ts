@@ -7,8 +7,8 @@ import { TEST_WORLD } from '../testFixtures';
 import { TEASER } from '../../content/teaser';
 import { HOME } from './menuFlow';
 import { STAR_TEXT_GAP } from '../ui/items';
-import type { MenuItem } from '../ui/types';
-import { hitItem, layerTexts, menuView, tapEvent } from './menuView';
+import type { IconSpec, MenuItem } from '../ui/types';
+import { GIFT, hitItem, layerTexts, menuView, tapEvent } from './menuView';
 
 const screen = { width: 640, height: 360 };
 const safe = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -361,5 +361,113 @@ describe('header', () => {
       ['pill', undefined],
       ['pill', undefined],
     ]);
+  });
+});
+
+describe('gift on a level card', () => {
+  const rewarded: WorldDef = {
+    ...TEST_WORLD,
+    levels: Array.from({ length: 10 }, (_, i) => ({
+      ...TEST_LEVEL,
+      id: `t${String(i + 1)}`,
+      ...(i === 2 && { reward: { kind: 'skin' as const, id: 'cap', when: 'complete' as const } }),
+      ...(i === 9 && { reward: { kind: 'skin' as const, id: 'crown', when: 'threeStars' as const } }),
+    })),
+  };
+  const cells = (progress: Progress, size = screen, insets = safe): MenuItem[] =>
+    menuView({ screen: 'levelSelect', worldId: 'tw' }, [rewarded], progress, size, insets).base.items.filter((i) =>
+      i.id.startsWith('level:'),
+    );
+  const gifts = (cell: MenuItem | undefined): IconSpec[] => (cell?.icons ?? []).filter((i) => i.kind === 'gift');
+  const withGift = (progress: Progress): number[] =>
+    cells(progress).flatMap((cell, i) => (gifts(cell).length > 0 ? [i] : []));
+
+  it('shows on the levels whose reward field is set, and nowhere else', () => {
+    expect(withGift(freshProgress())).toEqual([2, 9]);
+  });
+
+  it('stays on a locked level, which keeps its padlock', () => {
+    const [, , third] = cells(freshProgress());
+    expect(third?.look).toBe('locked');
+    expect(third?.icons.map((i) => i.kind)).toEqual(['lock', 'gift']);
+  });
+
+  it('is gone once the reward is earned, and stays on a level played without earning it', () => {
+    const earned: Progress = { ...progressOf({ t1: 3, t2: 3, t3: 1 }), rewards: ['skin:cap'] };
+    expect(withGift(earned)).toEqual([9]);
+    const trophyPending = progressOf({ t1: 3, t2: 3, t3: 3, t10: 2 });
+    expect(withGift(trophyPending)).toEqual([2, 9]);
+  });
+
+  it('gets a small star beside the gift on a trophy for three stars only', () => {
+    const list = cells(freshProgress());
+    const stars = (cell: MenuItem | undefined): IconSpec[] =>
+      (cell?.icons ?? []).filter((i) => i.kind === 'star' && i.filled && i.at.y < (cell?.rect.y ?? 0) + 20);
+    expect(stars(list[2])).toHaveLength(0);
+    const [star] = stars(list[9]);
+    const [gift] = gifts(list[9]);
+    if (star?.kind !== 'star' || gift?.kind !== 'gift') throw new Error('expected a star and a gift');
+    expect(star.at.x).toBeLessThan(gift.at.x);
+    expect(star.at.y).toBe(gift.at.y);
+    expect(star.radius).toBeLessThan(gift.size / 2);
+  });
+
+  describe.each(['pl', 'en'] as const)('in %s', (locale) => {
+    // a digit is at most this wide in the card font, and the line is as tall as the number is big
+    const opened = progressOf(
+      Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`t${String(i + 1)}`, 1 as const])),
+    );
+    const DIGIT_WIDTH = 0.62;
+    const INK_PAD = 3;
+    it.each([
+      { size: { width: 568, height: 320 }, insets: safe },
+      { size: { width: 568, height: 320 }, insets: { top: 0, right: 59, bottom: 21, left: 59 } },
+      { size: { width: 640, height: 360 }, insets: safe },
+      { size: { width: 844, height: 390 }, insets: safe },
+    ])(
+      'keeps the gift, its star, the two-digit number and the star row apart on $size.width dp',
+      ({ size, insets }) => {
+        setLocale(locale);
+        const cell = cells(opened, size, insets)[9];
+        if (!cell) throw new Error('expected the tenth level');
+        const number = cell.texts[0];
+        if (number?.text !== '10') throw new Error('expected the number 10');
+        const numberBox = {
+          left: number.at.x - (DIGIT_WIDTH * number.size * 2) / 2,
+          right: number.at.x + (DIGIT_WIDTH * number.size * 2) / 2,
+          top: number.at.y - number.size / 2,
+          bottom: number.at.y + number.size / 2,
+        };
+        const [giftStar, ...rowStars] = cell.icons.filter((i) => i.kind === 'star').sort((a, b) => a.at.y - b.at.y);
+        const [gift] = gifts(cell);
+        if (giftStar?.kind !== 'star' || gift?.kind !== 'gift') throw new Error('expected a gift and its star');
+        const shapes = [
+          {
+            left: gift.at.x - GIFT.spread * gift.size - 1,
+            right: gift.at.x + GIFT.spread * gift.size + 1,
+            top: gift.at.y - gift.size / 2 - 1,
+            bottom: gift.at.y + gift.size / 2 + 1,
+          },
+          {
+            left: giftStar.at.x - giftStar.radius - INK_PAD,
+            right: giftStar.at.x + giftStar.radius + INK_PAD,
+            top: giftStar.at.y - giftStar.radius - INK_PAD,
+            bottom: giftStar.at.y + giftStar.radius + INK_PAD,
+          },
+        ];
+        const { x, y, width, height } = cell.rect;
+        expect(rowStars).toHaveLength(3);
+        const rowTop = Math.min(...rowStars.map((s) => s.at.y - s.radius - INK_PAD));
+        for (const shape of shapes) {
+          expect(shape.left).toBeGreaterThanOrEqual(x);
+          expect(shape.right).toBeLessThanOrEqual(x + width);
+          expect(shape.top).toBeGreaterThanOrEqual(y);
+          expect(shape.bottom).toBeLessThanOrEqual(numberBox.top);
+          expect(shape.bottom).toBeLessThanOrEqual(rowTop);
+        }
+        expect(Math.max(...shapes.map((s) => s.right))).toBeLessThanOrEqual(x + width);
+        expect(height).toBeGreaterThan(0);
+      },
+    );
   });
 });

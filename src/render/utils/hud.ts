@@ -90,14 +90,9 @@ const resultRows = (state: Extract<FlowState, { screen: 'score' }>): readonly Re
   });
 };
 
-// a level has at most one reward; worlds opened by one result are rare, so one line names the first
-export const resultBanners = ({
-  newRewards,
-  unlockedWorlds,
-}: Pick<GameState, 'newRewards' | 'unlockedWorlds'>): string[] => [
-  ...newRewards.slice(0, 1).map(STRINGS.rewardBanner),
-  ...(unlockedWorlds.length > 0 ? [STRINGS.unlockBanner(unlockedWorlds.map(STRINGS.worldName))] : []),
-];
+// a reward has its own window; worlds opened by one result are rare, so one line names the first
+export const resultBanners = ({ unlockedWorlds }: Pick<GameState, 'unlockedWorlds'>): string[] =>
+  unlockedWorlds.length > 0 ? [STRINGS.unlockBanner(unlockedWorlds.map(STRINGS.worldName))] : [];
 
 /** `lit` is how many stars of this ride have lit up so far; the build screen shows the best result instead. */
 export const hudText = (
