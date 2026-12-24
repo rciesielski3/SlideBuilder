@@ -62,6 +62,8 @@ export const GIFT = {
 
 export const giftSize = (cardHeight: number): number =>
   Math.min(GIFT.max, cardHeight * GIFT.share + GIFT.growth * Math.max(0, cardHeight - GIFT.compact));
+// the padlock hangs this far below the number and keeps this far from the card's bottom edge
+const LOCK_GAP = { number: 3, bottom: 4 } as const;
 const DOT = { spread: 5 } as const;
 const PLAY_LABEL_SIZE = 32;
 const TITLE_OUTLINE = { width: 10, shadow: 5 } as const;
@@ -267,6 +269,20 @@ const cellStars = (rect: Rect, stars: number): IconSpec[] => {
   }));
 };
 
+// the padlock's drawn extent about its centre: shackle and its stroke above, body below, scaled as a whole
+const LOCK_REACH = {
+  above: UI.lock.height / 2 + UI.lock.shackle + UI.lock.stroke / 2,
+  below: UI.lock.height - UI.lock.corner,
+} as const;
+
+const lockIcon = (rect: Rect, numberBottom: number): IconSpec => {
+  const { above, below } = LOCK_REACH;
+  const top = numberBottom + LOCK_GAP.number;
+  const scale = Math.min(1, (rect.y + rect.height - LOCK_GAP.bottom - top) / (above + below));
+  const centre = Math.max(rect.y + rect.height * CELL.stars, top + above * scale);
+  return { kind: 'lock', at: { x: rect.x + rect.width / 2, y: centre }, scale };
+};
+
 // a reward that is not earned yet; a trophy for three stars gets a small star beside the gift
 const giftIcons = (level: LevelDef | undefined, rect: Rect, progress: Progress): IconSpec[] => {
   const { reward } = level ?? {};
@@ -303,7 +319,7 @@ const levelCell = (
     stars,
     texts: [centred(String(index + 1), digit, rect, at(CELL.number), colour)],
     icons: [
-      ...(unlocked ? cellStars(rect, stars) : [{ kind: 'lock' as const, at: at(CELL.stars) }]),
+      ...(unlocked ? cellStars(rect, stars) : [lockIcon(rect, at(CELL.number).y + digit / 2)]),
       ...giftIcons(world.levels[index], rect, progress),
     ],
   });

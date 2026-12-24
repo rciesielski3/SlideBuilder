@@ -62,8 +62,8 @@ const PINNED: Readonly<Record<string, readonly string[]>> = {
     'icon star @144.1,170.1',
     'icon star @174,170.1',
     'icon star @203.9,170.1',
-    'icon lock @320,170.1',
-    'icon lock @466,170.1',
+    'icon lock @320,171.56',
+    'icon lock @466,171.56',
   ],
   '640 confirm': [
     'card 100,77 440x206',
@@ -139,8 +139,8 @@ const PINNED: Readonly<Record<string, readonly string[]>> = {
     'icon star @246.1,186.1',
     'icon star @276,186.1',
     'icon star @305.9,186.1',
-    'icon lock @422,186.1',
-    'icon lock @568,186.1',
+    'icon lock @422,187.56',
+    'icon lock @568,187.56',
   ],
   '844 confirm': [
     'card 222,96 440x206',

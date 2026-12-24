@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { setLocale } from '../locale';
 import { freshProgress, type Progress, type WorldDef } from '../../core';
 import { STRINGS } from '../strings';
-import { PALETTE, TEXT_SIZE } from '../theme';
+import { PALETTE, TEXT_SIZE, UI } from '../theme';
 import { TEST_WORLD } from '../testFixtures';
 import { TEASER } from '../../content/teaser';
 import { HOME } from './menuFlow';
@@ -428,6 +428,27 @@ describe('gift on a level card', () => {
       expect(sizeAt(size)).toBeLessThanOrEqual(28);
     }
     expect(giftSize(1000)).toBe(GIFT.max);
+  });
+
+  it.each([
+    { width: 568, height: 320 },
+    { width: 640, height: 360 },
+    { width: 844, height: 390 },
+    { width: 891, height: 411 },
+  ])('hangs the padlock clear of the number and inside the card on $width dp', (size) => {
+    const locked = cells(freshProgress(), size).filter((c) => c.look === 'locked');
+    expect(locked.length).toBeGreaterThan(1);
+    const { height, shackle, corner, stroke } = UI.lock;
+    for (const cell of locked) {
+      const number = cell.texts[0];
+      const lock = cell.icons.find((i) => i.kind === 'lock');
+      if (!number || lock?.kind !== 'lock') throw new Error('expected a number and a padlock');
+      const scale = lock.scale ?? 1;
+      const lockTop = lock.at.y - (height / 2 + shackle + stroke / 2) * scale;
+      const lockBottom = lock.at.y + (height - corner) * scale;
+      expect(lockTop - (number.at.y + number.size / 2)).toBeGreaterThanOrEqual(3 - 1e-9);
+      expect(lockBottom).toBeLessThanOrEqual(cell.rect.y + cell.rect.height);
+    }
   });
 
   it('puts the number at the same height on every card', () => {
