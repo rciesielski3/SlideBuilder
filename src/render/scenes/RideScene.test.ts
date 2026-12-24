@@ -83,6 +83,20 @@ vi.mock('../utils/riderPose', async (importOriginal) => {
     },
   };
 });
+const cameraClocks = vi.hoisted(() => [] as (number | undefined)[]);
+vi.mock('../utils/view', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../utils/view')>();
+  return {
+    ...actual,
+    playbackCamera: (): ReturnType<typeof actual.playbackCamera> => {
+      const camera = actual.playbackCamera();
+      return (run, screen, insets, focus, at) => {
+        cameraClocks.push(at);
+        return camera(run, screen, insets, focus, at);
+      };
+    },
+  };
+});
 const backdrops = vi.hoisted(() => [] as { draw: ReturnType<typeof vi.fn> }[]);
 vi.mock('../backdrop', () => ({
   Backdrop: class {
@@ -302,6 +316,7 @@ beforeEach(() => {
   vi.stubGlobal('Worker', TestWorker);
   vi.clearAllMocks();
   written.clear();
+  cameraClocks.length = 0;
   TestWorker.instance = undefined;
   TestWorker.autoReply = true;
   TestWorker.created = 0;
@@ -425,6 +440,42 @@ describe('RideScene', () => {
     const second = drawn();
     rerender();
     expect(drawn()).toBe(second);
+  });
+
+  it('looks the theme up once per session, not once per frame', () => {
+    let reads = 0;
+    const world = {
+      ...TEST_WORLD,
+      get theme(): typeof TEST_WORLD.theme {
+        reads += 1;
+        return 'playground';
+      },
+    };
+    const scene = start({ worlds: [world] });
+    tap(scene, 'straight', 'straight', 'straight', 'straight', 'ride');
+    const drawsBefore = backdrops.at(-1)?.draw.mock.calls.length ?? 0;
+    const readsBefore = reads;
+    for (let i = 0; i < 5; i += 1) frame(scene);
+    expect(backdrops.at(-1)?.draw.mock.calls.length).toBe(drawsBefore + 5);
+    expect(reads).toBe(readsBefore);
+  });
+
+  it('eases the camera on the clock of a ride and gives it no clock on the result', () => {
+    const scene = start();
+    tap(scene, 'straight', 'ride');
+    frame(scene);
+    expect(cameraClocks.at(-1)).toEqual(expect.any(Number));
+    skip(scene);
+    expect(cameraClocks.at(-1)).toBeUndefined();
+  });
+
+  it('drops the cached track nodes and theme on shutdown', () => {
+    const scene = start();
+    tap(scene, 'straight');
+    const cached = (): unknown[] => [Reflect.get(scene, 'drafted'), Reflect.get(scene, 'themed')];
+    expect(cached().every((entry) => entry !== undefined)).toBe(true);
+    scene.events.emit('shutdown');
+    expect(cached()).toEqual([undefined, undefined]);
   });
 
   it('terminates an in-flight ragdoll worker on shutdown', () => {

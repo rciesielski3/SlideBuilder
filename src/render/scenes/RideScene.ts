@@ -56,7 +56,7 @@ import {
 import { prepareRide } from '../utils/prepareRide';
 import { deckFigure, figureAt, rideMotion, type Motion } from '../utils/riderPose';
 import { isTap } from '../utils/tap';
-import { buildView, focusOf, playbackCamera, type Size } from '../utils/view';
+import { buildView, cameraFocusOf, playbackCamera, type Size } from '../utils/view';
 
 const BUILD_MARGIN_PX = 24;
 const PLAY_MARGIN_PX = 24;
@@ -105,6 +105,7 @@ export class RideScene extends Phaser.Scene {
   private motion: { readonly ride: DraftRun['ride']; readonly at: Motion } | undefined;
   private holdSeconds = 0;
   private drafted: { draft: TrackDraft; context: LevelContext; nodes: readonly TrackNode[] } | undefined;
+  private themed: { session: FlowState['session']; theme: WorldDef['theme'] } | undefined;
   private gfx: Phaser.GameObjects.Graphics | undefined;
   private modal: Phaser.GameObjects.Graphics | undefined;
   // WebGL tessellates a Graphics again on every frame, so the HUD is baked and drawn again only when its key changes
@@ -173,6 +174,8 @@ export class RideScene extends Phaser.Scene {
     this.game.events.on(HINT_EVENT, this.showHint);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.runToken += 1;
+      this.drafted = undefined;
+      this.themed = undefined;
       this.activeRagdollRequestId = undefined;
       this.ragdollWorker?.shutdown();
       this.ragdollWorker = undefined;
@@ -372,11 +375,19 @@ export class RideScene extends Phaser.Scene {
     return this.motion.at;
   }
 
+  private themeOf(session: FlowState['session']): WorldDef['theme'] {
+    if (this.themed?.session !== session) {
+      const theme = this.deps.worlds.find((w) => w.id === session.ref.worldId)?.theme;
+      if (theme === undefined) throw new Error(`unknown world ${session.ref.worldId}`);
+      this.themed = { session, theme };
+    }
+    return this.themed.theme;
+  }
+
   private render(): void {
     const { backdrop, rider, state } = this;
     if (!backdrop || !rider) return;
-    const themeId = this.deps.worlds.find((w) => w.id === state.session.ref.worldId)?.theme;
-    if (themeId === undefined) throw new Error(`unknown world ${state.session.ref.worldId}`);
+    const themeId = this.themeOf(state.session);
     const screen = this.screenSize;
     const layout = this.hud;
     if (state.screen === 'build') {
@@ -392,7 +403,13 @@ export class RideScene extends Phaser.Scene {
       const elapsed = state.screen === 'playing' ? state.elapsed : settled;
       const playback = playbackAt(ride, crash, elapsed, state.run.params.gravity);
       const insets = worldInsets(state.screen, layout, PLAY_MARGIN_PX);
-      const view = this.camera(state.run, screen, insets, focusOf(playback));
+      const view = this.camera(
+        state.run,
+        screen,
+        insets,
+        cameraFocusOf(playback),
+        state.screen === 'playing' ? elapsed : undefined,
+      );
       backdrop.draw(themeId, view, nodes, screen, state.draft.pieces);
       const figure = { ride, crash, motion: this.motionOf(ride) };
       rider.draw(figureAt(figure, playback, elapsed, this.holdSeconds, view.scale), view);

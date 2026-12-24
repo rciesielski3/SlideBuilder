@@ -14,18 +14,23 @@ import {
   TRACK_START,
   type DraftRun,
   type PieceKind,
+  type Playback,
   type Point,
 } from '../../core';
 import { WORLDS } from '../../content/worlds';
 import type { Insets } from '../../platform/safeArea';
 import { hudLayout, worldInsets } from './layout';
 import { deckHeadroom } from './riderPose';
-import { sceneExtent } from './stageProps';
+import { flagPoint, sandboxSpan, sceneExtent } from './stageProps';
 import { SHOWCASE_NODES } from './showcase';
 import {
   buildView,
+  cameraFocusOf,
   fitBounds,
   focusOf,
+  followShare,
+  LEAD_MAX_M,
+  leadOf,
   MAX_BUILD_SCALE,
   MIN_PLAYBACK_SCALE,
   playbackCamera,
@@ -357,5 +362,95 @@ describe('showcaseView', () => {
 
   it('never zooms in beyond the build view', () => {
     expect(showcaseView(SHOWCASE_NODES, { x: 0, y: 0, width: 5000, height: 3000 }, 3000).scale).toBe(MAX_BUILD_SCALE);
+  });
+});
+
+describe('camera lead', () => {
+  const run = runOf(DEMO_TRACK.pieces);
+  const sampleAt = (speed: number): Playback => {
+    const [first] = run.ride.samples;
+    if (!first) throw new Error('expected samples');
+    return { phase: 'ride', rider: { ...first, speed } };
+  };
+
+  it('is zero at rest and grows with the speed', () => {
+    expect(leadOf(sampleAt(0))).toBe(0);
+    expect(leadOf(sampleAt(4))).toBeCloseTo(0.96);
+    expect(leadOf(sampleAt(8))).toBeGreaterThan(leadOf(sampleAt(4)));
+  });
+
+  it('is capped at 2.6 m', () => {
+    expect(leadOf(sampleAt(100))).toBe(LEAD_MAX_M);
+    expect(LEAD_MAX_M).toBe(2.6);
+  });
+
+  it('is zero once the ride is over', () => {
+    expect(leadOf(playbackAt(run.ride, run.crash, 1000))).toBe(0);
+  });
+
+  it('shifts the focus ahead of the torso along x only', () => {
+    const playback = sampleAt(100);
+    const torso = focusOf(playback);
+    expect(cameraFocusOf(playback)).toEqual({ x: torso.x + LEAD_MAX_M, y: torso.y });
+  });
+});
+
+describe('camera following', () => {
+  const long = runOf(straights(MAX_PIECES));
+  const ahead = (x: number): Point => ({ x, y: 4 });
+
+  it('covers the same share of the way over one second at any frame rate', () => {
+    const steps = (n: number): number => {
+      let left = 1;
+      for (let i = 0; i < n; i += 1) left *= 1 - followShare(0.09, 1 / n);
+      return 1 - left;
+    };
+    expect(steps(30)).toBeCloseTo(steps(60));
+    expect(steps(144)).toBeCloseTo(steps(60));
+  });
+
+  it('eases towards the focus instead of jumping, and reaches the same view at any frame rate', () => {
+    const run = (frames: number): number => {
+      const camera = playbackCamera();
+      camera(long, phone, uniform(40), ahead(0), 0);
+      let view = camera(long, phone, uniform(40), ahead(20), 0.001);
+      for (let i = 1; i <= frames; i += 1) view = camera(long, phone, uniform(40), ahead(20), 0.001 + i / frames);
+      return view.toScreen(ahead(20)).x;
+    };
+    const first = playbackCamera();
+    first(long, phone, uniform(40), ahead(0), 0);
+    const step = first(long, phone, uniform(40), ahead(20), 1 / 60);
+    expect(step.toScreen(ahead(20)).x).toBeGreaterThan(422 + 20 * MIN_PLAYBACK_SCALE * 0.5);
+    expect(run(30)).toBeCloseTo(run(60), 0);
+  });
+
+  it('does not let one long frame jump the whole way to the focus', () => {
+    const camera = playbackCamera();
+    camera(long, phone, uniform(40), ahead(0), 0);
+    const view = camera(long, phone, uniform(40), ahead(20), 5);
+    expect(view.toScreen(ahead(20)).x).toBeGreaterThan(422 + 20 * MIN_PLAYBACK_SCALE * 0.1);
+  });
+
+  it('starts again from the target when the clock goes back', () => {
+    const camera = playbackCamera();
+    camera(long, phone, uniform(40), ahead(0), 5);
+    expect(camera(long, phone, uniform(40), ahead(20), 0).toScreen(ahead(20)).x).toBe(422);
+  });
+});
+
+describe('the end of a ride', () => {
+  it.each<[string, PieceKind[]]>([
+    ['short', ['straight', 'straight']],
+    ['long', straights(MAX_PIECES)],
+  ])('shows the sandbox and the flag on a %s track', (_name, pieces) => {
+    const run = runOf(pieces);
+    const insets = { top: 96, right: 32, bottom: 104, left: 72 };
+    const playback = playbackAt(run.ride, run.crash, 1000);
+    const view = playbackCamera()(run, phone, insets, cameraFocusOf(playback));
+    for (const point of [{ x: sandboxSpan(run.nodes).left, y: groundYOf(run.nodes) }, flagPoint(run.nodes)]) {
+      const { x } = view.toScreen(point);
+      expect(x).toBeGreaterThanOrEqual(insets.left - 1e-6);
+      expect(x).toBeLessThanOrEqual(phone.width - insets.right + 1e-6);
+    }
   });
 });
