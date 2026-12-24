@@ -1,3 +1,4 @@
+import { impactOf } from './impact';
 import { standingPose, type Ragdoll, type RagdollPose } from './ragdoll';
 import { DEFAULT_RIDE, needsRagdoll, type RideResult, type RideSample } from './ride';
 
@@ -5,6 +6,37 @@ export type RiderPosition = Pick<RideSample, 'x' | 'y' | 'heading'>;
 
 export const SLOWMO_WINDOW = 1.2;
 export const SLOWMO_SPEED = 0.4;
+export const REPLAY_LEAD = 0.3;
+
+export interface ReplayWindow {
+  readonly from: number;
+  readonly to: number;
+}
+
+const windows = new WeakMap<Ragdoll, ReplayWindow>();
+
+/**
+ * The slice of the fall the slow-motion replay plays, in ragdoll seconds: SLOWMO_WINDOW long, ending at
+ * crashEnd, but moved earlier when needed to include the first touch of the ground (REPLAY_LEAD before it).
+ * A fall that never touches the ground replays from its start.
+ */
+export const replayWindow = (crash: Ragdoll): ReplayWindow => {
+  const known = windows.get(crash);
+  if (known) return known;
+  const impact = impactOf(crash);
+  const from = impact ? Math.min(Math.max(0, crash.crashEnd - SLOWMO_WINDOW), Math.max(0, impact.t - REPLAY_LEAD)) : 0;
+  const found = { from, to: Math.min(crash.crashEnd, from + SLOWMO_WINDOW) };
+  windows.set(crash, found);
+  return found;
+};
+
+/** Where the ragdoll is `since` seconds after the ride ended: the live fall, then the replay window, then nothing. */
+export const ragdollTimeAt = (crash: Ragdoll, since: number): number | undefined => {
+  if (since < crash.crashEnd) return since;
+  const { from, to } = replayWindow(crash);
+  const at = from + (since - crash.crashEnd) * SLOWMO_SPEED;
+  return at < to ? at : undefined;
+};
 
 export type Playback =
   | { readonly phase: 'ride'; readonly rider: RideSample }
@@ -48,9 +80,8 @@ export const playbackAt = (
   const since = elapsed - ride.time;
   if (since < crash.crashEnd) return { phase: 'crash', pose: frameAt(crash.frames, since).pose };
 
-  const slowFrom = Math.max(0, crash.crashEnd - SLOWMO_WINDOW);
-  const slowAt = slowFrom + (since - crash.crashEnd) * SLOWMO_SPEED;
-  if (slowAt < crash.crashEnd) return { phase: 'slowmo', pose: frameAt(crash.frames, slowAt).pose };
+  const slowAt = ragdollTimeAt(crash, since);
+  if (slowAt !== undefined) return { phase: 'slowmo', pose: frameAt(crash.frames, slowAt).pose };
 
   return { phase: 'done', rider: riderAt(ride, ride.time, gravity), pose: frameAt(crash.frames, Infinity).pose };
 };

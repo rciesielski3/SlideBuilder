@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEMO_TRACK,
+  impactOf,
   rideDraft,
+  replayWindow,
   SLOWMO_SPEED,
   SLOWMO_WINDOW,
   type PieceKind,
@@ -17,7 +19,6 @@ import {
   hopCueGold,
   hopCueSize,
   hopPath,
-  impactOf,
   PUFF_CIRCLES,
   SPEED_LINE_COUNT,
   SPEED_LINES_MIN_SPEED,
@@ -418,7 +419,7 @@ describe('RideEffects', () => {
     const { ride, crash } = FLEW;
     const hit = crash && impactOf(crash);
     if (!crash || !hit) throw new Error('expected an impact');
-    const slowFrom = crash.crashEnd - SLOWMO_WINDOW;
+    const slowFrom = replayWindow(crash).from;
     const at = (ragdollT: number): number => ride.time + crash.crashEnd + (ragdollT - slowFrom) / SLOWMO_SPEED;
     effects.update(frame(ride, at(hit.t - 0.02), false, crash));
     expect(sprites[CUES + 2]?.visible).toBe(false);
@@ -430,6 +431,25 @@ describe('RideEffects', () => {
     expect(sprites[CUES + 2]?.visible).toBe(false);
     effects.update(frame(ride, ride.time + crash.crashEnd + SLOWMO_WINDOW / SLOWMO_SPEED + 1, false, crash));
     expect(sprites[CUES + 2]?.visible).toBe(false);
+  });
+
+  it('takes the hop word away when the fall word comes, and never shows both', () => {
+    const { effects, sprites } = setup();
+    const { ride } = FLEW;
+    const hops = hopped.hops.map((h) => (h === hop ? { ...h, landingT: ride.time - 0.2 } : { ...h, landingT: -10 }));
+    const late = { ...ride, hops };
+    let both = 0;
+    effects.update(frame(late, ride.time - 0.1, false, FLEW.crash));
+    expect(sprites[CUES]?.visible).toBe(true);
+    expect(sprites[CUES + 1]?.visible).toBe(false);
+    for (let clock = ride.time - 0.3; clock < ride.time + 2; clock += 0.02) {
+      effects.update(frame(late, clock, false, FLEW.crash));
+      if (sprites[CUES]?.visible && sprites[CUES + 1]?.visible) both++;
+    }
+    expect(both).toBe(0);
+    effects.update(frame(late, ride.time + 0.1, false, FLEW.crash));
+    expect(sprites[CUES + 1]?.texture).toContain(STRINGS.fellCue);
+    expect(sprites[CUES]?.visible).toBe(false);
   });
 
   it('bakes all the fall words with the ride, so nothing is painted when the rider falls', () => {
