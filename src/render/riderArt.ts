@@ -21,7 +21,8 @@ export interface Art {
 }
 
 export type ArtName = PartName | 'headSurprised' | 'standing';
-export type RiderArt = Readonly<Record<ArtName, Art>>;
+/** `hair` is the loose hair behind the body, on the head's pose; only some hairdos have it, and then the heads leave it out. */
+export type RiderArt = Readonly<Record<ArtName, Art>> & { readonly hair?: Art };
 
 const HEAD_UNIT = 0.185 / 100;
 const STANDING_UNIT = 0.15 / 64;
@@ -144,11 +145,18 @@ const riderArtFor = (look: Look): RiderArt => {
     pivotY: 0,
     paint: (ctx): void => {
       roundEnds(ctx);
-      hairBehind(ctx);
+      if (hairdo.loose !== true) hairBehind(ctx);
       faceUnder(ctx, surprised);
       crown(ctx);
     },
   });
+  const hair: Art = {
+    ...headArt(false),
+    paint: (ctx): void => {
+      roundEnds(ctx);
+      hairBehind(ctx);
+    },
+  };
   const standing: Art = {
     ...boxOf(reach(STANDING_BOX, hat.extent, hairdo.extent)),
     unit: STANDING_UNIT,
@@ -173,10 +181,13 @@ const riderArtFor = (look: Look): RiderArt => {
     head: headArt(false),
     headSurprised: headArt(true),
     standing,
+    ...(hairdo.loose === true && { hair }),
   };
 };
 
 export interface LookPictures {
+  /** The whole head with all of its hair, for the cards. */
+  readonly head: Art;
   /** The whole rider with arms hanging, for the Look screen. */
   readonly relaxed: Art;
   /** Only the top: body, arms and pattern. */
@@ -196,8 +207,17 @@ const lookPicturesFor = (look: Look): LookPictures => {
     shape(ctx, BODY, outlined(shirt.body));
     shirt.pattern(ctx);
   };
-  const { standing } = riderArt(look);
+  const { standing, head } = riderArt(look);
   return {
+    head: {
+      ...head,
+      paint: (ctx): void => {
+        roundEnds(ctx);
+        hairBehind(ctx);
+        faceUnder(ctx, false);
+        crown(ctx);
+      },
+    },
     relaxed: {
       ...standing,
       ...boxOf(reach(RELAXED_BOX, hat.extent, hairdo.extent)),
@@ -260,9 +280,8 @@ export const paintFigure = (
   radius: number,
   arts: RiderArt = RIDER_ART,
 ): void => {
-  for (const name of DRAW_ORDER) {
-    const art = arts[name];
-    const pose = parts[name];
+  const layers = DRAW_ORDER.map((name) => [arts[name], parts[name]] as const);
+  for (const [art, pose] of arts.hair ? [[arts.hair, parts.head] as const, ...layers] : layers) {
     const at = toScreen(pose);
     ctx.save();
     ctx.translate(at.x, at.y);

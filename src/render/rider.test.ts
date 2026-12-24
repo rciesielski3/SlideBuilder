@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { buildTrack, TRACK_START } from '../core';
+import { DEFAULT_LOOK, buildTrack, TRACK_START } from '../core';
 import { DEPTH } from './backdrop';
 import { Rider, RIDER_DEPTH } from './rider';
 import { deckFigure, DRAW_ORDER, riderRadius, type Figure } from './utils/riderPose';
@@ -178,6 +178,23 @@ describe('Rider', () => {
     expect(scaleAt(60) / scaleAt(30)).toBeCloseTo(riderRadius(60) / riderRadius(30), 9);
     expect(scaleAt(10)).toBe(scaleAt(20));
     expect(scaleAt(MAX_BUILD_SCALE)).toBeCloseTo(1 / 2, 9);
+  });
+
+  it('draws loose hair behind the body, on the head, and frees it with the rest', () => {
+    const { rider, images, keys } = setup();
+    rider.setLook({ ...DEFAULT_LOOK, hair: 'long' });
+    rider.draw(seated, view);
+    expect(images[0]?.key).toBe('ride:rider:hair');
+    expect(shown(images).map(([key]) => key)).toEqual(['hair', ...DRAW_ORDER].map((n) => `ride:rider:${n}`));
+    expect(images[0]?.position).toEqual(images[DRAW_ORDER.length]?.position);
+    expect(new Set(shown(images).map(([, depth]) => depth))).toEqual(new Set([RIDER_DEPTH.seated]));
+    rider.draw({ kind: 'ragdoll', parts }, view);
+    expect(images[0]?.depth).toBe(RIDER_DEPTH.ragdoll);
+    rider.draw({ kind: 'standing', at: { x: 0, y: 0 } }, view);
+    expect(images[0]?.visible).toBe(false);
+    rider.destroy();
+    expect(images.every((i) => i.destroyed)).toBe(true);
+    expect(keys.size).toBe(0);
   });
 
   it('bakes the art once and removes it on destroy', () => {

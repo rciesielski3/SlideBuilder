@@ -4,7 +4,7 @@ import { freshProgress, resolveLook, type Progress } from '../../core';
 import { CATALOGUE, HAIR_COLOURS } from '../../content/skins';
 import { setLocale } from '../locale';
 import { thumbnailPlacement } from '../paintLook';
-import { lookPictures, riderArt } from '../riderArt';
+import { lookPictures } from '../riderArt';
 import { UI } from '../theme';
 import { centre } from '../ui/items';
 import type { MenuItem, MenuView } from '../ui/types';
@@ -266,7 +266,7 @@ describe('the pictures on the cards', () => {
   const placed = (card: MenuItem): { box: Rect; face: number } => {
     const picture = card.picture;
     if (!picture || picture.kind === 'scene') throw new Error('no thumbnail');
-    const art = picture.kind === 'top' ? lookPictures(picture.look).top : riderArt(picture.look).head;
+    const art = picture.kind === 'top' ? lookPictures(picture.look).top : lookPictures(picture.look).head;
     const { scale, at } = thumbnailPlacement(picture.kind, art, picture.rect);
     return {
       box: {
@@ -328,7 +328,7 @@ describe('the hair cards on a wide screen', () => {
     for (const card of cards) {
       const picture = card.picture;
       if (!picture) throw new Error('no picture');
-      const art = riderArt(picture.look).head;
+      const art = lookPictures(picture.look).head;
       const { scale } = thumbnailPlacement('hair', art, picture.rect);
       expect(art.width * scale, card.id).toBeGreaterThanOrEqual(0.7 * card.rect.width);
       expect(picture.rect.width, card.id).toBeGreaterThan(card.rect.width - 12);

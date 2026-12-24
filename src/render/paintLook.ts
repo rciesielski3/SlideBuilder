@@ -1,7 +1,7 @@
 import type { Look } from '../core';
 import type { Paint } from './paintBackdrop';
 import { rounded } from './lookArt/paint';
-import { lookPictures, riderArt, type Art } from './riderArt';
+import { lookPictures, type Art } from './riderArt';
 import { css, PALETTE } from './theme';
 import type { PictureSpec } from './ui/types';
 import { greyscale, mix } from './utils/colour';
@@ -82,7 +82,7 @@ export const thumbnailPlacement = (kind: 'head' | 'hair' | 'top', art: Art, size
 };
 
 const paintThumbnail = (ctx: CanvasRenderingContext2D, size: Size, kind: 'head' | 'hair' | 'top', look: Look): void => {
-  const art = kind === 'top' ? lookPictures(look).top : riderArt(look).head;
+  const art = kind === 'top' ? lookPictures(look).top : lookPictures(look).head;
   const { scale, at } = thumbnailPlacement(kind, art, size);
   ctx.translate(at.x, at.y);
   ctx.scale(scale, scale);

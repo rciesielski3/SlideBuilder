@@ -128,7 +128,11 @@ describe('every thing of the look', () => {
   });
 
   it('tucks long hair under a covered head and lets it hang behind a bare one or a crown', () => {
-    const behind = (head: string, hair: string): string => JSON.stringify(drawn(wearing({ head, hair }), 'head'));
+    const behind = (head: string, hair: string): string => {
+      const art = riderArt(wearing({ head, hair })).hair;
+      if (!art) throw new Error('expected loose hair');
+      return JSON.stringify(recordPaint(art.paint));
+    };
     const BACK = 'M-60 -90 Q-132 -40';
     const TUCKED = 'M-70 -10 Q-112 4';
     for (const head of ['helmet', 'cap', 'explorer-hat', 'pompom-hat']) {
@@ -138,6 +142,27 @@ describe('every thing of the look', () => {
     for (const head of ['none', 'crown']) {
       expect(behind(head, 'long'), head).toContain(BACK);
       expect(behind(head, 'long'), head).not.toContain(TUCKED);
+    }
+  });
+
+  it('gives only the hair that hangs below the chin a layer of its own, and the cards still show all of it', () => {
+    for (const hair of ['short', 'emo', 'bald']) expect(riderArt(wearing({ hair })).hair, hair).toBeUndefined();
+    for (const hair of ['long', 'ponytail']) {
+      const look = wearing({ hair });
+      const layer = riderArt(look).hair;
+      if (!layer) throw new Error('expected loose hair');
+      const paths = recordPaint(layer.paint).map(([, path]) => path);
+      const head = drawn(look, 'head').map(([, path]) => path);
+      const card = recordPaint(lookPictures(look).head.paint).map(([, path]) => path);
+      expect(paths.length, hair).toBeGreaterThan(0);
+      expect(
+        head.some((path) => paths.includes(path)),
+        hair,
+      ).toBe(false);
+      expect(
+        paths.every((path) => card.includes(path)),
+        hair,
+      ).toBe(true);
     }
   });
 
@@ -177,7 +202,9 @@ describe('every thing of the look', () => {
   it('keeps the ponytail inside the box it is drawn in, under a hat or not', () => {
     for (const head of ['none', 'helmet', 'cap', 'explorer-hat', 'pompom-hat', 'crown']) {
       const art = riderArt(wearing({ head, hair: 'ponytail' })).head;
-      const points = drawn(wearing({ head, hair: 'ponytail' }), 'head')
+      const { hair } = riderArt(wearing({ head, hair: 'ponytail' }));
+      if (!hair) throw new Error('expected loose hair');
+      const points = [...drawn(wearing({ head, hair: 'ponytail' }), 'head'), ...recordPaint(hair.paint)]
         .filter(([op]) => op === 'fill')
         .flatMap(([, path]) => path.match(/-?\d+ -?\d+/g) ?? []);
       for (const point of points) {

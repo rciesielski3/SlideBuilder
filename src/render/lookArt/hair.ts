@@ -12,6 +12,8 @@ export interface Hairdo {
   readonly top?: Paint;
   /** The part that stays out from under a hat. */
   readonly fringe?: Paint;
+  /** Hangs below the chin, so on the seated rider it is a layer of its own, behind the body. */
+  readonly loose?: boolean;
   readonly extent?: Extent;
 }
 
@@ -31,6 +33,7 @@ const short: Hairdo = {
 };
 
 const long: Hairdo = {
+  loose: true,
   extent: { left: -139, bottom: 190 },
   back: (ctx, c) => {
     shape(
@@ -56,6 +59,7 @@ const long: Hairdo = {
 };
 
 const ponytail: Hairdo = {
+  loose: true,
   extent: { left: -185, bottom: 130 },
   back: (ctx, c) => {
     shape(ctx, 'M-84 -30 Q-170 -44 -172 34 Q-170 92 -128 104 Q-146 60 -120 34 Q-104 20 -90 22 Z', hairOutline(c));
