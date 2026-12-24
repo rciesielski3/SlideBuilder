@@ -37,6 +37,8 @@ describe('credits', () => {
     ['matter-js', 'Copyright (c) Liam Brummitt and contributors.', 'Permission is hereby granted, free of charge'],
     ['earcut', 'Copyright (c) 2016, Mapbox', 'Permission to use, copy, modify, and/or distribute this software'],
     ['simplify-js', 'Copyright (c) 2017, Vladimir Agafonkin', 'Redistributions in binary form must reproduce'],
+    ['poly-decomp', 'Copyright (c) 2013 Stefan Hedman', 'Permission is hereby granted, free of charge'],
+    ['rbush', 'Copyright (c) 2024 Volodymyr Agafonkin', 'Permission is hereby granted, free of charge'],
     ['psrdnoise', 'Copyright (c) 2021 Stefan Gustavson and Ian McEwan', 'Published under the MIT license'],
   ])('credits %s, which is built into Phaser, with its own notice', (name, copyright, terms) => {
     expect(credit(name)?.licenceText).toContain(copyright);

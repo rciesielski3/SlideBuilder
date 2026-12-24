@@ -8,11 +8,14 @@ import nativePurchasesLicence from '@capgo/native-purchases/LICENSE?raw';
 // these two packages do not list their licence in "exports", so only a path reaches it
 import phaserLicence from '../../node_modules/phaser/LICENSE.md?raw';
 import planckLicence from '../../node_modules/planck/LICENSE.txt?raw';
-// code built into Phaser; the texts are verbatim copies from the installed packages
+// code built into Phaser; the texts are verbatim copies from the installed packages,
+// or from the upstream repository where Phaser ships none (poly-decomp, rbush)
 import earcutLicence from './licences/earcut.txt?raw';
 import eventEmitterLicence from './licences/eventemitter3.txt?raw';
 import matterLicence from './licences/matter-js.txt?raw';
+import polyDecompLicence from './licences/poly-decomp.txt?raw';
 import psrdnoiseLicence from './licences/psrdnoise.txt?raw';
+import rbushLicence from './licences/rbush.txt?raw';
 import simplifyLicence from './licences/simplify-js.txt?raw';
 
 export interface Credit {
@@ -59,6 +62,8 @@ export const CREDITS: readonly Credit[] = [
     licence: MIT,
     licenceText: psrdnoiseLicence,
   },
+  { name: 'poly-decomp', kind: 'library', author: 'Stefan Hedman', licence: MIT, licenceText: polyDecompLicence },
+  { name: 'rbush', kind: 'library', author: 'Volodymyr Agafonkin', licence: MIT, licenceText: rbushLicence },
   { name: 'planck', kind: 'library', author: 'Erin Catto, Ali Shakiba', licence: MIT, licenceText: planckLicence },
   {
     name: '@capacitor/core',
