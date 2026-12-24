@@ -50,6 +50,22 @@ export const paintClouds =
     }
   };
 
+const HIGH_CLOUDS: readonly (readonly [number, number, number])[] = [
+  [0.1, 0.25, 1.3],
+  [0.4, 0.62, 0.9],
+  [0.62, 0.2, 1.1],
+  [0.88, 0.7, 1],
+];
+
+export const paintHighClouds =
+  (theme: Theme, width: number, height: number): Paint =>
+  (ctx) => {
+    fill(ctx, mix(PALETTE.surface, theme.sky, 0.2));
+    for (const [fx, fy, s] of HIGH_CLOUDS) {
+      for (const dx of [-width, 0, width]) CLOUD_SHAPES[theme.clouds](ctx, fx * width + dx, fy * height, s);
+    }
+  };
+
 export const paintStage =
   (theme: Theme, width: number, height: number, horizon: number): Paint =>
   (ctx) => {
@@ -264,6 +280,7 @@ export const paintPlane = (theme: Theme, { id, periodDp: w, heightDp: h, aboveDp
   const horizon = HORIZONS[theme.horizon];
   const painters: Readonly<Record<PlaneId, () => Paint>> = {
     clouds: () => paintClouds(theme, w, h),
+    highClouds: () => paintHighClouds(theme, w, h),
     farHills: () => horizon.far(theme, w, h),
     nearHills: () => horizon.near(theme, w, h),
     fence: () => paintFence(theme, w, h),

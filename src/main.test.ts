@@ -4,6 +4,7 @@ import type { Progress } from './core';
 import { HINT_EVENT } from './render/scenes/RideScene';
 import { STRINGS } from './render/strings';
 import { PALETTE } from './render/theme';
+import { pixelRatio } from './render/utils/density';
 
 const mocks = vi.hoisted(() => ({
   createGame: vi.fn<(config: unknown) => void>(),
@@ -41,7 +42,7 @@ vi.mock('phaser', () => ({
       on: (name: string, fn: () => void): void => void listeners.set(name, fn),
       off: (name: string): void => void listeners.delete(name),
     };
-    readonly scale = { resize: mocks.resizeCanvas, width: 2265, height: 945 };
+    readonly scale = { resize: mocks.resizeCanvas, width: 1989, height: 830 };
     readonly scene = {
       getScenes: mocks.activeScenes,
       getScene: (key: string): { handleBack: () => boolean } => ({
@@ -121,6 +122,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+// the phone's 2.625 is capped so the canvas holds at most 2 million pixels
+const PHONE_RATIO = pixelRatio(2.625, { width: 914, height: 412 });
+
 describe('app bootstrap', () => {
   it('loads the bundled fonts from the document before creating the game', () => {
     expect(mocks.loadUiFonts).toHaveBeenCalledWith(fakeFonts);
@@ -130,7 +134,7 @@ describe('app bootstrap', () => {
     expect(mocks.createGame).toHaveBeenCalledWith(
       expect.objectContaining({
         parent: host,
-        scale: { mode: 'none', width: 2265, height: 945, zoom: 1 / 2.625 },
+        scale: { mode: 'none', width: 1989, height: 830, zoom: 1 / PHONE_RATIO },
       }),
     );
   });
@@ -139,7 +143,7 @@ describe('app bootstrap', () => {
     expect(mocks.observe).toHaveBeenCalledWith(host);
     Object.assign(host, { clientWidth: 360, clientHeight: 862.857 });
     resizeCallback?.();
-    expect(mocks.resizeCanvas).toHaveBeenCalledWith(945, 2265);
+    expect(mocks.resizeCanvas).toHaveBeenCalledWith(830, 1989);
   });
 
   it('leaves the canvas buffer alone when the host size has not changed', () => {

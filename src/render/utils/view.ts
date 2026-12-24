@@ -11,7 +11,7 @@ import {
 import type { Insets } from '../../platform/safeArea';
 import { boundsPoints } from './ragdollView';
 import { deckHeadroom } from './riderPose';
-import { sceneExtent } from './stageProps';
+import { flagPoint, sandboxSpan, sceneExtent } from './stageProps';
 
 export interface Size {
   readonly width: number;
@@ -106,23 +106,90 @@ export const poseOf = (playback: Playback): RagdollPose => {
 
 export const focusOf = (playback: Playback): Point => poseOf(playback).torso;
 
+export const LEAD_MAX_M = 2.6;
+const LEAD_SECONDS = 0.24;
+
+export const leadOf = (playback: Playback): number =>
+  playback.phase === 'ride' ? Math.min(LEAD_MAX_M, playback.rider.speed * LEAD_SECONDS) : 0;
+
+/** The camera looks ahead of a moving rider, so the track in front shows. */
+export const cameraFocusOf = (playback: Playback): Point => {
+  const { x, y } = focusOf(playback);
+  return { x: x + leadOf(playback), y };
+};
+
+const FOLLOW_X = 0.09;
+const FOLLOW_Y = 0.11;
+const FOLLOW_HZ = 60;
+const MAX_FOLLOW_STEP_S = 0.1;
+
+/** Per-axis share of the way to the target covered in `dt` seconds, the same at any frame rate. */
+export const followShare = (rate: number, dt: number): number => 1 - (1 - rate) ** (Math.max(0, dt) * FOLLOW_HZ);
+
+export const INTRO_S = 0.5;
+
+const smooth = (x: number): number => x * x * (3 - 2 * x);
+
+/**
+ * The ride starts on the frame the builder last saw and settles into the playback camera over INTRO_S, so the
+ * track is not re-fitted when the bottom bar goes. Both views are a scale and an offset, so blending the scale and
+ * where `anchor` lands blends the whole frame.
+ */
+export const easeIntoPlayback = (
+  from: ViewTransform | undefined,
+  to: ViewTransform,
+  anchor: Point,
+  at: number,
+): ViewTransform => {
+  if (!from || at >= INTRO_S) return to;
+  const share = smooth(Math.max(0, at) / INTRO_S);
+  const start = from.toScreen(anchor);
+  const end = to.toScreen(anchor);
+  const scale = from.scale + (to.scale - from.scale) * share;
+  const x = start.x + (end.x - start.x) * share;
+  const y = start.y + (end.y - start.y) * share;
+  return { scale, toScreen: (p) => ({ x: x + (p.x - anchor.x) * scale, y: y - (p.y - anchor.y) * scale }) };
+};
+
 type PlaybackCamera = (
   run: Pick<DraftRun, 'nodes' | 'ride' | 'crash'>,
   screen: Size,
   insets: Insets,
   focus: Point,
+  at?: number,
 ) => ViewTransform;
 
 export const playbackCamera = (): PlaybackCamera => {
   let cached: { run: Parameters<PlaybackCamera>[0]; key: string; fit: ViewTransform } | undefined;
-  return (run, screen, insets, focus) => {
+  let eased: { run: Parameters<PlaybackCamera>[0]; at: number; focus: Point } | undefined;
+  // without a clock the focus is taken as is; with one it eases towards the target
+  const follow = (run: Parameters<PlaybackCamera>[0], target: Point, at: number | undefined): Point => {
+    const previous = eased;
+    // the ragdoll answer replaces the run but not the ride, and the focus must not snap when it does
+    const dt = previous?.run.ride === run.ride && at !== undefined ? at - previous.at : Number.NaN;
+    // a clock that went back means a replay: start from the target again
+    const next =
+      previous && dt >= 0
+        ? {
+            x:
+              previous.focus.x + (target.x - previous.focus.x) * followShare(FOLLOW_X, Math.min(dt, MAX_FOLLOW_STEP_S)),
+            y:
+              previous.focus.y + (target.y - previous.focus.y) * followShare(FOLLOW_Y, Math.min(dt, MAX_FOLLOW_STEP_S)),
+          }
+        : target;
+    eased = at === undefined ? undefined : { run, at, focus: next };
+    return next;
+  };
+  return (run, screen, insets, target, at) => {
+    const focus = follow(run, target, at);
     const { top, right, bottom, left } = insets;
     const key = [screen.width, screen.height, top, right, bottom, left].join();
     if (cached?.run !== run || cached.key !== key) {
       const { nodes, crash } = run;
       const riderPoints = run.ride.samples.map(({ x, y }) => ({ x, y }));
       const headroom = [...nodes, ...riderPoints].map(({ x, y }) => ({ x, y: y + RIDER_HEIGHT }));
-      const points = [...boundsPoints(nodes, crash), ...towerBase(nodes), ...riderPoints, ...headroom];
+      const props = [{ x: sandboxSpan(nodes).left, y: groundYOf(nodes) }, flagPoint(nodes)];
+      const points = [...boundsPoints(nodes, crash), ...towerBase(nodes), ...props, ...riderPoints, ...headroom];
       cached = { run, key, fit: centredFit(points, screen, insets) };
     }
     if (cached.fit.scale >= MIN_PLAYBACK_SCALE) return cached.fit;

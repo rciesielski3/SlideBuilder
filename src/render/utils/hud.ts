@@ -1,4 +1,5 @@
 import { playbackAt, type Goal, type Outcome } from '../../core';
+import { getLocale, type Locale } from '../locale';
 import { STRINGS } from '../strings';
 import type { FlowState } from './flow';
 import type { GameState } from './game';
@@ -33,7 +34,8 @@ export interface Result {
 }
 
 export interface Hud {
-  readonly speed: string;
+  /** Whole km/h on the dial; undefined where the dial is hidden. */
+  readonly speed: number | undefined;
   readonly count: string;
   readonly pieces: number;
   /** All pieces of the budget are placed. */
@@ -42,10 +44,14 @@ export interface Hud {
   readonly result: Result | undefined;
 }
 
+export const STAR_STAGGER_S = 0.25;
+
+/** How many of the `stars` earned have lit up `since` seconds after the finish, one every STAR_STAGGER_S. */
+export const starsLit = (since: number, stars: number): number =>
+  since < 0 ? 0 : Math.min(stars, Math.floor(since / STAR_STAGGER_S) + 1);
+
 // a finished ride this close to the score goal says how many points are missing instead of the goal
 export const NEAR_SCORE = 0.9;
-
-const speedOf = (metresPerSecond: number): string => `${String(toKmh(metresPerSecond))} ${STRINGS.speedUnit}`;
 
 const goalViews = (state: FlowState, bestStars: number): readonly GoalView[] =>
   state.session.level.stars.map((goal, i) => ({
@@ -55,6 +61,20 @@ const goalViews = (state: FlowState, bestStars: number): readonly GoalView[] =>
     met: state.screen === 'score' && state.evaluation.goals[i] === true,
     earned: i < (state.screen === 'score' ? state.evaluation.stars : bestStars),
   }));
+
+// the ride asks for the pills every frame, and they only change when a star lights up
+export interface GoalMemo {
+  last?: { session: FlowState['session']; locale: Locale; lit: number; views: readonly GoalView[] };
+}
+
+const ridingGoals = (state: FlowState, lit: number, memo: GoalMemo): readonly GoalView[] => {
+  const locale = getLocale();
+  const { last } = memo;
+  if (last?.session === state.session && last.locale === locale && last.lit === lit) return last.views;
+  const views = goalViews(state, lit);
+  memo.last = { session: state.session, locale, lit, views };
+  return views;
+};
 
 const resultRows = (state: Extract<FlowState, { screen: 'score' }>): readonly ResultRow[] => {
   const { evaluation, run } = state;
@@ -79,13 +99,20 @@ export const resultBanners = ({
   ...(unlockedWorlds.length > 0 ? [STRINGS.unlockBanner(unlockedWorlds.map(STRINGS.worldName))] : []),
 ];
 
-export const hudText = (state: FlowState, banners: readonly string[] = [], bestStars = 0): Hud => {
+/** `lit` is how many stars of this ride have lit up so far; the build screen shows the best result instead. */
+export const hudText = (
+  state: FlowState,
+  banners: readonly string[] = [],
+  bestStars = 0,
+  lit = 0,
+  memo: GoalMemo = {},
+): Hud => {
   const pieces = state.draft.pieces.length;
   const full = pieces >= state.session.context.budget;
   if (state.screen === 'build') {
     const { budget } = state.session.context;
     return {
-      speed: '',
+      speed: undefined,
       count: STRINGS.pieceCount(pieces, budget),
       pieces,
       full,
@@ -103,9 +130,9 @@ export const hudText = (state: FlowState, banners: readonly string[] = [], bestS
       rows: resultRows(state),
       banners,
     };
-    return { speed: '', count: '', pieces, full, goals: goalViews(state, bestStars), result };
+    return { speed: undefined, count: '', pieces, full, goals: goalViews(state, bestStars), result };
   }
   const playback = playbackAt(ride, crash, state.elapsed, params.gravity);
-  const speed = playback.phase === 'ride' ? speedOf(Math.min(playback.rider.speed, ride.topSpeed)) : '';
-  return { speed, count: '', pieces, full, goals: [], result: undefined };
+  const speed = playback.phase === 'ride' ? toKmh(Math.min(playback.rider.speed, ride.topSpeed)) : undefined;
+  return { speed, count: '', pieces, full, goals: ridingGoals(state, lit, memo), result: undefined };
 };
