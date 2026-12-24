@@ -64,6 +64,18 @@ const seed = async (page: Page): Promise<void> => {
   await page.reload();
 };
 
+// Input.synthesizeScrollGesture sends no touchmove on headless Chromium for Linux, so the drag is spelled out
+const dragUp = async (page: Page, x: number, y: number): Promise<void> => {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: y + 60 }] });
+  for (let step = 1; step <= 12; step++) {
+    await page.waitForTimeout(16);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + 60 - step * 10 }] });
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await cdp.detach();
+};
+
 test.use({ viewport: { width: 640, height: 360 } });
 
 test('switches the language at once, without a reload, and keeps it after a restart', async ({ page }) => {
@@ -147,13 +159,7 @@ for (const [id, fact] of [
     expect(await text.locator('a').count()).toBe(0);
     const box = await text.boundingBox();
     if (!box) throw new Error('no text page');
-    const cdp = await page.context().newCDPSession(page);
-    await cdp.send('Input.synthesizeScrollGesture', {
-      x: box.x + box.width / 2,
-      y: box.y + box.height / 2,
-      yDistance: -120,
-      gestureSourceType: 'touch',
-    });
+    await dragUp(page, box.x + box.width / 2, box.y + box.height / 2);
     const scrollTop = (): Promise<number> => text.evaluate((element) => element.scrollTop);
     await expect.poll(scrollTop).toBeGreaterThan(50);
     await expectScreen(page, id);
