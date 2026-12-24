@@ -192,24 +192,18 @@ describe('goal pills', () => {
 });
 
 describe('resultBanners', () => {
-  const reward = { kind: 'skin', id: 'cap', when: 'complete' } as const;
   const other = { ...TEST_WORLD, id: 'tw2', name: 'Park' };
 
-  it('is empty without a new reward or world', () => {
-    expect(resultBanners({ newRewards: [], unlockedWorlds: [] })).toEqual([]);
+  it('is empty without a new world', () => {
+    expect(resultBanners({ unlockedWorlds: [] })).toEqual([]);
   });
 
-  it('names the reward first, then the unlocked world', () => {
-    expect(resultBanners({ newRewards: [reward], unlockedWorlds: [other] })).toEqual([
-      'Nowa nagroda: Czapka z daszkiem',
-      'Odblokowano świat: Park',
-    ]);
+  it('names the unlocked world and leaves the reward to its own window', () => {
+    expect(resultBanners({ unlockedWorlds: [other] })).toEqual(['Odblokowano świat: Park']);
   });
 
-  it('puts several unlocked worlds on one line and falls back to the id of an unknown reward', () => {
-    expect(
-      resultBanners({ newRewards: [{ ...reward, id: 'cape' }], unlockedWorlds: [other, TEST_WORLD, TEST_WORLD] }),
-    ).toEqual(['Nowa nagroda: cape', `Odblokowano świat: Park +2`]);
+  it('puts several unlocked worlds on one line', () => {
+    expect(resultBanners({ unlockedWorlds: [other, TEST_WORLD, TEST_WORLD] })).toEqual([`Odblokowano świat: Park +2`]);
   });
 
   it('carries the banners on the result and none while building', () => {
@@ -225,10 +219,9 @@ describe('English hud', () => {
     const hud = hudText(startFlow(testSession(1)));
     expect(hud.goals.map((g) => g.chip)).toEqual(['', '×1', '300']);
     expect(hud.goals.map((g) => g.sentence)).toEqual(['Reach the finish', 'Hop once', 'Score 300 points']);
-    const reward = { kind: 'skin', id: 'cap', when: 'complete' } as const;
-    expect(
-      resultBanners({ newRewards: [reward], unlockedWorlds: [{ ...TEST_WORLD, id: 'w2', name: 'Parkowy' }] }),
-    ).toEqual(['New reward: Cap', 'World unlocked: Park']);
+    expect(resultBanners({ unlockedWorlds: [{ ...TEST_WORLD, id: 'w2', name: 'Parkowy' }] })).toEqual([
+      'World unlocked: Park',
+    ]);
   });
 });
 

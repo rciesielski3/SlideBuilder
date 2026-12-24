@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Gfx } from './draw';
-import { drawLayer } from './drawMenu';
+import { drawLayer, drawOverlay } from './drawMenu';
 import { recordCalls } from './testFixtures';
 import { PALETTE, UI } from './theme';
 import { darken } from './utils/colour';
@@ -42,6 +42,41 @@ describe('menu icons', () => {
       iconCalls({ kind: 'switch', on, at: { x: 100, y: 50 } }).find(([name]) => name === 'fillCircle')?.[1];
     expect(knob(true)).toBe(100 + 14);
     expect(knob(false)).toBe(100 - 14);
+  });
+});
+
+describe('gift icon', () => {
+  const gift: IconSpec = { kind: 'gift', at: { x: 80, y: 20 }, size: 16 };
+
+  it('is painted in palette colours with an ink outline and none of the greys of a muted card', () => {
+    const used = new Set(
+      iconCalls(gift)
+        .filter(([name]) => name === 'fillStyle')
+        .map((call) => call[1]),
+    );
+    expect(used.has(PALETTE.tower)).toBe(true);
+    expect(used.has(PALETTE.star)).toBe(true);
+    for (const grey of [PALETTE.lockedLevel, PALETTE.lockedLine, PALETTE.lockedBar, PALETTE.muted]) {
+      expect(used.has(grey)).toBe(false);
+    }
+    expect(iconCalls(gift).some(([name, , colour]) => name === 'lineStyle' && colour === PALETTE.ink)).toBe(true);
+  });
+
+  it('is painted the same on a locked card as on an open one', () => {
+    const overlay = (look: ItemLook): unknown[][] =>
+      recordCalls((gfx: Gfx) => {
+        drawOverlay(
+          gfx,
+          {
+            items: [{ id: 'c', rect: { x: 0, y: 0, width: 96, height: 85 }, look, texts: [], icons: [gift] }],
+            texts: [],
+            icons: [],
+          },
+          undefined,
+        );
+      });
+    expect(overlay('locked')).toEqual(overlay('card'));
+    expect(overlay('locked').length).toBeGreaterThan(0);
   });
 });
 

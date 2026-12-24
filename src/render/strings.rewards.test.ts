@@ -11,29 +11,29 @@ afterEach(() => {
   setLocale('pl');
 });
 
-describe('reward banner names', () => {
+describe('reward names', () => {
   it.each(rewards)('names the reward of $levelId instead of showing its id', ({ reward }) => {
-    expect(STRINGS.rewardBanner(reward)).not.toContain(reward.id);
+    expect(STRINGS.rewardName(reward)).not.toContain(reward.id);
   });
 
   it('names the four rewards of the park', () => {
     const park = rewards.filter(({ levelId }) => levelId.startsWith('w2-')).map(({ reward }) => reward);
-    expect(park.map((reward) => STRINGS.rewardBanner(reward))).toEqual([
-      'Nowa nagroda: Grzywka',
-      'Nowa nagroda: Kapelusz odkrywcy',
-      'Nowa nagroda: Na łyso',
-      'Nowa nagroda: Kurtka odkrywcy',
+    expect(park.map((reward) => STRINGS.rewardName(reward))).toEqual([
+      'Grzywka',
+      'Kapelusz odkrywcy',
+      'Na łyso',
+      'Kurtka odkrywcy',
     ]);
   });
 
   it('names the park rewards in English and the unlocked world by id', () => {
     setLocale('en');
     const park = rewards.filter(({ levelId }) => levelId.startsWith('w2-')).map(({ reward }) => reward);
-    expect(park.map((reward) => STRINGS.rewardBanner(reward))).toEqual([
-      'New reward: Side Bangs',
-      'New reward: Explorer Hat',
-      'New reward: Bald',
-      'New reward: Explorer Jacket',
+    expect(park.map((reward) => STRINGS.rewardName(reward))).toEqual([
+      'Side Bangs',
+      'Explorer Hat',
+      'Bald',
+      'Explorer Jacket',
     ]);
     const [playground] = WORLDS;
     expect(STRINGS.worldName(playground ?? { id: '', name: '' })).toBe('Playground');

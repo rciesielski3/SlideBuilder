@@ -1,8 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { freshProgress, type PieceKind, type Progress, type WorldDef } from '../../core';
+import { freshProgress, levelStars, type PieceKind, type Progress, type WorldDef } from '../../core';
 import { TEST_WORLD } from '../testFixtures';
 import type { ButtonId, FlowEvent } from './flow';
-import { leavesWorld, reduceGame, resultButtons, startLevel, type GameState } from './game';
+import {
+  exitsLevel,
+  leavesWorld,
+  REWARD_LOCK,
+  reduceGame,
+  resultButtons,
+  rewardDialog,
+  startLevel,
+  type GameState,
+} from './game';
 
 const worlds = [TEST_WORLD];
 const CRASH = ['curve-down', 'curve-down', 'curve-down', 'curve-down'] as const;
@@ -112,7 +121,8 @@ describe('recording results', () => {
     expect(game.newRewards).toEqual([{ kind: 'skin', id: 'cap', when: 'complete' }]);
     expect(game.progress.rewards).toEqual(['skin:cap']);
     expect(send(game, { type: 'tick', dt: 1 }).newRewards).toEqual(game.newRewards);
-    expect(tap(game, 'build').newRewards).toEqual([]);
+    const answered = tap(send(game, { type: 'tick', dt: 1 }), 'later');
+    expect(tap(answered, 'build').newRewards).toEqual([]);
   });
 
   describe('world unlocks', () => {
@@ -228,5 +238,150 @@ describe('Next after the last level of a world', () => {
     const unready = tap(tap(build(begin(2, freshProgress(), both), 'straight'), 'ride', both), undefined, both);
     expect(leavesWorld(both, unready, nextTap)).toBe(false);
     expect(leavesWorld(both, lastResult('straight'), { type: 'tap', button: 'levels' })).toBe(false);
+  });
+});
+
+describe('the new reward window', () => {
+  const cap = { kind: 'skin', id: 'cap', when: 'complete' } as const;
+  const rewarded: WorldDef = {
+    ...TEST_WORLD,
+    levels: TEST_WORLD.levels.map((l, i) => (i === 0 ? { ...l, reward: cap } : l)),
+  };
+  const only = [rewarded];
+  const tick = (game: GameState, dt: number): GameState => send(game, { type: 'tick', dt }, only);
+  const press = (game: GameState, button?: ButtonId): GameState => tap(game, button, only);
+  const result = (progress: Progress = freshProgress()): GameState =>
+    tap(tap(build(begin(0, progress, only), 'straight'), 'ride', only), undefined, only);
+  // the result is ready and the window is up, but its buttons are still inert
+  const shown = (progress?: Progress): GameState => tick(result(progress), 1);
+  const live = (progress?: Progress): GameState => tick(shown(progress), REWARD_LOCK);
+
+  it('saves the reward at once but opens the window only when the result is ready', () => {
+    const early = result();
+    expect(early.progress.rewards).toEqual(['skin:cap']);
+    expect(rewardDialog(early)).toBeUndefined();
+    expect(rewardDialog(shown())).toEqual({ reward: cap, active: false });
+  });
+
+  it('answers only after the lock, so quick taps after the ride do nothing', () => {
+    const game = shown();
+    expect(press(game, 'wear')).toBe(game);
+    expect(press(game, 'later')).toBe(game);
+    expect(send(game, { type: 'back' }, only)).toBe(game);
+    const half = tick(game, REWARD_LOCK / 2);
+    expect(rewardDialog(half)?.active).toBe(false);
+    expect(press(half, 'wear')).toBe(half);
+    expect(rewardDialog(tick(half, REWARD_LOCK))?.active).toBe(true);
+  });
+
+  it('keeps the result from acting until the window is answered, back included', () => {
+    for (const game of [result(), shown(), live()]) {
+      for (const button of ['next', 'levels', 'build'] as const) expect(press(game, button)).toBe(game);
+      expect(exitsLevel(game, { type: 'back' })).toBe(false);
+      expect(exitsLevel(game, { type: 'tap', button: 'levels' })).toBe(false);
+      expect(leavesWorld(only, game, { type: 'tap', button: 'next' })).toBe(false);
+    }
+  });
+
+  it('ignores back before the result is ready and a tap outside the buttons', () => {
+    const early = result();
+    expect(send(early, { type: 'back' }, only)).toBe(early);
+    const game = live();
+    expect(press(game)).toBe(game);
+  });
+
+  it('closes on Later and on Back without touching the look, and gives the result its buttons back', () => {
+    const closers: ((g: GameState) => GameState)[] = [
+      (g): GameState => press(g, 'later'),
+      (g): GameState => send(g, { type: 'back' }, only),
+    ];
+    for (const close of closers) {
+      const game = live();
+      const closed = close(game);
+      expect(rewardDialog(closed)).toBeUndefined();
+      expect(closed.progress).toBe(game.progress);
+      expect(closed.progress.look).toEqual({});
+      expect(exitsLevel(closed, { type: 'back' })).toBe(true);
+      expect(tap(closed, 'build', only).flow.screen).toBe('build');
+    }
+  });
+
+  it('wears the thing on Wear it, on top of the stars and the reward of this ride', () => {
+    const game = live();
+    const worn = press(game, 'wear');
+    expect(rewardDialog(worn)).toBeUndefined();
+    expect(worn.progress.look).toEqual({ head: 'cap' });
+    expect(worn.progress.rewards).toEqual(['skin:cap']);
+    expect(levelStars(worn.progress, 't1')).toBe(levelStars(game.progress, 't1'));
+    expect(levelStars(worn.progress, 't1')).toBeGreaterThan(0);
+    expect(worn.progress.levels).toBe(game.progress.levels);
+  });
+
+  it('keeps a look chosen earlier through the ride, and the hair colour when it wears a hairstyle', () => {
+    const chosen: Progress = { ...freshProgress(), look: { top: 'tshirt', hairColor: 'red' } };
+    const worn = press(live(chosen), 'wear');
+    expect(worn.progress.look).toEqual({ top: 'tshirt', hairColor: 'red', head: 'cap' });
+    expect(levelStars(worn.progress, 't1')).toBeGreaterThan(0);
+  });
+
+  it('puts a hairstyle and a top in their own slot', () => {
+    const wear = (id: string): Progress['look'] => {
+      const world: WorldDef = {
+        ...TEST_WORLD,
+        levels: TEST_WORLD.levels.map((l, i) =>
+          i === 0 ? { ...l, reward: { kind: 'skin' as const, id, when: 'complete' as const } } : l,
+        ),
+      };
+      const built = tap(build(begin(0, freshProgress(), [world]), 'straight'), 'ride', [world]);
+      const ready = send(
+        send(tap(built, undefined, [world]), { type: 'tick', dt: 1 }, [world]),
+        { type: 'tick', dt: 1 },
+        [world],
+      );
+      return send(ready, { type: 'tap', button: 'wear' }, [world]).progress.look;
+    };
+    expect(wear('hoodie')).toEqual({ top: 'hoodie' });
+    expect(wear('ponytail')).toEqual({ hair: 'ponytail' });
+  });
+
+  it('opens no window for a reward earned before, and none for the second ride', () => {
+    const earned: Progress = { ...freshProgress(), rewards: ['skin:cap'] };
+    const game = shown(earned);
+    expect(game.newRewards).toEqual([]);
+    expect(rewardDialog(game)).toBeUndefined();
+    expect(press(game, 'build').flow.screen).toBe('build');
+    const again = tick(
+      tap(tap(build(begin(0, press(live(), 'later').progress, only), 'straight'), 'ride', only), undefined, only),
+      1,
+    );
+    expect(rewardDialog(again)).toBeUndefined();
+  });
+
+  it('opens no window for a result without the reward or for a thing the game does not know', () => {
+    const noStars = tick(tap(tap(build(begin(0, freshProgress(), only), ...CRASH), 'ride', only), undefined, only), 1);
+    expect(noStars.newRewards).toEqual([]);
+    expect(rewardDialog(noStars)).toBeUndefined();
+    const unknown: WorldDef = {
+      ...TEST_WORLD,
+      levels: TEST_WORLD.levels.map((l, i) => (i === 0 ? { ...l, reward: { ...cap, id: 'nothing' } } : l)),
+    };
+    const game = tick(
+      tap(tap(build(begin(0, freshProgress(), [unknown]), 'straight'), 'ride', [unknown]), undefined, [unknown]),
+      1,
+    );
+    expect(game.newRewards).toHaveLength(1);
+    expect(rewardDialog(game)).toBeUndefined();
+  });
+
+  it('leaves a world unlock to the result behind the window', () => {
+    const second: WorldDef = { ...TEST_WORLD, id: 'tw2', order: 2, unlock: { minStars: 1 }, levels: [] };
+    const both = [rewarded, second];
+    const built = tap(build(begin(0, freshProgress(), both), 'straight'), 'ride', both);
+    const game = send(tap(built, undefined, both), { type: 'tick', dt: 1 }, both);
+    expect(game.unlockedWorlds).toEqual([second]);
+    expect(rewardDialog(game)?.reward).toEqual(cap);
+    const closed = send(send(game, { type: 'tick', dt: REWARD_LOCK }, both), { type: 'back' }, both);
+    expect(rewardDialog(closed)).toBeUndefined();
+    expect(closed.unlockedWorlds).toEqual([second]);
   });
 });

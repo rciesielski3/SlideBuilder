@@ -4,7 +4,17 @@ import { drawIcon } from './drawHud';
 import { PALETTE, UI } from './theme';
 import { drawDialog } from './ui/dialog';
 import { drawFace, faceColour } from './ui/face';
-import { drawBack, drawBar, drawGear, drawPill, drawShirt, drawStar, drawSwatch, drawWornBadge } from './ui/marks';
+import {
+  drawBack,
+  drawBar,
+  drawGear,
+  drawGift,
+  drawPill,
+  drawShirt,
+  drawStar,
+  drawSwatch,
+  drawWornBadge,
+} from './ui/marks';
 import type { IconSpec, ItemLook, MenuItem, MenuLayer } from './ui/types';
 import { dashedOutline } from './utils/dashes';
 import type { Rect } from './utils/layout';
@@ -73,6 +83,9 @@ const drawMenuIcon = (gfx: Gfx, icon: IconSpec): void => {
     case 'lock':
       if (icon.disc) drawDiscLock(gfx, icon.at);
       else drawLock(gfx, icon.at, icon.scale);
+      return;
+    case 'gift':
+      drawGift(gfx, icon.at, icon.size);
       return;
     case 'chevron':
       drawChevron(gfx, icon.at);

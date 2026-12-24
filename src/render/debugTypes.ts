@@ -42,6 +42,8 @@ export interface DebugState {
   readonly pieces: readonly PieceKind[];
   readonly rides: number;
   readonly scoreReady: boolean;
+  /** The "New reward!" window while it is up; `active` once its buttons answer. */
+  readonly rewardDialog?: { readonly id: string; readonly active: boolean };
   readonly buttons: readonly Button[];
   readonly banners?: readonly DebugBanner[];
   readonly outcome?: Outcome;
