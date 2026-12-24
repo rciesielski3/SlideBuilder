@@ -3,6 +3,7 @@ import './fonts.css';
 import { lockLandscape } from './platform/orientation';
 import { registerBackToExit } from './platform/backButton';
 import { createProgressStore } from './platform/progressStore';
+import { createSettingsStore } from './platform/settingsStore';
 import { TEASER } from './content/teaser';
 import { WORLDS } from './content/worlds';
 import { MenuScene } from './render/scenes/MenuScene';
@@ -17,9 +18,14 @@ import { PALETTE } from './render/theme';
 const EXIT_WINDOW_MS = 2000;
 
 const boot = async (): Promise<void> => {
-  setLocale(detectLocale(navigator.languages));
   const store = createProgressStore();
-  const [{ progress }] = await Promise.all([store.loadStoredProgress(), loadUiFonts(document.fonts)]);
+  const settings = createSettingsStore();
+  const [{ progress }, locale] = await Promise.all([
+    store.loadStoredProgress(),
+    settings.loadLocale(),
+    loadUiFonts(document.fonts),
+  ]);
+  setLocale(locale ?? detectLocale(navigator.languages));
   const nav = createNavigator({
     worlds: WORLDS,
     progress,
@@ -27,6 +33,11 @@ const boot = async (): Promise<void> => {
       game.scene.stop(previous);
       game.scene.start(next);
     },
+    pickLanguage: (next) => {
+      setLocale(next);
+      void settings.saveLocale(next);
+    },
+    saveProgress: (next) => void store.save(next),
   });
   const host = document.getElementById('game');
   if (!host) throw new Error('#game is missing');
@@ -41,7 +52,7 @@ const boot = async (): Promise<void> => {
     canvasStyle: 'visibility: hidden',
     scale: { mode: Phaser.Scale.NONE, ...backing(), zoom: 1 / ratio },
     scene: [
-      new MenuScene({ worlds: WORLDS, nav, teaser: TEASER }),
+      new MenuScene({ worlds: WORLDS, nav, teaser: TEASER, version: APP_VERSION }),
       new RideScene({
         worlds: WORLDS,
         progress,

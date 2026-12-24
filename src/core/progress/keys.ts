@@ -35,6 +35,9 @@ export const replaceKnownPacks = (progress: Progress, owned: readonly string[]):
   ],
 });
 
+export const hasProgressToReset = ({ levels, rewards, look }: Progress): boolean =>
+  Object.keys(levels).length > 0 || rewards.length > 0 || Object.keys(look).length > 0;
+
 export const resetProgress = (progress: Progress): Progress => ({
   ...freshProgress(),
   keyUnlocked: progress.keyUnlocked,

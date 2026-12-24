@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { freshProgress, type Progress, type WorldDef } from '../../core';
+import { publishState } from '../debugState';
 import { TEST_WORLD } from '../testFixtures';
 import { menuView } from '../utils/menuView';
 import { createNavigator, type Navigator } from '../utils/navigator';
@@ -13,6 +14,13 @@ vi.mock('phaser', () => ({
   Math: { Vector2: Object },
 }));
 vi.mock('../debugState', () => ({ publishState: vi.fn() }));
+const textPage = vi.hoisted(() => ({ show: vi.fn(), hide: vi.fn() }));
+vi.mock('../textPage', () => ({
+  TextPage: class {
+    show = textPage.show;
+    hide = textPage.hide;
+  },
+}));
 const scenery = vi.hoisted(() => ({
   backdrops: [] as {
     draw: ReturnType<typeof vi.fn>;
@@ -56,7 +64,7 @@ const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
 const setup = (): { scene: MenuScene; nav: Navigator; show: ReturnType<typeof vi.fn> } => {
   const show = vi.fn();
   const progress: Progress = freshProgress();
-  const nav = createNavigator({ worlds: [TEST_WORLD], progress, show });
+  const nav = createNavigator({ worlds: [TEST_WORLD], progress, show, pickLanguage: vi.fn(), saveProgress: vi.fn() });
   return { scene: new MenuScene({ worlds: [TEST_WORLD], nav }), nav, show };
 };
 
@@ -225,8 +233,14 @@ describe('menu scene density', () => {
   describe('scenery', () => {
     const park: WorldDef = { ...TEST_WORLD, id: 'w2', order: 2, theme: 'park', unlock: { minStars: 0 } };
     const worldsOf = [TEST_WORLD, park];
-    const make = (): { scene: MenuScene; nav: Navigator } => {
-      const nav = createNavigator({ worlds: worldsOf, progress: freshProgress(), show: vi.fn() });
+    const make = (progress: Progress = freshProgress()): { scene: MenuScene; nav: Navigator } => {
+      const nav = createNavigator({
+        worlds: worldsOf,
+        progress,
+        show: vi.fn(),
+        pickLanguage: vi.fn(),
+        saveProgress: vi.fn(),
+      });
       const scene = new MenuScene({ worlds: worldsOf, nav, teaser: { id: 'w3', theme: 'winter' } });
       create(1, scene);
       return { scene, nav };
@@ -314,6 +328,45 @@ describe('menu scene density', () => {
       expect(sheet?.renders).toBe(before + 1);
       press.handleTap({ ...point, wasCanceled: false, getDistance: () => 100 });
       expect(sheet?.renders).toBe(before + 2);
+    });
+
+    it('bakes the reset question into a sheet of its own only while it is open', () => {
+      const { scene, nav } = make({ ...freshProgress(), rewards: ['skin:cap'] });
+      const base = scenery.sheets.at(-1);
+      nav.dispatch({ type: 'settings' });
+      render(scene);
+      expect(scenery.sheets.at(-1)).toBe(base);
+      const published = (): string[] | undefined => {
+        const state = vi.mocked(publishState).mock.lastCall?.[0];
+        return state && 'items' in state ? state.items.map((i) => i.id) : undefined;
+      };
+      expect(published()).toContain('language:0');
+      nav.dispatch({ type: 'askReset' });
+      const before = base?.renders ?? 0;
+      render(scene);
+      expect((base?.renders ?? 0) - before).toBe(2);
+      expect(published()).toEqual(['reset:confirm', 'reset:cancel']);
+      expect(scene.handleBack()).toBe(true);
+      expect(published()).toContain('reset');
+    });
+
+    it('takes the long text off the screen on leaving its page and on shutdown', () => {
+      const { scene, nav } = make();
+      const { game, events } = scene as unknown as {
+        game: object;
+        events: { once: ReturnType<typeof vi.fn> };
+      };
+      Object.assign(game, { canvas: { parentElement: {} } });
+      nav.dispatch({ type: 'settings' });
+      nav.dispatch({ type: 'about' });
+      nav.dispatch({ type: 'page', page: 'privacy' });
+      render(scene);
+      expect(textPage.show.mock.lastCall?.[0]).toBe('privacy:pl');
+      textPage.hide.mockClear();
+      scene.handleBack();
+      expect(textPage.hide).toHaveBeenCalledTimes(1);
+      (events.once.mock.lastCall?.[1] as () => void)();
+      expect(textPage.hide).toHaveBeenCalledTimes(2);
     });
 
     it('frees the backdrop, the rider, the previews and the card sheet when the scene shuts down', () => {

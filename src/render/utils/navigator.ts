@@ -1,5 +1,6 @@
-import type { LevelRef, Progress, WorldDef } from '../../core';
-import { HOME, reduceMenu, type MenuEvent, type MenuState } from './menuFlow';
+import { resetProgress, type LevelRef, type Progress, type WorldDef } from '../../core';
+import type { Locale } from '../locale';
+import { effectOf, HOME, reduceMenu, type MenuEvent, type MenuState } from './menuFlow';
 
 export type SceneKey = 'menu' | 'ride';
 
@@ -14,7 +15,7 @@ export interface Navigator {
   readonly progress: () => Progress;
   readonly setProgress: (progress: Progress) => void;
   readonly launch: () => Launch | undefined;
-  /** Returns whether the screen changed. */
+  /** Returns whether the menu has to be drawn again. */
   readonly dispatch: (event: MenuEvent) => boolean;
 }
 
@@ -22,11 +23,19 @@ export interface NavigatorDeps {
   readonly worlds: readonly WorldDef[];
   readonly progress: Progress;
   readonly show: (next: SceneKey, previous: SceneKey) => void;
+  readonly pickLanguage: (locale: Locale) => void;
+  readonly saveProgress: (progress: Progress) => void;
 }
 
 const sceneOf = (state: MenuState): SceneKey => (state.screen === 'level' ? 'ride' : 'menu');
 
-export const createNavigator = ({ worlds, progress: initial, show }: NavigatorDeps): Navigator => {
+export const createNavigator = ({
+  worlds,
+  progress: initial,
+  show,
+  pickLanguage,
+  saveProgress,
+}: NavigatorDeps): Navigator => {
   let state: MenuState = HOME;
   let progress = initial;
   return {
@@ -38,8 +47,14 @@ export const createNavigator = ({ worlds, progress: initial, show }: NavigatorDe
     },
     launch: (): Launch | undefined => (state.screen === 'level' ? { ref: state.ref, progress } : undefined),
     dispatch: (event): boolean => {
+      const effect = effectOf(state, event);
       const next = reduceMenu(state, event, worlds, progress);
-      if (next === state) return false;
+      if (event.type === 'language' && effect === 'language') pickLanguage(event.locale);
+      if (effect === 'reset') {
+        progress = resetProgress(progress);
+        saveProgress(progress);
+      }
+      if (next === state) return effect !== undefined;
       const previous = sceneOf(state);
       state = next;
       if (sceneOf(next) !== previous) show(sceneOf(next), previous);

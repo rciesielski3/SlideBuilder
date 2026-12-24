@@ -21,9 +21,10 @@ export type IconSpec =
   | { readonly kind: 'star'; readonly at: Point; readonly filled: boolean; readonly radius: number }
   | { readonly kind: 'switch'; readonly at: Point; readonly on: boolean }
   | { readonly kind: 'lock'; readonly at: Point; readonly disc?: boolean }
-  | { readonly kind: 'back' | 'chevron' | 'play' | 'dot'; readonly at: Point };
+  | { readonly kind: 'back' | 'chevron' | 'play' | 'dot' | 'gear' | 'check'; readonly at: Point };
 
-export type ItemLook = 'button' | 'card' | 'locked' | 'soon' | 'selected' | 'row' | 'pill';
+export type ItemLook =
+  'button' | 'card' | 'locked' | 'soon' | 'selected' | 'row' | 'pill' | 'danger' | 'faded' | 'segment' | 'chosen';
 
 /** A baked picture of a world's slide, drawn inside a world card. */
 export interface PreviewSpec {
@@ -43,6 +44,8 @@ export interface MenuItem {
   // share of the stars collected, drawn as a bar along the bottom of a world card
   readonly bar?: { readonly rect: Rect; readonly fraction: number };
   readonly preview?: PreviewSpec;
+  /** Where the app icon stands inside the item. */
+  readonly appIcon?: Rect;
   readonly texts: readonly TextSpec[];
   readonly icons: readonly IconSpec[];
 }
@@ -53,6 +56,8 @@ export interface MenuLayer {
   readonly icons: readonly IconSpec[];
   /** Lightens the backdrop behind busy cards. */
   readonly wash?: boolean;
+  /** A dialog dims the screen and stands on this card. */
+  readonly dialog?: Rect;
 }
 
 /** What the backdrop shows behind a screen: the showcase slide on home, only the planes elsewhere. */
@@ -63,5 +68,9 @@ export interface MenuScenery {
 
 export interface MenuView {
   readonly base: MenuLayer;
+  /** Lies over the base and takes every tap while it is open. */
+  readonly dialog?: MenuLayer;
+  /** Room for a long text, which the scene shows in an HTML element. */
+  readonly page?: Rect;
   readonly scenery?: MenuScenery;
 }

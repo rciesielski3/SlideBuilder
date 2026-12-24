@@ -11,10 +11,12 @@ import { layerIcons, layerTexts, menuView } from './utils/menuView';
 const PINNED: Readonly<Record<string, readonly string[]>> = {
   '640 home': [
     'item play selected 33.6,200.64 208x80',
+    'item settings button 576,8 52x52',
     'text SLIDE @30.4,90.56 o0 size56 wrap- lines1',
     'text BUILDER @33.68,137.46 o0 size47 wrap- lines1',
     'text Graj @160.48,240.64 o0.5 size32 wrap105.83999999999997 lines1',
     'icon play @89.76,240.64',
+    'icon gear @602,34',
   ],
   '640 worldMap': [
     'item back button 8,8 48x48',
@@ -84,10 +86,12 @@ const PINNED: Readonly<Record<string, readonly string[]>> = {
   ],
   '844 home': [
     'item play selected 81.76,220 232x80',
+    'item settings button 780,24 52x52',
     'text SLIDE @77.54,108 o0 size74 wrap- lines1',
     'text BUILDER @81.86,169.85 o0 size62 wrap- lines1',
     'text Graj @223.28,260 o0.5 size32 wrap123.36000000000001 lines1',
     'icon play @144.4,260',
+    'icon gear @806,50',
   ],
   '844 worldMap': [
     'item back button 48,24 48x48',

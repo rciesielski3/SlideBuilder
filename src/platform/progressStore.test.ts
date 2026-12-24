@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PROGRESS_SCHEMA_VERSION, freshProgress, type Progress } from '../core/progress';
-import { PROGRESS_CORRUPT_KEY, PROGRESS_KEY, createProgressStore, type PreferencesLike } from './progressStore';
+import { PROGRESS_CORRUPT_KEY, PROGRESS_KEY, createProgressStore } from './progressStore';
+import type { PreferencesLike } from './preferences';
 
 type FakePrefs = PreferencesLike & { data: Map<string, string> };
 

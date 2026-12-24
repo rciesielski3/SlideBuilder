@@ -1,13 +1,23 @@
-import { isLevelUnlocked, isWorldUnlocked, levelStars, maxStars, missingStars, totalStars } from '../../core';
+import {
+  hasProgressToReset,
+  isLevelUnlocked,
+  isWorldUnlocked,
+  levelStars,
+  maxStars,
+  missingStars,
+  totalStars,
+} from '../../core';
 import type { Point, Progress, WorldDef } from '../../core';
 import type { Teaser } from '../../content/teaser';
 import type { Insets } from '../../platform/safeArea';
 import { STRINGS } from '../strings';
 import { PALETTE, TEXT_SIZE, UI } from '../theme';
 import { cardItem } from '../ui/card';
-import { afterStar, centred } from '../ui/items';
+import { afterStar, buttonItem, centre, centred, rowBox } from '../ui/items';
 import { screenHeader } from '../ui/screen';
 import type { IconSpec, MenuItem, MenuLayer, MenuView, TextSpec } from '../ui/types';
+import { gearRect } from './settingsLayout';
+import { aboutView, pageView, resetDialog, settingsView } from './settingsView';
 import { homeLayout, levelSelectLayout, worldMapLayout, type MenuGridLayout, type Rect } from './layout';
 import type { MenuEvent, MenuState } from './menuFlow';
 import type { Size } from './view';
@@ -23,8 +33,6 @@ const NAME_SIZE = { full: 20, small: 15 } as const;
 const COUNT_SIZE = 15;
 const COUNT = { star: 9, roomyStar: 72, narrowStar: 24, roomyWidth: 84 } as const;
 const BODY_ROWS = { roomy: { name: 22, bar: 45 }, narrow: { name: 19, count: 44, bar: 66 }, soon: 50 } as const;
-const TEXT_SLACK = 4;
-const LINE_HEIGHT = 1.35;
 // three stars at `pitch` radii apart take `fit` radii of the cell's width, with a margin
 const CELL = {
   number: 0.39,
@@ -42,14 +50,8 @@ const TITLE_OUTLINE = { width: 10, shadow: 5 } as const;
 
 const EMPTY: MenuLayer = { items: [], texts: [], icons: [] };
 
-// a box tall enough for one line of text centred at `y`, with the slack the e2e text check asks for
 // a narrow card stacks the counter under the name, so its body is taller to keep the star off the bar
 const bodyHeight = (rect: Rect): number => (rect.width >= ROOMY_CARD ? BODY_HEIGHT.roomy : BODY_HEIGHT.narrow);
-
-const rowBox = (x: number, width: number, y: number, size: number): Rect => {
-  const half = (size * LINE_HEIGHT) / 2 + TEXT_SLACK;
-  return { x, y: y - half, width, height: 2 * half };
-};
 
 const leftText = (text: string, size: number, box: Rect, x: number, y: number, colour: number): TextSpec => ({
   ...centred(text, size, box, { x, y }, colour),
@@ -57,6 +59,7 @@ const leftText = (text: string, size: number, box: Rect, x: number, y: number, c
 });
 
 const homeView = (screen: Size, safe: Insets): MenuLayer => {
+  const gear = gearRect(screen, safe);
   const { title, titleSizes, titleBox, play, playIcon, playLabel, playText } = homeLayout(screen, safe);
   const lines = [
     [STRINGS.titleTop, PALETTE.surface],
@@ -72,6 +75,7 @@ const homeView = (screen: Size, safe: Insets): MenuLayer => {
         texts: [centred(STRINGS.play, PLAY_LABEL_SIZE, playLabel, playText, PALETTE.goIcon)],
         icons: [{ kind: 'play', at: playIcon }],
       },
+      buttonItem('settings', gear, { type: 'settings' }, [], [{ kind: 'gear', at: centre(gear) }]),
     ],
     texts: lines.map(([text, colour], i) => ({
       text,
@@ -152,8 +156,6 @@ const previewRect = (rect: Rect): Rect => ({
   height: rect.height - bodyHeight(rect) - PREVIEW_INSET,
 });
 
-const centreOf = ({ x, y, width, height }: Rect): Point => ({ x: x + width / 2, y: y + height / 2 });
-
 const worldCard = (world: WorldDef, rect: Rect, worlds: readonly WorldDef[], progress: Progress): MenuItem => {
   const missing = missingStars(worlds, world.id, progress);
   const base = { id: `world:${world.id}`, rect, event: { type: 'world', worldId: world.id } } as const;
@@ -169,7 +171,7 @@ const worldCard = (world: WorldDef, rect: Rect, worlds: readonly WorldDef[], pro
       bar: { rect: body.bar, fraction: (need - missing) / need },
       preview: { rect: preview, theme: world.theme, muted: true, rider: false },
       texts: body.texts,
-      icons: [{ kind: 'lock', disc: true, at: centreOf(preview) }, ...body.icons],
+      icons: [{ kind: 'lock', disc: true, at: centre(preview) }, ...body.icons],
     });
   }
   const stars = totalStars(progress, [world]);
@@ -302,6 +304,7 @@ export const menuView = (
   screen: Size,
   safe: Insets,
   teaser?: Teaser,
+  version = '',
 ): MenuView => {
   const scenery = sceneryOf(state, worlds);
   const view = (base: MenuLayer): MenuView => ({ base, ...(scenery && { scenery }) });
@@ -314,6 +317,18 @@ export const menuView = (
       return view(levelSelectView(worlds, state.worldId, progress, screen, safe));
     case 'level':
       return { base: EMPTY };
+    case 'settings':
+      return {
+        ...view(settingsView(screen, safe, version, hasProgressToReset(progress))),
+        ...(state.confirmingReset && { dialog: resetDialog(screen, safe, totalStars(progress, worlds)) }),
+      };
+    case 'about':
+      return view(aboutView(screen, safe, version));
+    case 'privacy':
+    case 'licences': {
+      const { layer, page } = pageView(screen, safe, state.screen);
+      return { ...view(layer), page };
+    }
   }
 };
 
@@ -331,7 +346,13 @@ export const layerIcons = (layer: MenuLayer): readonly IconSpec[] => [
   ...layer.items.flatMap((item) => item.icons),
 ];
 
+/** The layer that takes the taps: an open dialog, otherwise the screen itself. */
+export const activeLayer = (view: MenuView): MenuLayer => view.dialog ?? view.base;
+
+// a later item is drawn over an earlier one, so the last match is the one the player sees
 export const hitItem = (view: MenuView, { x, y }: Point): MenuItem | undefined =>
-  view.base.items.find(({ rect }) => x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height);
+  activeLayer(view).items.findLast(
+    ({ rect }) => x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height,
+  );
 
 export const tapEvent = (view: MenuView, at: Point): MenuEvent | undefined => hitItem(view, at)?.event;

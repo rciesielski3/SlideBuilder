@@ -5,18 +5,22 @@ import { themeOf } from '../../content/themes';
 import { readSafeArea, type Insets } from '../../platform/safeArea';
 import { Backdrop } from '../backdrop';
 import { addCanvasTexture, sceneKey } from '../canvasTexture';
+import appIconUrl from '../assets/app-icon.png';
 import { publishState } from '../debugState';
-import { drawItems, drawOverlay } from '../drawMenu';
+import { drawItems, drawLayer, drawOverlay } from '../drawMenu';
 import { paintPreview } from '../paintPreview';
+import { getLocale } from '../locale';
+import { pageText } from '../pageText';
 import { Rider } from '../rider';
 import { Sheet } from '../sheet';
+import { TextPage } from '../textPage';
 import { dpSize, ratioOf, toDp } from '../utils/density';
 import { css, PALETTE, TEXT_SIZE, textStyle, UI } from '../theme';
 import { HINT_EVENT } from './RideScene';
-import { homeLayout, MENU_HORIZON_DP } from '../utils/layout';
+import { homeLayout, MENU_HORIZON_DP, type Rect } from '../utils/layout';
 import { handlesBack, type MenuEvent } from '../utils/menuFlow';
 import type { MenuItem, MenuLayer, MenuScenery, TextSpec } from '../ui/types';
-import { hitItem, layerTexts, menuView, tapEvent } from '../utils/menuView';
+import { activeLayer, hitItem, layerTexts, menuView, tapEvent } from '../utils/menuView';
 import type { Navigator } from '../utils/navigator';
 import { textureSize } from '../utils/planes';
 import { deckFigure } from '../utils/riderPose';
@@ -25,7 +29,8 @@ import { isTap } from '../utils/tap';
 import { showcaseView, type Size } from '../utils/view';
 
 // the backdrop and the rider sit below 0
-const DEPTH = { sheet: 0, text: 1 } as const;
+const DEPTH = { sheet: 0, text: 1, dialog: 2, dialogText: 3 } as const;
+const APP_ICON = 'app-icon';
 const HINT_Y_FROM_BOTTOM = 24;
 const HINT_STROKE = 4;
 // Phaser measures a text without its drop shadow, so the shadow needs room of its own
@@ -35,6 +40,7 @@ export interface MenuDeps {
   readonly worlds: readonly WorldDef[];
   readonly nav: Navigator;
   readonly teaser?: Teaser;
+  readonly version?: string;
 }
 
 const styleOf = (spec: TextSpec, resolution: number): Phaser.Types.GameObjects.Text.TextStyle => {
@@ -55,12 +61,17 @@ export class MenuScene extends Phaser.Scene {
   private gfx: Phaser.GameObjects.Graphics | undefined;
   private overlay: Phaser.GameObjects.Graphics | undefined;
   private sheet: Sheet | undefined;
+  private dialogGfx: Phaser.GameObjects.Graphics | undefined;
+  private dialogSheet: Sheet | undefined;
+  private appIcon: Phaser.GameObjects.Image | undefined;
+  private textPage: TextPage | undefined;
   private backdrop: Backdrop | undefined;
   private rider: Rider | undefined;
   private hint: Phaser.GameObjects.Text | undefined;
   private hintTimer: Phaser.Time.TimerEvent | undefined;
   private pressed: string | undefined;
   private pool: Phaser.GameObjects.Text[] = [];
+  private dialogPool: Phaser.GameObjects.Text[] = [];
   private previews = new Map<string, Phaser.GameObjects.Image>();
   private baked = new Set<string>();
 
@@ -68,8 +79,13 @@ export class MenuScene extends Phaser.Scene {
     super('menu');
   }
 
+  preload(): void {
+    if (!this.textures.exists(APP_ICON)) this.load.image(APP_ICON, appIconUrl);
+  }
+
   create(): void {
     this.pool = [];
+    this.dialogPool = [];
     this.previews = new Map();
     this.baked = new Set();
     this.pressed = undefined;
@@ -79,6 +95,8 @@ export class MenuScene extends Phaser.Scene {
     this.gfx = this.make.graphics({}, false);
     this.overlay = this.make.graphics({}, false);
     this.sheet = new Sheet(this, 'sheet', DEPTH.sheet);
+    this.dialogGfx = this.make.graphics({}, false);
+    this.dialogSheet = new Sheet(this, 'dialog', DEPTH.dialog);
     this.hint = this.add
       .text(0, 0, '', { ...textStyle(TEXT_SIZE.label, PALETTE.star, ratioOf(this.scale)), align: 'center' })
       .setStroke(css(PALETTE.surface), HINT_STROKE)
@@ -107,6 +125,13 @@ export class MenuScene extends Phaser.Scene {
       this.overlay?.destroy();
       this.sheet?.destroy();
       this.sheet = undefined;
+      this.dialogGfx?.destroy();
+      this.dialogSheet?.destroy();
+      this.dialogSheet = undefined;
+      this.appIcon?.destroy();
+      this.appIcon = undefined;
+      this.textPage?.hide();
+      this.textPage = undefined;
       this.previews.clear();
       this.baked.clear();
     });
@@ -128,20 +153,18 @@ export class MenuScene extends Phaser.Scene {
   }
 
   private get view(): ReturnType<typeof menuView> {
-    const { nav, worlds, teaser } = this.deps;
-    return menuView(nav.state(), worlds, this.progress, this.screenSize, this.safeArea, teaser);
+    const { nav, worlds, teaser, version } = this.deps;
+    return menuView(nav.state(), worlds, this.progress, this.screenSize, this.safeArea, teaser, version);
   }
 
   private apply(event: MenuEvent): void {
     if (this.deps.nav.dispatch(event) && this.deps.nav.scene() === 'menu') this.render();
   }
 
-  private placeTexts(layer: MenuLayer): void {
-    const specs: readonly TextSpec[] = layerTexts(layer, this.pressed);
-    const { pool } = this;
+  private placeTexts(specs: readonly TextSpec[], pool: Phaser.GameObjects.Text[], depth: number): void {
     const resolution = ratioOf(this.scale);
     specs.forEach((spec, i) => {
-      const text = pool[i] ?? this.add.text(0, 0, '').setDepth(DEPTH.text);
+      const text = pool[i] ?? this.add.text(0, 0, '').setDepth(depth);
       pool[i] = text;
       text
         .setStyle(styleOf(spec, resolution))
@@ -205,6 +228,36 @@ export class MenuScene extends Phaser.Scene {
     return shown;
   }
 
+  private placeAppIcon(items: readonly MenuItem[]): Phaser.GameObjects.Image[] {
+    const rect = items.find((item) => item.appIcon)?.appIcon;
+    if (!rect) return [];
+    this.appIcon ??= this.make.image({ key: APP_ICON }, false).setOrigin(0, 0);
+    return [this.appIcon.setPosition(rect.x, rect.y).setDisplaySize(rect.width, rect.height)];
+  }
+
+  private drawDialog(layer: MenuLayer | undefined, screen: Size): void {
+    const { dialogGfx, dialogSheet } = this;
+    this.placeTexts(layer ? layerTexts(layer, this.pressed) : [], this.dialogPool, DEPTH.dialogText);
+    if (!layer || !dialogGfx) {
+      dialogSheet?.hide();
+      return;
+    }
+    dialogGfx.clear();
+    drawLayer(dialogGfx, layer, screen, this.pressed);
+    dialogSheet?.bake([dialogGfx]);
+  }
+
+  private showTextPage(rect: Rect | undefined): void {
+    const { screen } = this.deps.nav.state();
+    if (!rect || (screen !== 'privacy' && screen !== 'licences')) {
+      this.textPage?.hide();
+      return;
+    }
+    const locale = getLocale();
+    this.textPage ??= new TextPage(this.game.canvas.parentElement ?? document.body);
+    this.textPage.show(`${screen}:${locale}`, locale, rect, () => pageText(screen));
+  }
+
   private render(): void {
     const { gfx, overlay } = this;
     if (!gfx || !overlay) return;
@@ -216,21 +269,25 @@ export class MenuScene extends Phaser.Scene {
     drawItems(gfx, view.base, screen, this.pressed);
     const previews = this.placePreviews(view.base.items);
     drawOverlay(overlay, view.base, this.pressed);
-    this.sheet?.bake([gfx, ...previews, overlay]);
-    this.placeTexts(view.base);
+    this.sheet?.bake([gfx, ...previews, ...this.placeAppIcon(view.base.items), overlay]);
+    this.placeTexts(layerTexts(view.base, this.pressed), this.pool, DEPTH.text);
+    this.drawDialog(view.dialog, screen);
+    this.showTextPage(view.page);
     this.hint?.setPosition(screen.width / 2, screen.height - this.safeArea.bottom - HINT_Y_FROM_BOTTOM);
     this.publish(view);
   }
 
   private publish(view: ReturnType<typeof menuView>): void {
     const state = this.deps.nav.state();
+    const { items, texts: labels } = activeLayer(view);
     publishState({
       scene: 'menu',
       screen: state.screen,
       ...(state.screen === 'levelSelect' && { worldId: state.worldId }),
       ...(view.scenery && { theme: view.scenery.theme }),
       progress: this.progress,
-      items: view.base.items.map(({ id, rect, look, event, stars, missing, texts }) => ({
+      labels: labels.map(({ text }) => text),
+      items: items.map(({ id, rect, look, event, stars, missing, texts }) => ({
         id,
         ...rect,
         look,

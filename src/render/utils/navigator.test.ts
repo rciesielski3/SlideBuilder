@@ -5,9 +5,16 @@ import { createNavigator, type Navigator } from './navigator';
 
 type Show = Mock<(next: string, previous: string) => void>;
 
-const setup = (progress: Progress = freshProgress()): { show: Show; nav: Navigator } => {
-  const show: Show = vi.fn();
-  return { show, nav: createNavigator({ worlds: [TEST_WORLD], progress, show }) };
+interface Setup {
+  readonly show: Show;
+  readonly pickLanguage: Mock<(locale: string) => void>;
+  readonly saveProgress: Mock<(progress: Progress) => void>;
+  readonly nav: Navigator;
+}
+
+const setup = (progress: Progress = freshProgress()): Setup => {
+  const deps = { show: vi.fn(), pickLanguage: vi.fn(), saveProgress: vi.fn() };
+  return { ...deps, nav: createNavigator({ worlds: [TEST_WORLD], progress, ...deps }) };
 };
 
 describe('navigator', () => {
@@ -52,5 +59,68 @@ describe('navigator', () => {
     nav.dispatch({ type: 'world', worldId: 'tw' });
     nav.dispatch({ type: 'level', index: 1 });
     expect(nav.launch()?.progress).toBe(updated);
+  });
+
+  const played: Progress = {
+    ...freshProgress(),
+    levels: { t1: { stars: 3, bestScore: 400, attempts: 2 } },
+    rewards: ['skin:cap'],
+    look: { head: 'cap' },
+    keyUnlocked: ['skin:hoodie'],
+    packs: ['keys_1'],
+  };
+
+  it('saves the picked language and asks for a redraw, also for the language already on', () => {
+    const { nav, pickLanguage } = setup();
+    nav.dispatch({ type: 'settings' });
+    expect(nav.dispatch({ type: 'language', locale: 'en' })).toBe(true);
+    expect(nav.dispatch({ type: 'language', locale: 'en' })).toBe(true);
+    expect(pickLanguage.mock.calls).toEqual([['en'], ['en']]);
+    expect(nav.state()).toEqual({ screen: 'settings', confirmingReset: false });
+  });
+
+  it('picks no language outside the settings or under the reset question', () => {
+    const { nav, pickLanguage } = setup(played);
+    expect(nav.dispatch({ type: 'language', locale: 'en' })).toBe(false);
+    nav.dispatch({ type: 'settings' });
+    nav.dispatch({ type: 'askReset' });
+    expect(nav.dispatch({ type: 'language', locale: 'en' })).toBe(false);
+    expect(pickLanguage).not.toHaveBeenCalled();
+  });
+
+  it('clears and saves the progress after the confirmation, keeping the purchases', () => {
+    const { nav, saveProgress, pickLanguage } = setup(played);
+    nav.dispatch({ type: 'settings' });
+    nav.dispatch({ type: 'askReset' });
+    expect(nav.dispatch({ type: 'reset' })).toBe(true);
+    expect(pickLanguage).not.toHaveBeenCalled();
+    const cleared = { ...freshProgress(), keyUnlocked: ['skin:hoodie'], packs: ['keys_1'] };
+    expect(nav.progress()).toEqual(cleared);
+    expect(saveProgress.mock.calls).toEqual([[cleared]]);
+    expect(nav.state()).toEqual({ screen: 'settings', confirmingReset: false });
+  });
+
+  it('keeps the progress without the confirmation and after going back from it', () => {
+    const { nav, saveProgress } = setup(played);
+    nav.dispatch({ type: 'reset' });
+    nav.dispatch({ type: 'settings' });
+    expect(nav.dispatch({ type: 'reset' })).toBe(false);
+    nav.dispatch({ type: 'askReset' });
+    nav.dispatch({ type: 'back' });
+    expect(nav.dispatch({ type: 'reset' })).toBe(false);
+    expect(nav.progress()).toBe(played);
+    expect(saveProgress).not.toHaveBeenCalled();
+  });
+
+  it('starts the next level from the cleared progress after a reset', () => {
+    const { nav } = setup(played);
+    nav.dispatch({ type: 'settings' });
+    nav.dispatch({ type: 'askReset' });
+    nav.dispatch({ type: 'reset' });
+    nav.dispatch({ type: 'back' });
+    nav.dispatch({ type: 'play' });
+    nav.dispatch({ type: 'world', worldId: 'tw' });
+    nav.dispatch({ type: 'level', index: 0 });
+    expect(nav.launch()?.progress.levels).toEqual({});
   });
 });

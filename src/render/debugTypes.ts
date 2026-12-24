@@ -21,6 +21,8 @@ export interface MenuDebugState {
   readonly theme?: string;
   readonly progress: Progress;
   readonly items: readonly MenuDebugItem[];
+  /** Texts that belong to no item. */
+  readonly labels: readonly string[];
 }
 
 export interface DebugBanner extends Rect {

@@ -58,6 +58,29 @@ export const UI_STRINGS = {
   'outcome.timeout': entry('Koniec czasu', "Time's up"),
   'banner.reward': entry('Nowa nagroda: {name}', 'New reward: {name}'),
   'banner.unlock': entry('Odblokowano świat: {name}', 'World unlocked: {name}'),
+  settings: entry('Ustawienia', 'Settings'),
+  language: entry('Język', 'Language'),
+  about: entry('O grze', 'About'),
+  version: entry('Wersja {value}', 'Version {value}'),
+  resetProgress: entry('Wyzeruj postęp', 'Reset progress'),
+  resetPrompt: entry('Wyzerować postęp?', 'Reset progress?'),
+  resetLoss: entry(
+    {
+      one: 'Stracisz {n} gwiazdkę i wszystkie rekordy.',
+      few: 'Stracisz {n} gwiazdki i wszystkie rekordy.',
+      many: 'Stracisz {n} gwiazdek i wszystkie rekordy.',
+    },
+    { one: 'You will lose {n} star and all your bests.', other: 'You will lose {n} stars and all your bests.' },
+  ),
+  reset: entry('Wyzeruj', 'Reset'),
+  appName: entry('Slide Builder', 'Slide Builder'),
+  tagline: entry('Zbuduj. Zjedź. Wyląduj!', 'Build. Ride. Land it!'),
+  copyright: entry('© 2026 Adateo Rafał Ciesielski', '© 2026 Adateo Rafał Ciesielski'),
+  noAds: entry('Bez reklam i bez kont', 'No ads, no accounts'),
+  offline: entry('Gra działa bez internetu', 'Works offline'),
+  privacy: entry('Prywatność', 'Privacy'),
+  licences: entry('Licencje', 'Licences'),
+  sourceCode: entry('Kod źródłowy: {url}', 'Source code: {url}'),
 } as const satisfies Readonly<Record<string, Readonly<Record<Locale, Template>>>>;
 
 export type UiKey = keyof typeof UI_STRINGS;

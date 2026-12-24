@@ -1,17 +1,30 @@
-import { isLevelUnlocked, isWorldUnlocked, type LevelRef, type Progress, type WorldDef } from '../../core';
+import type { Locale } from '../locale';
+import {
+  hasProgressToReset,
+  isLevelUnlocked,
+  isWorldUnlocked,
+  type LevelRef,
+  type Progress,
+  type WorldDef,
+} from '../../core';
 
 export type MenuState =
   | { readonly screen: 'home' }
   | { readonly screen: 'worldMap' }
   | { readonly screen: 'levelSelect'; readonly worldId: string }
-  | { readonly screen: 'level'; readonly ref: LevelRef };
+  | { readonly screen: 'level'; readonly ref: LevelRef }
+  | { readonly screen: 'settings'; readonly confirmingReset: boolean }
+  | { readonly screen: 'about' | 'privacy' | 'licences' };
 
 export type MenuEvent =
   | { readonly type: 'play' }
   | { readonly type: 'world'; readonly worldId: string }
   | { readonly type: 'level'; readonly index: number }
   | { readonly type: 'nextWorld' }
-  | { readonly type: 'back' };
+  | { readonly type: 'back' }
+  | { readonly type: 'settings' | 'askReset' | 'reset' | 'about' }
+  | { readonly type: 'page'; readonly page: 'privacy' | 'licences' }
+  | { readonly type: 'language'; readonly locale: Locale };
 
 export const worldAfter = (worlds: readonly WorldDef[], worldId: string): WorldDef | undefined => {
   const index = worlds.findIndex((w) => w.id === worldId);
@@ -19,6 +32,17 @@ export const worldAfter = (worlds: readonly WorldDef[], worldId: string): WorldD
 };
 
 export const HOME: MenuState = { screen: 'home' };
+const SETTINGS: MenuState = { screen: 'settings', confirmingReset: false };
+
+// an open confirmation blocks everything under it
+const inSettings = (state: MenuState): boolean => state.screen === 'settings' && !state.confirmingReset;
+
+/** What an event does besides moving between screens; the navigator carries it out. */
+export const effectOf = (state: MenuState, event: MenuEvent): 'language' | 'reset' | undefined => {
+  if (event.type === 'language' && inSettings(state)) return 'language';
+  if (event.type === 'reset' && state.screen === 'settings' && state.confirmingReset) return 'reset';
+  return undefined;
+};
 
 // at home the app takes Back over: first press shows the exit hint, the second one exits
 export const handlesBack = (state: MenuState): boolean => state.screen !== 'home';
@@ -48,6 +72,18 @@ export const reduceMenu = (
         ? { screen: 'levelSelect', worldId: following.id }
         : { screen: 'worldMap' };
     }
+    case 'settings':
+      return state.screen === 'home' ? SETTINGS : state;
+    case 'askReset':
+      return inSettings(state) && hasProgressToReset(progress) ? { screen: 'settings', confirmingReset: true } : state;
+    case 'reset':
+      return effectOf(state, event) === 'reset' ? SETTINGS : state;
+    case 'about':
+      return inSettings(state) ? { screen: 'about' } : state;
+    case 'page':
+      return state.screen === 'about' ? { screen: event.page } : state;
+    case 'language':
+      return state;
     case 'back':
       switch (state.screen) {
         case 'home':
@@ -58,6 +94,13 @@ export const reduceMenu = (
           return { screen: 'worldMap' };
         case 'level':
           return { screen: 'levelSelect', worldId: state.ref.worldId };
+        case 'settings':
+          return state.confirmingReset ? SETTINGS : HOME;
+        case 'about':
+          return SETTINGS;
+        case 'privacy':
+        case 'licences':
+          return { screen: 'about' };
       }
   }
 };

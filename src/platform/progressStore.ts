@@ -1,31 +1,14 @@
 import { Preferences } from '@capacitor/preferences';
 import { loadProgress, freshProgress, type LoadStatus, type Progress } from '../core/progress';
+import { parseJson, warn, type PreferencesLike } from './preferences';
 
 export const PROGRESS_KEY = 'slidebuilder.progress';
 export const PROGRESS_CORRUPT_KEY = 'slidebuilder.progress.corrupt';
-
-export interface PreferencesLike {
-  get(options: { key: string }): Promise<{ value: string | null }>;
-  set(options: { key: string; value: string }): Promise<void>;
-}
 
 export interface ProgressStore {
   loadStoredProgress(): Promise<{ progress: Progress; status: LoadStatus }>;
   save(progress: Progress): Promise<void>;
 }
-
-const parse = (text: string): unknown => {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return text;
-  }
-};
-
-const warn = (message: string): void => {
-  // eslint-disable-next-line no-console -- failures must not reach the game; payload is never logged
-  console.warn(message);
-};
 
 export const createProgressStore = (preferences: PreferencesLike = Preferences): ProgressStore => {
   // Set when the stored copy must not be overwritten (newer app version, or the read itself failed).
@@ -44,7 +27,7 @@ export const createProgressStore = (preferences: PreferencesLike = Preferences):
   return {
     async loadStoredProgress(): Promise<{ progress: Progress; status: LoadStatus }> {
       const text = await readText();
-      const result = loadProgress(text === null ? undefined : parse(text));
+      const result = loadProgress(text === null ? undefined : parseJson(text));
       if (result.status === 'corrupt' && text !== null) {
         try {
           await preferences.set({ key: PROGRESS_CORRUPT_KEY, value: text });
