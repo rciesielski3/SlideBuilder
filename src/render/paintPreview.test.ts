@@ -30,17 +30,23 @@ interface Recorded {
   readonly ctx: CanvasRenderingContext2D;
 }
 
+// the canvas of a preview is in device pixels, larger than the dp size the card is laid out in
+const pixels = { width: 648, height: 534 };
+
 // every method call and every property set, in order
 const recorder = (): Recorded => {
   const calls: unknown[][] = [];
+  // a red and a half transparent green pixel
+  const image = { data: new Uint8ClampedArray([255, 0, 0, 255, 0, 255, 0, 128]) };
   const ctx = new Proxy(
     {},
     {
       get: (_t, name): unknown =>
         name === 'canvas'
-          ? {}
-          : (...args: unknown[]): void => {
+          ? pixels
+          : (...args: unknown[]): unknown => {
               calls.push([name, ...args]);
+              return name === 'getImageData' ? image : undefined;
             },
       set: (_t, name, value): boolean => {
         calls.push(['set', name, value]);
@@ -76,15 +82,49 @@ describe('world card preview', () => {
     expect(spies.paintFigure).toHaveBeenCalledTimes(1);
   });
 
-  it('takes the colour out of a locked preview once, as it is baked, and fades it into the card', () => {
-    const muted = recorder();
-    paintPreview(theme, size, { muted: true, rider: false })(muted.ctx);
-    const blends = muted.calls.filter((c) => c[0] === 'set' && c[1] === 'globalCompositeOperation').map((c) => c[2]);
-    expect(blends).toEqual(['saturation', 'source-over']);
-    expect(muted.calls).toContainEqual(['set', 'fillStyle', css(PALETTE.lockedWorld)]);
-    const open = recorder();
-    paintPreview(theme, size, { muted: false, rider: true })(open.ctx);
-    expect(open.calls.some((c) => c[1] === 'globalCompositeOperation')).toBe(false);
+  const named = (calls: readonly unknown[][], name: string): unknown[][] => calls.filter((c) => c[0] === name);
+
+  it('greys a locked preview pixel by pixel over the whole canvas, keeping its alpha', () => {
+    const { ctx, calls } = recorder();
+    paintPreview(theme, size, { muted: true, rider: false })(ctx);
+    expect(named(calls, 'getImageData')).toEqual([['getImageData', 0, 0, pixels.width, pixels.height]]);
+    const put = named(calls, 'putImageData');
+    expect(put).toEqual([['putImageData', { data: expect.any(Uint8ClampedArray) as unknown }, 0, 0]]);
+    expect([...(put[0]?.[1] as ImageData).data]).toEqual([76, 76, 76, 255, 150, 150, 150, 128]);
+  });
+
+  it('greys the picture after it is painted and fades it into the card after that', () => {
+    const { ctx, calls } = recorder();
+    spies.paintTrackFront.mockImplementationOnce(() => (): void => {
+      calls.push(['lastPainter']);
+    });
+    paintPreview(theme, size, { muted: true, rider: false })(ctx);
+    const index = (name: string, value?: string): number =>
+      calls.findIndex((c) => c[0] === name && (value === undefined || (c[1] === 'fillStyle' && c[2] === value)));
+    const order = [
+      index('lastPainter'),
+      index('getImageData'),
+      index('putImageData'),
+      index('set', css(PALETTE.lockedWorld)),
+      calls.findLastIndex((c) => c[0] === 'fillRect'),
+    ];
+    expect(order[0]).toBeGreaterThanOrEqual(0);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
+
+  it('never relies on a blend mode, which some Android WebViews ignore', () => {
+    for (const muted of [true, false]) {
+      const { ctx, calls } = recorder();
+      paintPreview(theme, size, { muted, rider: false })(ctx);
+      expect(calls.some((c) => c[1] === 'globalCompositeOperation' || c[1] === 'filter')).toBe(false);
+    }
+  });
+
+  it('never reads back an open preview', () => {
+    const { ctx, calls } = recorder();
+    paintPreview(theme, size, { muted: false, rider: true })(ctx);
+    expect(named(calls, 'getImageData')).toEqual([]);
+    expect(named(calls, 'putImageData')).toEqual([]);
   });
 });
 

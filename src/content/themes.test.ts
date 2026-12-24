@@ -71,7 +71,12 @@ describe('themes', () => {
     { sunAt: { ...valid.sunAt, anchor: 'middle' } },
     { sunAt: { ...valid.sunAt, offset: Number.NaN } },
     { sunAt: { ...valid.sunAt, size: -80 } },
+    { sunAt: { ...valid.sunAt, size: 0 } },
   ])('rejects %j', (patch) => {
     expect(() => parseTheme('t', { ...valid, ...patch })).toThrow('theme t');
+  });
+
+  it('accepts a sun centred on its anchor line', () => {
+    expect(parseTheme('t', { ...valid, sunAt: { ...valid.sunAt, offset: 0 } }).sunAt.offset).toBe(0);
   });
 });

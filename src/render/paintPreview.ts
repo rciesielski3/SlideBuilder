@@ -12,6 +12,7 @@ import {
 import { HORIZONS, paintReflection } from './paintScenery';
 import { paintFigure } from './riderArt';
 import { css, PALETTE } from './theme';
+import { greyscale } from './utils/colour';
 import { PLANES, planeTop, sunCentre } from './utils/planes';
 import { deckFigure, riderRadius } from './utils/riderPose';
 import { SHOWCASE_NODES, SHOWCASE_PIECES } from './utils/showcase';
@@ -117,10 +118,10 @@ export const paintPreview =
     }
     ctx.restore();
     if (!muted) return;
-    ctx.globalCompositeOperation = 'saturation';
-    ctx.fillStyle = css(PALETTE.neutral);
-    ctx.fillRect(0, 0, size.width, size.height);
-    ctx.globalCompositeOperation = 'source-over';
+    // per pixel, because some Android WebViews ignore the 'saturation' blend; in device pixels, not dp
+    const image = ctx.getImageData(0, 0, ctx.canvas.width, ctx.canvas.height);
+    greyscale(image.data);
+    ctx.putImageData(image, 0, 0);
     ctx.globalAlpha = MUTED_FADE;
     ctx.fillStyle = css(PALETTE.lockedWorld);
     ctx.fillRect(0, 0, size.width, size.height);
