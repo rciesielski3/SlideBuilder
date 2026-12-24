@@ -37,7 +37,7 @@ const COUNT = { star: 9, roomyStar: 72, narrowStar: 24, roomyWidth: 84 } as cons
 const BODY_ROWS = { roomy: { name: 22, bar: 45 }, narrow: { name: 19, count: 44, bar: 66 }, soon: 50 } as const;
 // three stars at `pitch` radii apart take `fit` radii of the cell's width, with a margin
 const CELL = {
-  number: 0.39,
+  number: 0.44,
   stars: 0.775,
   digit: 42,
   digitShare: 0.35,
@@ -46,8 +46,22 @@ const CELL = {
   pitch: 2.3,
   fit: 8,
 };
-// the gift waits in the top corner, above the number; its size follows the card so it stays clear of the digits
-export const GIFT = { top: 3, right: 6, share: 0.15, max: 18, spread: 0.58, star: 0.38, gap: 3 } as const;
+// the gift waits in the top corner, above the number; it is `share` of the card height up to `compact` tall, then
+// grows by `growth` per dp of extra height, capped at `max`
+export const GIFT = {
+  top: 3,
+  right: 6,
+  share: 0.15,
+  compact: 85,
+  growth: 0.3,
+  max: 27,
+  spread: 0.58,
+  star: 0.38,
+  gap: 3,
+} as const;
+
+export const giftSize = (cardHeight: number): number =>
+  Math.min(GIFT.max, cardHeight * GIFT.share + GIFT.growth * Math.max(0, cardHeight - GIFT.compact));
 const DOT = { spread: 5 } as const;
 const PLAY_LABEL_SIZE = 32;
 const TITLE_OUTLINE = { width: 10, shadow: 5 } as const;
@@ -257,7 +271,7 @@ const cellStars = (rect: Rect, stars: number): IconSpec[] => {
 const giftIcons = (level: LevelDef | undefined, rect: Rect, progress: Progress): IconSpec[] => {
   const { reward } = level ?? {};
   if (!reward || progress.rewards.includes(rewardKey(reward))) return [];
-  const size = Math.min(GIFT.max, rect.height * GIFT.share);
+  const size = giftSize(rect.height);
   const at = { x: rect.x + rect.width - GIFT.right - GIFT.spread * size, y: rect.y + GIFT.top + size / 2 };
   const radius = size * GIFT.star;
   const gift: IconSpec = { kind: 'gift', at, size };

@@ -8,7 +8,7 @@ import { TEASER } from '../../content/teaser';
 import { HOME } from './menuFlow';
 import { STAR_TEXT_GAP } from '../ui/items';
 import type { IconSpec, MenuItem } from '../ui/types';
-import { GIFT, hitItem, layerTexts, menuView, tapEvent } from './menuView';
+import { GIFT, giftSize, hitItem, layerTexts, menuView, tapEvent } from './menuView';
 
 const screen = { width: 640, height: 360 };
 const safe = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -412,6 +412,29 @@ describe('gift on a level card', () => {
     expect(star.radius).toBeLessThan(gift.size / 2);
   });
 
+  it('keeps its old size at 568 dp and grows to 26-28 dp on wide screens', () => {
+    const sizeAt = (size: { width: number; height: number }): number => {
+      const [gift] = gifts(cells(freshProgress(), size)[2]);
+      if (gift?.kind !== 'gift') throw new Error('expected a gift');
+      return gift.size;
+    };
+    expect(sizeAt({ width: 568, height: 320 })).toBeCloseTo(12.75, 5);
+    expect(sizeAt({ width: 640, height: 360 })).toBeGreaterThan(18);
+    for (const size of [
+      { width: 844, height: 390 },
+      { width: 891, height: 411 },
+    ]) {
+      expect(sizeAt(size)).toBeGreaterThanOrEqual(26);
+      expect(sizeAt(size)).toBeLessThanOrEqual(28);
+    }
+    expect(giftSize(1000)).toBe(GIFT.max);
+  });
+
+  it('puts the number at the same height on every card', () => {
+    const offsets = cells(progressOf({ t1: 3 })).map((c) => (c.texts[0]?.at.y ?? 0) - c.rect.y);
+    expect(new Set(offsets.map((o) => o.toFixed(6))).size).toBe(1);
+  });
+
   describe.each(['pl', 'en'] as const)('in %s', (locale) => {
     // a digit is at most this wide in the card font, and the line is as tall as the number is big
     const opened = progressOf(
@@ -424,6 +447,7 @@ describe('gift on a level card', () => {
       { size: { width: 568, height: 320 }, insets: { top: 0, right: 59, bottom: 21, left: 59 } },
       { size: { width: 640, height: 360 }, insets: safe },
       { size: { width: 844, height: 390 }, insets: safe },
+      { size: { width: 891, height: 411 }, insets: safe },
     ])(
       'keeps the gift, its star, the two-digit number and the star row apart on $size.width dp',
       ({ size, insets }) => {
