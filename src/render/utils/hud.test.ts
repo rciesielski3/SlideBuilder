@@ -35,7 +35,7 @@ describe('hudText', () => {
   it('counts against the budget of the level and lists its three goals while building', () => {
     const hud = hudText(startFlow(testSession(1)));
     expect(hud.count).toBe('0/4');
-    expect(hud.goals.map((g) => g.short)).toEqual(['Meta', '1 hop', '300 pkt']);
+    expect(hud.goals.map((g) => g.chip)).toEqual(['', '×1', '300']);
     expect(hud.goals.map((g) => g.met)).toEqual([false, false, false]);
   });
 
@@ -50,6 +50,8 @@ describe('hudText', () => {
     expect(hudText({ ...flown, elapsed: sample.t + 1e-9 })).toEqual({
       speed: `${String(toKmh(sample.speed))} km/h`,
       count: '',
+      pieces: flown.draft.pieces.length,
+      full: false,
       goals: [],
       result: undefined,
     });
@@ -94,6 +96,8 @@ describe('hudText', () => {
     expect(hudText({ ...done, elapsed: done.run.ride.time })).toEqual({
       speed: '',
       count: '',
+      pieces: 1,
+      full: false,
       goals: [],
       result: undefined,
     });
@@ -104,6 +108,83 @@ describe('hudText', () => {
     const times = Array.from({ length: 200 }, (_, i) => (i / 199) * (ride.time + 2 * crash.crashEnd));
     expect(times.filter((elapsed) => hudText({ ...flown, elapsed }).result)).toEqual([]);
     expect(hudText(tap(flown)).speed).toBe('');
+  });
+});
+
+describe('result rows', () => {
+  type Scored = Extract<FlowState, { screen: 'score' }>;
+  const done = tap(riding('straight'));
+  if (done.screen !== 'score') throw new Error('expected a result');
+  const withGoals = (
+    stars: Scored['session']['level']['stars'],
+    goals: readonly boolean[],
+    earned: 0 | 1 | 2 | 3,
+    score = done.run.score,
+    outcome = done.run.ride.outcome,
+  ): Scored => ({
+    ...done,
+    session: { ...done.session, level: { ...done.session.level, stars } },
+    evaluation: { ...done.evaluation, goals, stars: earned },
+    run: { ...done.run, score, ride: { ...done.run.ride, outcome } },
+  });
+  const THREE = [{ type: 'finish' }, { type: 'landOnFeet' }, { type: 'minHops', value: 1 }] as const;
+
+  it('stars only the leading met goals and marks the first goal that holds back a star as next', () => {
+    const rows = hudText(withGoals([...THREE], [true, false, true], 1)).result?.rows ?? [];
+    expect(rows.map((r) => r.met)).toEqual([true, false, true]);
+    expect(rows.map((r) => r.starred)).toEqual([true, false, false]);
+    expect(rows.map((r) => r.next)).toEqual([false, true, false]);
+  });
+
+  it('marks only the first of several unmet goals as next, even when it is the first goal', () => {
+    const rows = hudText(withGoals([...THREE], [false, false, true], 0)).result?.rows ?? [];
+    expect(rows.map((r) => r.next)).toEqual([true, false, false]);
+    expect(rows.map((r) => r.starred)).toEqual([false, false, false]);
+    const later = hudText(withGoals([...THREE], [true, false, false], 1)).result?.rows ?? [];
+    expect(later.map((r) => r.next)).toEqual([false, true, false]);
+  });
+
+  it('marks no goal as next once all three stars are in', () => {
+    const rows = hudText(withGoals([...THREE], [true, true, true], 3)).result?.rows ?? [];
+    expect(rows.map((r) => r.next)).toEqual([false, false, false]);
+  });
+
+  it('says how many points are missing with a bar when a finished ride is close to the score goal', () => {
+    const goals = [{ type: 'finish' }, { type: 'landOnFeet' }, { type: 'minScore', value: 300 }] as const;
+    const close = hudText(withGoals([...goals], [true, true, false], 2, 280)).result?.rows[2];
+    expect(close).toMatchObject({ label: 'Brakuje 20 punktów', bar: { near: true } });
+    expect(close?.bar?.fraction).toBeCloseTo(280 / 300);
+    setLocale('en');
+    expect(hudText(withGoals([...goals], [true, true, false], 2, 299)).result?.rows[2]?.label).toBe('1 point to go');
+  });
+
+  it('names the score to reach above a plain bar when the score is far off or the ride did not finish', () => {
+    const goals = [{ type: 'finish' }, { type: 'landOnFeet' }, { type: 'minScore', value: 300 }] as const;
+    const far = hudText(withGoals([...goals], [true, true, false], 2, 150)).result?.rows[2];
+    expect(far).toMatchObject({ label: 'Zdobądź 300', bar: { fraction: 0.5, near: false } });
+    const crashed = hudText(withGoals([...goals], [false, false, false], 0, 290, 'flew-off')).result?.rows[2];
+    expect(crashed).toMatchObject({ label: 'Zdobądź 300', bar: { near: false } });
+  });
+
+  it('gives a met score goal its sentence and no bar', () => {
+    const goals = [{ type: 'finish' }, { type: 'landOnFeet' }, { type: 'minScore', value: 300 }] as const;
+    const met = hudText(withGoals([...goals], [true, true, true], 3, 320)).result?.rows[2];
+    expect(met).toEqual({ label: 'Zdobądź 300 punktów', met: true, starred: true, next: false });
+  });
+});
+
+describe('goal pills', () => {
+  it('lights the pills of the best result on the build screen and of this ride on the result', () => {
+    expect(hudText(startFlow(testSession(1)), [], 2).goals.map((g) => g.earned)).toEqual([true, true, false]);
+    expect(hudText(startFlow(testSession(1))).goals.map((g) => g.earned)).toEqual([false, false, false]);
+    expect(hudText(tap(riding('straight')), [], 3).goals.map((g) => g.earned)).toEqual([true, false, false]);
+  });
+
+  it('fills the counter once the budget is used up', () => {
+    const session = testSession(1);
+    const full = (['straight', 'straight', 'straight', 'straight'] as const).reduce<FlowState>(tap, startFlow(session));
+    expect(hudText(full)).toMatchObject({ count: '4/4', full: true });
+    expect(hudText(startFlow(session)).full).toBe(false);
   });
 });
 
@@ -139,7 +220,7 @@ describe('English hud', () => {
   it('words the goals, the outcome and the banners in English', () => {
     setLocale('en');
     const hud = hudText(startFlow(testSession(1)));
-    expect(hud.goals.map((g) => g.short)).toEqual(['Finish', '1 hop', '300 pts']);
+    expect(hud.goals.map((g) => g.chip)).toEqual(['', '×1', '300']);
     expect(hud.goals.map((g) => g.sentence)).toEqual(['Reach the finish', 'Hop once', 'Score 300 points']);
     const reward = { kind: 'skin', id: 'cap', when: 'complete' } as const;
     expect(

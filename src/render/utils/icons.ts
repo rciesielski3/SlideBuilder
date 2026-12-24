@@ -1,9 +1,9 @@
 import type { PieceKind } from '../../core';
 import type { ButtonId } from './flow';
 
-export type IconId = PieceKind | 'arrow-left' | 'undo' | 'play' | 'trash' | 'check' | 'cross';
+export type IconId = PieceKind | 'undo' | 'play' | 'trash' | 'check' | 'grid' | 'edit' | 'back';
 
-// the result card buttons carry only their label
+// the dialog buttons carry only their label; the result buttons put the icon beside theirs
 export const BUTTON_ICONS: Readonly<Partial<Record<ButtonId, IconId>>> = {
   straight: 'straight',
   'curve-down': 'curve-down',
@@ -11,7 +11,9 @@ export const BUTTON_ICONS: Readonly<Partial<Record<ButtonId, IconId>>> = {
   bump: 'bump',
   undo: 'undo',
   clear: 'trash',
-  confirm: 'check',
-  cancel: 'cross',
   ride: 'play',
+  levels: 'grid',
+  build: 'edit',
+  next: 'play',
+  back: 'back',
 };

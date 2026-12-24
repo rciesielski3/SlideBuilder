@@ -4,7 +4,13 @@ import type { Rect } from '../utils/layout';
 import type { MenuEvent } from '../utils/menuFlow';
 import type { IconSpec, MenuItem, TextSpec } from './types';
 
-export const TEXT_INSET = 12;
+const TEXT_INSET = 12;
+// the mitred outline of a star's side tip reaches about 3 dp past its radius
+const STAR_TIP = 3;
+export const STAR_TEXT_GAP = 6;
+
+/** Where a counter starts so it keeps `STAR_TEXT_GAP` clear of the star before it. */
+export const afterStar = (x: number, radius: number): number => x + radius + STAR_TIP + STAR_TEXT_GAP;
 
 export const centre = ({ x, y, width, height }: Rect): Point => ({ x: x + width / 2, y: y + height / 2 });
 

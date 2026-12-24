@@ -1,31 +1,41 @@
 import type { Point } from '../core';
-import type { Gfx } from './draw';
-import { drawIcon, drawStar } from './drawHud';
+import { vectors, type Gfx } from './draw';
+import { drawIcon } from './drawHud';
 import { PALETTE, UI } from './theme';
-import { drawDialog } from './ui/dialog';
 import { drawFace } from './ui/face';
+import { drawBack, drawBar, drawPill, drawStar } from './ui/marks';
 import type { IconSpec, MenuItem, MenuLayer } from './ui/types';
+import { dashedOutline } from './utils/dashes';
 import type { Rect } from './utils/layout';
 import type { Size } from './utils/view';
 
-const drawLock = (gfx: Gfx, { x, y }: Point): void => {
+const MENU = {
+  flatLine: 3,
+  dash: { length: 9, gap: 7 },
+  disc: { radius: 27, line: 3, lock: 1.25 },
+  dot: 2.5,
+  wash: 0.35,
+  frame: { radius: 10, line: 2.5 },
+} as const;
+
+const drawLock = (gfx: Gfx, { x, y }: Point, scale = 1): void => {
   const { width, height, shackle, corner, stroke } = UI.lock;
-  gfx.lineStyle(stroke, PALETTE.muted, 1);
+  const top = y - (height / 2) * scale;
+  const reach = shackle * scale;
+  gfx.lineStyle(stroke * scale, PALETTE.muted, 1);
   gfx.beginPath();
-  gfx.arc(x, y - height / 2, shackle, Math.PI, 0).strokePath();
-  gfx.fillStyle(PALETTE.muted, 1).fillRoundedRect(x - width / 2, y - corner, width, height, corner);
+  gfx.arc(x, top, reach, Math.PI, 0).strokePath();
+  gfx.lineBetween(x - reach, top, x - reach, y).lineBetween(x + reach, top, x + reach, y);
+  gfx
+    .fillStyle(PALETTE.muted, 1)
+    .fillRoundedRect(x - (width / 2) * scale, y - corner * scale, width * scale, height * scale, corner * scale);
 };
 
-const drawGear = (gfx: Gfx, { x, y }: Point): void => {
-  const { radius, tooth, stroke } = UI.gear;
-  gfx.lineStyle(stroke, PALETTE.ink, 1);
-  for (let i = 0; i < tooth.count; i++) {
-    const angle = (i * 2 * Math.PI) / tooth.count;
-    const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
-    gfx.lineBetween(x + cos * tooth.from, y + sin * tooth.from, x + cos * tooth.to, y + sin * tooth.to);
-  }
-  gfx.fillStyle(PALETTE.ink, 1).fillCircle(x, y, radius);
-  gfx.fillStyle(PALETTE.surface, 1).fillCircle(x, y, radius / 2);
+const drawDiscLock = (gfx: Gfx, at: Point): void => {
+  const { radius, line, lock } = MENU.disc;
+  gfx.fillStyle(PALETTE.surface, 1).fillCircle(at.x, at.y, radius);
+  gfx.lineStyle(line, PALETTE.lockedLine, 1).strokeCircle(at.x, at.y, radius);
+  drawLock(gfx, at, lock);
 };
 
 const drawChevron = (gfx: Gfx, { x, y }: Point): void => {
@@ -52,13 +62,11 @@ const drawSwitch = (gfx: Gfx, { x, y }: Point, on: boolean): void => {
 const drawMenuIcon = (gfx: Gfx, icon: IconSpec): void => {
   switch (icon.kind) {
     case 'star':
-      drawStar(gfx, icon.at, icon.filled);
+      drawStar(gfx, icon.at, icon.filled, icon.radius);
       return;
     case 'lock':
-      drawLock(gfx, icon.at);
-      return;
-    case 'gear':
-      drawGear(gfx, icon.at);
+      if (icon.disc) drawDiscLock(gfx, icon.at);
+      else drawLock(gfx, icon.at);
       return;
     case 'chevron':
       drawChevron(gfx, icon.at);
@@ -67,37 +75,76 @@ const drawMenuIcon = (gfx: Gfx, icon: IconSpec): void => {
       drawSwitch(gfx, icon.at, icon.on);
       return;
     case 'back':
-      drawIcon(gfx, 'arrow-left', icon.at);
+      drawBack(gfx, icon.at);
+      return;
+    case 'play':
+      drawIcon(gfx, 'play', icon.at);
+      return;
+    case 'dot':
+      gfx.fillStyle(PALETTE.lockedBar, 1).fillCircle(icon.at.x, icon.at.y, MENU.dot);
   }
 };
 
-const drawBar = (gfx: Gfx, { rect, fraction }: NonNullable<MenuItem['bar']>, colour: number): void => {
-  gfx.fillStyle(PALETTE.surface, 1).fillRoundedRect(rect.x, rect.y, rect.width, rect.height, rect.height / 2);
-  if (fraction > 0) {
-    gfx.fillStyle(colour, 1).fillRoundedRect(rect.x, rect.y, rect.width * fraction, rect.height, rect.height / 2);
+const drawMenuBar = (gfx: Gfx, { rect, fraction }: NonNullable<MenuItem['bar']>, muted: boolean): void => {
+  drawBar(gfx, rect, fraction, muted ? PALETTE.lockedBar : PALETTE.star, muted ? PALETTE.lockedLine : PALETTE.ink);
+};
+
+// a locked or coming card lies flat: no lip, so it reaches as low as the lip of a raised card
+const drawFlat = (gfx: Gfx, { x, y, width, height }: Rect, fill: number, dashed: boolean): void => {
+  const full = { x, y, width, height: height + UI.lip };
+  gfx.fillStyle(fill, 1).fillRoundedRect(x, y, width, full.height, UI.radius);
+  gfx.lineStyle(MENU.flatLine, PALETTE.lockedLine, 1);
+  if (!dashed) {
+    gfx.strokeRoundedRect(x, y, width, full.height, UI.radius);
+    return;
   }
-  gfx.lineStyle(2, PALETTE.ink, 1).strokeRoundedRect(rect.x, rect.y, rect.width, rect.height, rect.height / 2);
+  for (const run of dashedOutline(full, UI.radius, MENU.dash.length, MENU.dash.gap)) gfx.strokePoints(vectors(run));
 };
 
-const drawFlat = (gfx: Gfx, { x, y, width, height }: Rect, fill: number, line: number | undefined): void => {
-  gfx.fillStyle(fill, 1).fillRoundedRect(x, y, width, height, UI.radius);
-  if (line !== undefined) gfx.lineStyle(2, line, 1).strokeRoundedRect(x, y, width, height, UI.radius);
+const drawItem = (gfx: Gfx, { rect, look, preview }: MenuItem, pressed: boolean): void => {
+  switch (look) {
+    case 'locked':
+    case 'soon':
+      drawFlat(gfx, rect, preview ? PALETTE.lockedWorld : PALETTE.lockedLevel, look === 'soon');
+      return;
+    case 'row':
+      gfx.fillStyle(PALETTE.strip, 1).fillRoundedRect(rect.x, rect.y, rect.width, rect.height, UI.radius);
+      return;
+    case 'pill':
+      drawPill(gfx, rect);
+      return;
+    default:
+      drawFace(gfx, rect, look === 'selected' ? PALETTE.go : PALETTE.surface, pressed ? 'pressed' : 'active');
+  }
 };
 
-const drawItem = (gfx: Gfx, { rect, look, bar }: MenuItem, pressed: boolean): void => {
-  const muted = look === 'locked' || look === 'soon';
-  if (muted) drawFlat(gfx, rect, PALETTE.strip, PALETTE.muted);
-  else if (look === 'row') drawFlat(gfx, rect, PALETTE.strip, undefined);
-  else drawFace(gfx, rect, look === 'selected' ? PALETTE.go : PALETTE.surface, pressed ? 'pressed' : 'active');
-  if (bar) drawBar(gfx, bar, muted ? PALETTE.muted : PALETTE.star);
+const isPressed = (item: MenuItem, pressedId: string | undefined): boolean =>
+  item.id === pressedId && item.event !== undefined;
+
+/** Faces of the items, under the baked previews; `screen` is needed for the wash over the backdrop. */
+export const drawItems = (gfx: Gfx, layer: MenuLayer, screen: Size, pressedId: string | undefined): void => {
+  if (layer.wash) gfx.fillStyle(PALETTE.strip, MENU.wash).fillRect(0, 0, screen.width, screen.height);
+  for (const item of layer.items) drawItem(gfx, item, isPressed(item, pressedId));
 };
 
-export const drawLayer = (gfx: Gfx, layer: MenuLayer, screen: Size, pressedId: string | undefined): void => {
-  if (layer.card) drawDialog(gfx, screen, layer.card);
-  for (const item of layer.items) drawItem(gfx, item, item.id === pressedId && item.event !== undefined);
+/** Everything that lies on top of the previews: their frames, the bars and every icon. */
+export const drawOverlay = (gfx: Gfx, layer: MenuLayer, pressedId: string | undefined): void => {
   for (const item of layer.items) {
-    const shift = item.id === pressedId && item.event !== undefined ? UI.press.shift : 0;
+    const shift = isPressed(item, pressedId) ? UI.press.shift : 0;
+    const muted = item.look === 'locked' || item.look === 'soon';
+    if (item.preview) {
+      const { x, y, width, height } = item.preview.rect;
+      gfx
+        .lineStyle(MENU.frame.line, muted ? PALETTE.lockedLine : PALETTE.ink, 1)
+        .strokeRoundedRect(x, y + shift, width, height, MENU.frame.radius);
+    }
+    if (item.bar) drawMenuBar(gfx, { ...item.bar, rect: { ...item.bar.rect, y: item.bar.rect.y + shift } }, muted);
     for (const icon of item.icons) drawMenuIcon(gfx, { ...icon, at: { x: icon.at.x, y: icon.at.y + shift } });
   }
   for (const icon of layer.icons) drawMenuIcon(gfx, icon);
+};
+
+export const drawLayer = (gfx: Gfx, layer: MenuLayer, screen: Size, pressedId: string | undefined): void => {
+  drawItems(gfx, layer, screen, pressedId);
+  drawOverlay(gfx, layer, pressedId);
 };

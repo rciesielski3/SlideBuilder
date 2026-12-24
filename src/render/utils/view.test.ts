@@ -21,7 +21,17 @@ import type { Insets } from '../../platform/safeArea';
 import { hudLayout, worldInsets } from './layout';
 import { deckHeadroom } from './riderPose';
 import { sceneExtent } from './stageProps';
-import { buildView, fitBounds, focusOf, MAX_BUILD_SCALE, MIN_PLAYBACK_SCALE, playbackCamera, poseOf } from './view';
+import { SHOWCASE_NODES } from './showcase';
+import {
+  buildView,
+  fitBounds,
+  focusOf,
+  MAX_BUILD_SCALE,
+  MIN_PLAYBACK_SCALE,
+  playbackCamera,
+  poseOf,
+  showcaseView,
+} from './view';
 
 const uniform = (size: number): Insets => ({ top: size, right: size, bottom: size, left: size });
 const barred = (margin: number): Insets => ({ ...uniform(margin), bottom: 80 + margin });
@@ -323,5 +333,29 @@ describe('buildView headroom for the deck rider', () => {
     const reserved = framed(short, size, true).view;
     expect(reserved.scale).toBe(plain.scale);
     expect(short.map(reserved.toScreen)).toEqual(short.map(plain.toScreen));
+  });
+});
+
+describe('showcaseView', () => {
+  const region = { x: 340, y: 8, width: 496, height: 342 };
+  const horizon = 350;
+  const view = showcaseView(SHOWCASE_NODES, region, horizon);
+  const screenPoints = sceneExtent(SHOWCASE_NODES).map(view.toScreen);
+
+  it('stands the ground of the slide on the horizon', () => {
+    expect(view.toScreen({ x: 0, y: groundYOf(SHOWCASE_NODES) }).y).toBeCloseTo(horizon, 9);
+  });
+
+  it('keeps the tower, the slide, the sandbox and the seated rider inside the region, centred across it', () => {
+    const xs = screenPoints.map((p) => p.x);
+    expect(Math.min(...xs) - region.x).toBeCloseTo(region.x + region.width - Math.max(...xs), 6);
+    const [start] = SHOWCASE_NODES;
+    if (!start) throw new Error('no start');
+    const helmet = view.toScreen(start).y - deckHeadroom(start, view.scale);
+    expect(helmet).toBeGreaterThanOrEqual(region.y - 1e-6);
+  });
+
+  it('never zooms in beyond the build view', () => {
+    expect(showcaseView(SHOWCASE_NODES, { x: 0, y: 0, width: 5000, height: 3000 }, 3000).scale).toBe(MAX_BUILD_SCALE);
   });
 });

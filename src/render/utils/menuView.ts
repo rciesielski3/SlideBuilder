@@ -1,117 +1,248 @@
 import { isLevelUnlocked, isWorldUnlocked, levelStars, maxStars, missingStars, totalStars } from '../../core';
 import type { Point, Progress, WorldDef } from '../../core';
+import type { Teaser } from '../../content/teaser';
 import type { Insets } from '../../platform/safeArea';
 import { STRINGS } from '../strings';
 import { PALETTE, TEXT_SIZE, UI } from '../theme';
 import { cardItem } from '../ui/card';
-import { buttonItem, centre, centred, withinCentre } from '../ui/items';
+import { afterStar, centred } from '../ui/items';
 import { screenHeader } from '../ui/screen';
 import type { IconSpec, MenuItem, MenuLayer, MenuView, TextSpec } from '../ui/types';
-import { homeLayout, levelSelectLayout, settingsLayout, worldMapLayout, type Rect } from './layout';
+import { homeLayout, levelSelectLayout, worldMapLayout, type MenuGridLayout, type Rect } from './layout';
 import type { MenuEvent, MenuState } from './menuFlow';
 import type { Size } from './view';
 
-const STAR_SPACING = 32;
-const COUNT_STAR_OFFSET = 30;
-const COUNT_TEXT_OFFSET = 10;
-const BAR_HEIGHT = 12;
-const BAR_INSET = 16;
-// smaller than label so the longest English world name fits three cards across a 568 dp screen
-const CARD_NAME_SIZE = 15;
-const CARD_ROWS = { name: 0.25, icon: 0.5, count: 0.68 } as const;
-const CELL_ROWS = { number: 0.3, stars: 0.7 } as const;
+const PREVIEW_INSET = 10;
+const BODY_HEIGHT = { roomy: 72, narrow: 80 } as const;
+const BAR = { inset: 16, height: 10 } as const;
+// a name and its counter share one row on a card this wide; narrower cards stack them
+const ROOMY_CARD = 220;
+// below this the longest English world name only fits a card in the smaller size
+const FULL_NAME_CARD = 160;
+const NAME_SIZE = { full: 20, small: 15 } as const;
+const COUNT_SIZE = 15;
+const COUNT = { star: 9, roomyStar: 72, narrowStar: 24, roomyWidth: 84 } as const;
+const BODY_ROWS = { roomy: { name: 22, bar: 45 }, narrow: { name: 19, count: 44, bar: 66 }, soon: 50 } as const;
+const TEXT_SLACK = 4;
+const LINE_HEIGHT = 1.35;
+// three stars at `pitch` radii apart take `fit` radii of the cell's width, with a margin
+const CELL = {
+  number: 0.39,
+  stars: 0.775,
+  digit: 42,
+  digitShare: 0.35,
+  star: 13,
+  starShare: 0.105,
+  pitch: 2.3,
+  fit: 8,
+};
+const DOT = { spread: 5 } as const;
+const PLAY_LABEL_SIZE = 32;
+const TITLE_OUTLINE = { width: 10, shadow: 5 } as const;
 
 const EMPTY: MenuLayer = { items: [], texts: [], icons: [] };
 
+// a box tall enough for one line of text centred at `y`, with the slack the e2e text check asks for
+// a narrow card stacks the counter under the name, so its body is taller to keep the star off the bar
+const bodyHeight = (rect: Rect): number => (rect.width >= ROOMY_CARD ? BODY_HEIGHT.roomy : BODY_HEIGHT.narrow);
+
+const rowBox = (x: number, width: number, y: number, size: number): Rect => {
+  const half = (size * LINE_HEIGHT) / 2 + TEXT_SLACK;
+  return { x, y: y - half, width, height: 2 * half };
+};
+
+const leftText = (text: string, size: number, box: Rect, x: number, y: number, colour: number): TextSpec => ({
+  ...centred(text, size, box, { x, y }, colour),
+  originX: 0,
+});
+
 const homeView = (screen: Size, safe: Insets): MenuLayer => {
-  const { title, play, settings } = homeLayout(screen, safe);
+  const { title, titleSizes, titleBox, play, playIcon, playLabel, playText } = homeLayout(screen, safe);
+  const lines = [
+    [STRINGS.titleTop, PALETTE.surface],
+    [STRINGS.titleBottom, PALETTE.star],
+  ] as const;
   return {
     items: [
-      buttonItem('play', play, { type: 'play' }, [withinCentre(STRINGS.play, TEXT_SIZE.body, play)]),
-      buttonItem('settings', settings, { type: 'settings' }, [], [{ kind: 'gear', at: centre(settings) }]),
+      {
+        id: 'play',
+        rect: play,
+        look: 'selected',
+        event: { type: 'play' },
+        texts: [centred(STRINGS.play, PLAY_LABEL_SIZE, playLabel, playText, PALETTE.goIcon)],
+        icons: [{ kind: 'play', at: playIcon }],
+      },
     ],
-    texts: [withinCentre(STRINGS.title, TEXT_SIZE.score, title)],
+    texts: lines.map(([text, colour], i) => ({
+      text,
+      size: titleSizes[i] ?? TEXT_SIZE.score,
+      colour,
+      at: title[i] ?? title[0] ?? { x: 0, y: 0 },
+      originX: 0,
+      box: titleBox,
+      maxLines: 1,
+      outline: TITLE_OUTLINE,
+      angle: -4,
+    })),
     icons: [],
   };
 };
 
-const settingsView = (screen: Size, safe: Insets): MenuLayer => {
-  const { card, title, body, ok } = settingsLayout(screen, safe);
+interface CardBody {
+  readonly texts: TextSpec[];
+  readonly icons: IconSpec[];
+  readonly bar: Rect;
+}
+
+// name and star counter under the preview: on one row on a roomy card, stacked on a narrow one
+const cardBody = (rect: Rect, name: string, count: string, colour: number, filledStar: boolean): CardBody => {
+  const top = rect.y + rect.height - bodyHeight(rect);
+  const right = rect.x + rect.width;
+  const nameX = rect.x + BAR.inset;
+  const barRect = (row: number): Rect => ({
+    x: nameX,
+    y: top + row - BAR.height / 2,
+    width: rect.width - 2 * BAR.inset,
+    height: BAR.height,
+  });
+  const star = (x: number, y: number): IconSpec => ({
+    kind: 'star',
+    filled: filledStar,
+    radius: COUNT.star,
+    at: { x, y },
+  });
+  if (rect.width >= ROOMY_CARD) {
+    const y = top + BODY_ROWS.roomy.name;
+    const nameBox = rowBox(rect.x + UI.radius / 2, rect.width - UI.radius / 2 - COUNT.roomyWidth, y, NAME_SIZE.full);
+    const countBox = rowBox(right - COUNT.roomyWidth, COUNT.roomyWidth, y, COUNT_SIZE);
+    return {
+      texts: [
+        leftText(name, NAME_SIZE.full, nameBox, nameX, y, colour),
+        leftText(count, COUNT_SIZE, countBox, afterStar(right - COUNT.roomyStar, COUNT.star), y, colour),
+      ],
+      icons: [star(right - COUNT.roomyStar, y)],
+      bar: barRect(BODY_ROWS.roomy.bar),
+    };
+  }
+  const size = rect.width >= FULL_NAME_CARD ? NAME_SIZE.full : NAME_SIZE.small;
+  const { name: nameY, count: countY, bar } = BODY_ROWS.narrow;
+  const box = (y: number, textSize: number): Rect =>
+    rowBox(rect.x + UI.radius / 2, rect.width - UI.radius, top + y, textSize);
   return {
-    card,
-    items: [buttonItem('close', ok, { type: 'closeSettings' }, [withinCentre(STRINGS.ok, TEXT_SIZE.body, ok)])],
-    texts: [withinCentre(STRINGS.settings, TEXT_SIZE.body, title), withinCentre(STRINGS.soon, TEXT_SIZE.label, body)],
-    icons: [],
+    texts: [
+      leftText(name, size, box(nameY, size), nameX, top + nameY, colour),
+      leftText(
+        count,
+        COUNT_SIZE,
+        box(countY, COUNT_SIZE),
+        afterStar(rect.x + COUNT.narrowStar, COUNT.star),
+        top + countY,
+        colour,
+      ),
+    ],
+    icons: [star(rect.x + COUNT.narrowStar, top + countY)],
+    bar: barRect(bar),
   };
 };
 
-const countRow = (text: string, rect: Rect, y: number, colour: number): { text: TextSpec; star: IconSpec } => {
-  const middle = rect.x + rect.width / 2;
-  return {
-    text: { ...centred(text, TEXT_SIZE.label, rect, { x: middle - COUNT_TEXT_OFFSET, y }, colour), originX: 0 },
-    star: { kind: 'star', filled: true, at: { x: middle - COUNT_STAR_OFFSET, y } },
-  };
-};
+const previewRect = (rect: Rect): Rect => ({
+  x: rect.x + PREVIEW_INSET,
+  y: rect.y + PREVIEW_INSET,
+  width: rect.width - 2 * PREVIEW_INSET,
+  height: rect.height - bodyHeight(rect) - PREVIEW_INSET,
+});
+
+const centreOf = ({ x, y, width, height }: Rect): Point => ({ x: x + width / 2, y: y + height / 2 });
 
 const worldCard = (world: WorldDef, rect: Rect, worlds: readonly WorldDef[], progress: Progress): MenuItem => {
-  const middle = rect.x + rect.width / 2;
-  const at = (row: number): Point => ({ x: middle, y: rect.y + rect.height * row });
-  const bar = {
-    x: rect.x + BAR_INSET,
-    y: rect.y + rect.height - BAR_INSET - BAR_HEIGHT,
-    width: rect.width - 2 * BAR_INSET,
-    height: BAR_HEIGHT,
-  };
   const missing = missingStars(worlds, world.id, progress);
   const base = { id: `world:${world.id}`, rect, event: { type: 'world', worldId: world.id } } as const;
+  const name = STRINGS.worldName(world);
+  const preview = previewRect(rect);
   if (missing > 0) {
     const need = world.unlock.minStars;
-    const count = countRow(STRINGS.starCount(need - missing, need), rect, at(CARD_ROWS.count).y, PALETTE.muted);
+    const body = cardBody(rect, name, STRINGS.starCount(need - missing, need), PALETTE.muted, false);
     return cardItem({
       ...base,
       state: 'locked',
       missing,
-      bar: { rect: bar, fraction: (need - missing) / need },
-      texts: [
-        centred(STRINGS.worldName(world), CARD_NAME_SIZE, rect, at(CARD_ROWS.name), PALETTE.muted, 2),
-        count.text,
-      ],
-      icons: [{ kind: 'lock', at: at(CARD_ROWS.icon) }, count.star],
+      bar: { rect: body.bar, fraction: (need - missing) / need },
+      preview: { rect: preview, theme: world.theme, muted: true, rider: false },
+      texts: body.texts,
+      icons: [{ kind: 'lock', disc: true, at: centreOf(preview) }, ...body.icons],
     });
   }
   const stars = totalStars(progress, [world]);
   const max = maxStars(world);
-  const count = countRow(STRINGS.starCount(stars, max), rect, at(CARD_ROWS.count).y, PALETTE.ink);
+  const body = cardBody(rect, name, STRINGS.starCount(stars, max), PALETTE.ink, true);
   return cardItem({
     ...base,
     state: 'available',
     stars,
-    bar: { rect: bar, fraction: stars / max },
-    texts: [centred(STRINGS.worldName(world), CARD_NAME_SIZE, rect, at(CARD_ROWS.name), PALETTE.ink, 2), count.text],
-    icons: [count.star],
+    bar: { rect: body.bar, fraction: stars / max },
+    preview: { rect: preview, theme: world.theme, muted: false, rider: true },
+    texts: body.texts,
+    icons: body.icons,
   });
 };
 
-const worldMapView = (worlds: readonly WorldDef[], progress: Progress, screen: Size, safe: Insets): MenuLayer => {
-  const layout = worldMapLayout(screen, safe, worlds.length + 1);
+const teaserCard = (teaser: Teaser, rect: Rect): MenuItem => {
+  const top = rect.y + rect.height - bodyHeight(rect);
+  const nameY = top + (rect.width >= ROOMY_CARD ? BODY_ROWS.roomy.name : BODY_ROWS.narrow.name);
+  const soonY = top + BODY_ROWS.soon;
+  const x = rect.x + BAR.inset;
+  const size = rect.width >= FULL_NAME_CARD ? NAME_SIZE.full : NAME_SIZE.small;
+  const box = (y: number, textSize: number): Rect =>
+    rowBox(rect.x + UI.radius / 2, rect.width - UI.radius, y, textSize);
+  return cardItem({
+    id: 'soon',
+    rect,
+    state: 'soon',
+    preview: { rect: previewRect(rect), theme: teaser.theme, muted: true, rider: false },
+    texts: [
+      leftText(STRINGS.worldName({ id: teaser.id, name: teaser.id }), size, box(nameY, size), x, nameY, PALETTE.muted),
+      leftText(STRINGS.soon, COUNT_SIZE, box(soonY, COUNT_SIZE), x, soonY, PALETTE.muted),
+    ],
+    icons: [],
+  });
+};
+
+// two dots in each gap between neighbouring cards, at half their height
+const dotsBetween = ({ slots, gap }: MenuGridLayout): IconSpec[] =>
+  slots.slice(1).flatMap((slot) => {
+    const x = slot.x - gap / 2;
+    const y = slot.y + slot.height / 2;
+    return [-1, 1].map((side) => ({ kind: 'dot' as const, at: { x: x + side * DOT.spread, y } }));
+  });
+
+const worldMapView = (
+  worlds: readonly WorldDef[],
+  progress: Progress,
+  screen: Size,
+  safe: Insets,
+  teaser: Teaser | undefined,
+): MenuLayer => {
+  const layout = worldMapLayout(screen, safe, worlds.length + (teaser ? 1 : 0));
   const head = screenHeader(layout.header, STRINGS.worlds, String(totalStars(progress, worlds)));
   const cards = worlds.flatMap((world, i) => {
     const rect = layout.slots[i];
     return rect ? [worldCard(world, rect, worlds, progress)] : [];
   });
   const soon = layout.slots[worlds.length];
-  const teaser: MenuItem[] = soon
-    ? [
-        cardItem({
-          id: 'soon',
-          rect: soon,
-          state: 'soon',
-          texts: [centred(STRINGS.soon, TEXT_SIZE.label, soon, centre(soon), PALETTE.muted, 2)],
-          icons: [],
-        }),
-      ]
-    : [];
-  return { ...head, items: [...head.items, ...cards, ...teaser] };
+  const teasers = teaser && soon ? [teaserCard(teaser, soon)] : [];
+  return { ...head, items: [...head.items, ...cards, ...teasers], icons: dotsBetween(layout), wash: true };
+};
+
+const cellStars = (rect: Rect, stars: number): IconSpec[] => {
+  const radius = Math.min(CELL.star, rect.height * CELL.starShare, rect.width / CELL.fit);
+  const middle = rect.x + rect.width / 2;
+  const y = rect.y + rect.height * CELL.stars;
+  return [-1, 0, 1].map((i) => ({
+    kind: 'star',
+    filled: i < stars - 1,
+    radius,
+    at: { x: middle + i * radius * CELL.pitch, y },
+  }));
 };
 
 const levelCell = (
@@ -124,22 +255,19 @@ const levelCell = (
   const middle = rect.x + rect.width / 2;
   const at = (fraction: number): Point => ({ x: middle, y: rect.y + rect.height * fraction });
   const unlocked = isLevelUnlocked(worlds, world.id, index, progress);
-  const colour = unlocked ? PALETTE.ink : PALETTE.muted;
   const stars = levelStars(progress, world.levels[index]?.id ?? '');
+  const next = unlocked && stars === 0;
+  const colour = !unlocked ? PALETTE.muted : next ? PALETTE.goIcon : PALETTE.ink;
+  const digit = Math.round(Math.min(CELL.digit, rect.height * CELL.digitShare));
+  const event: MenuEvent = { type: 'level', index };
   return cardItem({
     id: `level:${String(index)}`,
     rect,
-    state: unlocked ? 'available' : 'locked',
-    event: { type: 'level', index },
+    state: !unlocked ? 'locked' : next ? 'selected' : 'available',
+    ...(unlocked && { event }),
     stars,
-    texts: [centred(String(index + 1), TEXT_SIZE.body, rect, at(CELL_ROWS.number), colour)],
-    icons: unlocked
-      ? [-1, 0, 1].map((i) => ({
-          kind: 'star' as const,
-          filled: i < stars - 1,
-          at: { x: middle + i * STAR_SPACING, y: rect.y + rect.height * CELL_ROWS.stars },
-        }))
-      : [{ kind: 'lock', at: at(CELL_ROWS.stars) }],
+    texts: [centred(String(index + 1), digit, rect, at(CELL.number), colour)],
+    icons: unlocked ? cellStars(rect, stars) : [{ kind: 'lock', at: at(CELL.stars) }],
   });
 };
 
@@ -162,20 +290,28 @@ const levelSelectView = (
   return { ...head, items: [...head.items, ...cells] };
 };
 
+const sceneryOf = (state: MenuState, worlds: readonly WorldDef[]): MenuView['scenery'] => {
+  const world = state.screen === 'levelSelect' ? worlds.find((w) => w.id === state.worldId) : worlds[0];
+  return world && { theme: world.theme, showcase: state.screen === 'home' };
+};
+
 export const menuView = (
   state: MenuState,
   worlds: readonly WorldDef[],
   progress: Progress,
   screen: Size,
   safe: Insets,
+  teaser?: Teaser,
 ): MenuView => {
+  const scenery = sceneryOf(state, worlds);
+  const view = (base: MenuLayer): MenuView => ({ base, ...(scenery && { scenery }) });
   switch (state.screen) {
     case 'home':
-      return { base: homeView(screen, safe), ...(state.settingsOpen && { overlay: settingsView(screen, safe) }) };
+      return view(homeView(screen, safe));
     case 'worldMap':
-      return { base: worldMapView(worlds, progress, screen, safe) };
+      return view(worldMapView(worlds, progress, screen, safe, teaser));
     case 'levelSelect':
-      return { base: levelSelectView(worlds, state.worldId, progress, screen, safe) };
+      return view(levelSelectView(worlds, state.worldId, progress, screen, safe));
     case 'level':
       return { base: EMPTY };
   }
@@ -196,8 +332,6 @@ export const layerIcons = (layer: MenuLayer): readonly IconSpec[] => [
 ];
 
 export const hitItem = (view: MenuView, { x, y }: Point): MenuItem | undefined =>
-  (view.overlay ?? view.base).items.find(
-    ({ rect }) => x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height,
-  );
+  view.base.items.find(({ rect }) => x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height);
 
 export const tapEvent = (view: MenuView, at: Point): MenuEvent | undefined => hitItem(view, at)?.event;

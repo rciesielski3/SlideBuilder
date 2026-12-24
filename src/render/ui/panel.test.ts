@@ -13,16 +13,16 @@ describe('panel template', () => {
   });
 
   it('turns a toggle into a tappable strip with a switch', () => {
-    const [row] = rowItems('sound', first ?? panel, 'Sound', { kind: 'toggle', on: true }, { type: 'settings' });
+    const [row] = rowItems('sound', first ?? panel, 'Sound', { kind: 'toggle', on: true }, { type: 'play' });
     expect(row?.look).toBe('row');
-    expect(row?.event).toEqual({ type: 'settings' });
+    expect(row?.event).toEqual({ type: 'play' });
     expect(row?.icons).toEqual([{ kind: 'switch', on: true, at: { x: 116 + 276 - 14 - 30, y: 106 } }]);
     expect(row?.texts[0]?.text).toBe('Sound');
   });
 
   it('marks a link with a chevron and a gated link with a lock as well', () => {
-    const link = rowItems('about', first ?? panel, 'About', { kind: 'link' }, { type: 'settings' })[0];
-    const gate = rowItems('adults', first ?? panel, 'Adults', { kind: 'gate' }, { type: 'settings' })[0];
+    const link = rowItems('about', first ?? panel, 'About', { kind: 'link' }, { type: 'play' })[0];
+    const gate = rowItems('adults', first ?? panel, 'Adults', { kind: 'gate' }, { type: 'play' })[0];
     expect(link?.icons.map((i) => i.kind)).toEqual(['chevron']);
     expect(gate?.icons.map((i) => i.kind)).toEqual(['chevron', 'lock']);
   });

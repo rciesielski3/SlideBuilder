@@ -16,8 +16,9 @@ export interface MenuDebugItem extends Rect {
 export interface MenuDebugState {
   readonly scene: 'menu';
   readonly screen: MenuState['screen'];
-  readonly settingsOpen: boolean;
   readonly worldId?: string;
+  /** The theme the backdrop is painted in. */
+  readonly theme?: string;
   readonly progress: Progress;
   readonly items: readonly MenuDebugItem[];
 }

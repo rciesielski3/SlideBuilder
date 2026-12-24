@@ -86,6 +86,7 @@ const setup = (): Setup => {
   };
   const screen = { zoom: 0.5 };
   const scene = {
+    sys: { settings: { key: 'ride' } },
     scale: screen,
     textures: {
       addCanvas: (key: string): void => void keys.add(key),
@@ -143,16 +144,16 @@ describe('Rider', () => {
   it('shows the parts for a seated or ragdoll figure and only the standing art after a landing', () => {
     const { rider, images } = setup();
     rider.draw(seated, view);
-    expect(shown(images)).toEqual(DRAW_ORDER.map((n) => [`rider:${n}`, RIDER_DEPTH.seated]));
+    expect(shown(images)).toEqual(DRAW_ORDER.map((n) => [`ride:rider:${n}`, RIDER_DEPTH.seated]));
 
     rider.draw({ kind: 'ragdoll', parts }, view);
     expect(shown(images)).toEqual(
-      DRAW_ORDER.map((n) => [n === 'head' ? 'rider:headSurprised' : `rider:${n}`, RIDER_DEPTH.ragdoll]),
+      DRAW_ORDER.map((n) => [n === 'head' ? 'ride:rider:headSurprised' : `ride:rider:${n}`, RIDER_DEPTH.ragdoll]),
     );
 
     const standing: Figure = { kind: 'standing', at: start };
     rider.draw(standing, view);
-    expect(shown(images)).toEqual([['rider:standing', RIDER_DEPTH.standing]]);
+    expect(shown(images)).toEqual([['ride:rider:standing', RIDER_DEPTH.standing]]);
   });
 
   it('places and turns each part with its pose', () => {
@@ -211,6 +212,19 @@ describe('Rider', () => {
     expect(old.every((i) => i.destroyed)).toBe(true);
     expect(fresh).toHaveLength(old.length);
     expect(fresh.some((i) => i.destroyed)).toBe(false);
-    expect(shown(fresh.slice(0, DRAW_ORDER.length))).toEqual(DRAW_ORDER.map((n) => [`rider:${n}`, RIDER_DEPTH.seated]));
+    expect(shown(fresh.slice(0, DRAW_ORDER.length))).toEqual(
+      DRAW_ORDER.map((n) => [`ride:rider:${n}`, RIDER_DEPTH.seated]),
+    );
+  });
+
+  it('hides every part until the next draw shows the figure again', () => {
+    const { rider, images } = setup();
+    rider.hide();
+    expect(images).toHaveLength(0);
+    rider.draw(seated, view);
+    rider.hide();
+    expect(images.every((i) => !i.visible)).toBe(true);
+    rider.draw(seated, view);
+    expect(images.slice(0, DRAW_ORDER.length).every((i) => i.visible)).toBe(true);
   });
 });

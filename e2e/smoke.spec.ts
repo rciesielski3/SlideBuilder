@@ -136,7 +136,7 @@ test('clears the track at once for a short one and after confirmation for a long
   for (let i = 0; i < 3; i++) await tapButton(page, 'straight');
   await tapButton(page, 'clear');
   await expectState(page, { pieceCount: 3, confirmingClear: true });
-  expect((await debugState(page))?.buttons.map((b) => b.id)).toEqual(['cancel', 'confirm']);
+  expect((await debugState(page))?.buttons.map((b) => b.id)).toEqual(['confirm', 'cancel']);
 
   await tapButton(page, 'cancel');
   await expectState(page, { pieceCount: 3, confirmingClear: false });
@@ -155,6 +155,7 @@ test('plays level 1 with its reference track, earns three stars and keeps them a
     'undo',
     'clear',
     'ride',
+    'back',
   ]);
 
   for (const id of reference) await tapButton(page, id);
@@ -207,7 +208,7 @@ test('walks one journey: home to level 1, three stars, Next to level 2, restart,
   await expectMenu(page, { screen: 'levelSelect', worldId: 'w1' });
   const items = (await menuState(page))?.items ?? [];
   expect(items.find((i) => i.id === 'level:0')).toMatchObject({ stars: 3, look: 'card' });
-  expect(items.find((i) => i.id === 'level:1')).toMatchObject({ stars: 0, look: 'card' });
+  expect(items.find((i) => i.id === 'level:1')).toMatchObject({ stars: 0, look: 'selected' });
   expect(items.find((i) => i.id === 'level:2')).toMatchObject({ look: 'locked' });
 });
 
@@ -228,7 +229,7 @@ test('keeps one star after a reload and shows it with level 2 open in the level 
   await expectMenu(page, { screen: 'levelSelect', worldId: 'w1' });
   const items = (await menuState(page))?.items ?? [];
   expect(items.find((i) => i.id === 'level:0')).toMatchObject({ stars: 1, look: 'card' });
-  expect(items.find((i) => i.id === 'level:1')).toMatchObject({ stars: 0, look: 'card' });
+  expect(items.find((i) => i.id === 'level:1')).toMatchObject({ stars: 0, look: 'selected' });
   expect(items.find((i) => i.id === 'level:2')).toMatchObject({ look: 'locked' });
 });
 
@@ -250,7 +251,7 @@ test('reads progress saved by the previous build: level 1 at three stars, level 
   await expectMenu(page, { screen: 'levelSelect', worldId: 'w1' });
   const items = (await menuState(page))?.items ?? [];
   expect(items.find((i) => i.id === 'level:0')).toMatchObject({ stars: 3, look: 'card' });
-  expect(items.find((i) => i.id === 'level:1')).toMatchObject({ stars: 0, look: 'card' });
+  expect(items.find((i) => i.id === 'level:1')).toMatchObject({ stars: 0, look: 'selected' });
   expect(items.find((i) => i.id === 'level:2')).toMatchObject({ look: 'locked' });
   expect(await page.evaluate(() => window.localStorage.getItem('CapacitorStorage.slidebuilder.progress'))).toBe(saved);
 });
@@ -266,7 +267,7 @@ test('returns to the level select with Levels, keeps the earned stars and opens 
   await expectMenu(page, { scene: 'menu', screen: 'levelSelect', worldId: 'w1' });
   const items = (await menuState(page))?.items ?? [];
   expect(items.find((i) => i.id === 'level:0')).toMatchObject({ stars: 3 });
-  expect(items.find((i) => i.id === 'level:1')).toMatchObject({ look: 'card' });
+  expect(items.find((i) => i.id === 'level:1')).toMatchObject({ look: 'selected', tappable: true });
 
   await tapMenu(page, 'level:0');
   await expectState(page, { scene: 'ride', screen: 'build', levelId: 'w1-l01', pieceCount: 0 });
@@ -274,10 +275,27 @@ test('returns to the level select with Levels, keeps the earned stars and opens 
 });
 
 test.describe('menus', () => {
+  test('keeps the canvas hidden until its first frame, so the sky host shows instead of a black canvas', async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      const seen: string[] = [];
+      Object.assign(window, { canvasVisibility: seen });
+      new MutationObserver(() => {
+        const canvas = document.querySelector('canvas');
+        if (canvas && seen.length === 0) seen.push(getComputedStyle(canvas).visibility);
+      }).observe(document, { childList: true, subtree: true });
+    });
+    await page.goto('/');
+    await expectMenu(page, { scene: 'menu', screen: 'home' });
+    expect(await page.evaluate(() => (window as { canvasVisibility?: string[] }).canvasVisibility)).toEqual(['hidden']);
+    await expect.poll(() => page.locator('canvas').evaluate((c) => getComputedStyle(c).visibility)).toBe('visible');
+  });
+
   test('walks home, world map and level select, and starts level 1 in the ride scene', async ({ page }) => {
     await page.goto('/');
-    await expectMenu(page, { scene: 'menu', screen: 'home', settingsOpen: false });
-    expect((await menuState(page))?.items.map((i) => i.id)).toEqual(['play', 'settings']);
+    await expectMenu(page, { scene: 'menu', screen: 'home' });
+    expect((await menuState(page))?.items.map((i) => i.id)).toEqual(['play']);
 
     await tapMenu(page, 'play');
     await expectMenu(page, { screen: 'worldMap' });
@@ -291,16 +309,6 @@ test.describe('menus', () => {
     await tapButton(page, 'straight');
     await tapButton(page, 'ride');
     await expectState(page, { screen: 'playing' });
-  });
-
-  test('opens a placeholder from the gear and closes it again', async ({ page }) => {
-    await page.goto('/');
-    await expectMenu(page, { screen: 'home' });
-    await tapMenu(page, 'settings');
-    await expectMenu(page, { screen: 'home', settingsOpen: true });
-    expect((await menuState(page))?.items.map((i) => i.id)).toEqual(['close']);
-    await tapMenu(page, 'close');
-    await expectMenu(page, { screen: 'home', settingsOpen: false });
   });
 
   test('keeps a locked level closed and does not react to the coming soon card', async ({ page }) => {
@@ -317,7 +325,7 @@ test.describe('menus', () => {
     await tapMenu(page, 'world:w1');
     await expectMenu(page, { screen: 'levelSelect' });
     const locked = (await menuState(page))?.items.find((i) => i.id === 'level:1');
-    expect(locked).toMatchObject({ look: 'locked' });
+    expect(locked).toMatchObject({ look: 'locked', tappable: false });
     await tapMenu(page, 'level:1');
     // a started level would have replaced the menu, so its back button would no longer exist
     await tapMenu(page, 'back');
@@ -334,6 +342,13 @@ test.describe('menus', () => {
     await expectMenu(page, { screen: 'worldMap' });
     await tapMenu(page, 'back');
     await expectMenu(page, { screen: 'home' });
+  });
+
+  test('leaves a level with the Back button of the build screen, like Android back', async ({ page }) => {
+    await openApp(page);
+    await tapButton(page, 'straight');
+    await tapButton(page, 'back');
+    await expectMenu(page, { scene: 'menu', screen: 'levelSelect', worldId: 'w1' });
   });
 });
 

@@ -26,6 +26,18 @@ export const PALETTE = {
   cheek: 0xff9d7d,
   tongue: 0xff7a6b,
   shade: 0x101830,
+  lockedLevel: 0xc3d3e6,
+  lockedWorld: 0xd5dde8,
+  lockedLine: 0x6f7f9b,
+  lockedBar: 0x8c9ab3,
+  starShade: 0xb87900,
+  // an earned goal, the next goal on the result and a near score
+  goalEarned: 0xfff3c4,
+  near: 0xff9d1a,
+  full: 0xffd9b8,
+  check: 0x17854a,
+  // painted with the saturation blend it takes the colour out of whatever is under it
+  neutral: 0x808080,
 } as const;
 
 // sizes shared by the drawn UI; dp, like the layout
@@ -41,7 +53,6 @@ export const UI = {
   dim: 0.55,
   panelAlpha: 0.75,
   lock: { width: 24, height: 18, shackle: 8, corner: 4, stroke: 4 },
-  gear: { radius: 11, tooth: { from: 12, to: 18, count: 8 }, stroke: 4 },
   row: { track: { width: 60, height: 32 }, knob: 12, chevron: 8, stroke: 2.5 },
 } as const;
 
@@ -50,7 +61,7 @@ export const css = (colour: number): string => `#${colour.toString(16).padStart(
 export const FONT_FAMILY =
   'Nunito, ui-rounded, "SF Pro Rounded", "Varela Round", "Arial Rounded MT Bold", system-ui, sans-serif';
 
-export const TEXT_SIZE = { label: 18, body: 22, speed: 36, score: 56 } as const;
+export const TEXT_SIZE = { note: 16, label: 18, body: 22, heading: 24, speed: 36, score: 56 } as const;
 
 // the longest descenders and the Polish ogonek letters, so Phaser measures the line tall enough
 export const TEST_STRING = 'gjpy\u0105\u0119|M\u00c9q';

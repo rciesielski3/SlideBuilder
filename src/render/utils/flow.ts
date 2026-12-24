@@ -27,7 +27,8 @@ export const DISMOUNT_LINGER = 0.8;
 // clearing fewer pieces than this is cheap to redo, so it skips the confirmation
 export const CONFIRM_CLEAR_PIECES = 3;
 
-export type ButtonId = PieceKind | 'undo' | 'clear' | 'confirm' | 'cancel' | 'ride' | 'build' | 'levels' | 'next';
+export type ButtonId =
+  PieceKind | 'undo' | 'clear' | 'confirm' | 'cancel' | 'ride' | 'build' | 'levels' | 'next' | 'back';
 
 export interface LevelSession {
   readonly ref: LevelRef;
@@ -68,7 +69,9 @@ export type FlowEvent =
 export const startFlow = (session: LevelSession): FlowState => ({ screen: 'build', session, draft: { pieces: [] } });
 
 export const isEnabled = (id: ButtonId, draft: TrackDraft, context: LevelContext = DEFAULT_CONTEXT): boolean => {
-  if (id === 'build' || id === 'levels' || id === 'next' || id === 'confirm' || id === 'cancel') return true;
+  if (id === 'build' || id === 'levels' || id === 'next' || id === 'confirm' || id === 'cancel' || id === 'back') {
+    return true;
+  }
   if (id === 'ride') return canRide(draft);
   if (id === 'clear') return clear(draft) !== draft;
   return id === 'undo' ? undo(draft) !== draft : canAddPiece(draft, id, context);
@@ -101,6 +104,10 @@ export const leaveLevel = ({ session, draft }: { session: LevelSession; draft: T
   draft,
 });
 
+// the back button on the build screen does what Android back does there
+export const buttonEvent = (button: ButtonId | undefined): FlowEvent =>
+  button === 'back' ? { type: 'back' } : { type: 'tap', button };
+
 export const isScoreReady = (state: FlowState): boolean => state.screen === 'score' && state.shown >= SCORE_DWELL;
 
 export const isExit = (state: FlowState, event: FlowEvent): boolean =>
@@ -126,7 +133,8 @@ const edit = (
     button === 'levels' ||
     button === 'next' ||
     button === 'confirm' ||
-    button === 'cancel'
+    button === 'cancel' ||
+    button === 'back'
   ) {
     return state;
   }

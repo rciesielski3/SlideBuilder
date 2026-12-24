@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { freshProgress, type Progress } from '../../core';
+import { freshProgress, type Progress, type WorldDef } from '../../core';
 import { TEST_WORLD } from '../testFixtures';
 import { menuView } from '../utils/menuView';
 import { createNavigator, type Navigator } from '../utils/navigator';
@@ -9,8 +9,46 @@ import { MenuScene } from './MenuScene';
 vi.mock('phaser', () => ({
   Scene: Object,
   Scenes: { Events: { SHUTDOWN: 'shutdown' } },
+  Renderer: { Events: { RESTORE_WEBGL: 'restorewebgl' } },
+  Math: { Vector2: Object },
 }));
 vi.mock('../debugState', () => ({ publishState: vi.fn() }));
+const scenery = vi.hoisted(() => ({
+  backdrops: [] as {
+    draw: ReturnType<typeof vi.fn>;
+    drawPlanes: ReturnType<typeof vi.fn>;
+    destroy: ReturnType<typeof vi.fn>;
+  }[],
+  riders: [] as { draw: ReturnType<typeof vi.fn>; hide: ReturnType<typeof vi.fn>; destroy: ReturnType<typeof vi.fn> }[],
+  baked: [] as string[],
+  sheets: [] as { renders: number; drawn: unknown[][]; sizes: unknown[][]; texture?: object }[],
+  graphics: [] as { added: boolean; clears: number }[],
+}));
+vi.mock('../backdrop', () => ({
+  Backdrop: class {
+    draw = vi.fn();
+    drawPlanes = vi.fn();
+    destroy = vi.fn();
+    constructor() {
+      scenery.backdrops.push(this);
+    }
+  },
+}));
+vi.mock('../rider', () => ({
+  Rider: class {
+    draw = vi.fn();
+    hide = vi.fn();
+    destroy = vi.fn();
+    constructor() {
+      scenery.riders.push(this);
+    }
+  },
+}));
+vi.mock('../canvasTexture', () => ({
+  addCanvasTexture: (_scene: unknown, key: string): void => void scenery.baked.push(key),
+  sceneKey: (_scene: unknown, name: string): string => `menu:${name}`,
+}));
+vi.mock('../paintPreview', () => ({ paintPreview: (): (() => void) => () => undefined }));
 vi.mock('../../platform/safeArea', () => ({ readSafeArea: (): object => ({ top: 0, right: 0, bottom: 0, left: 0 }) }));
 
 const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -27,14 +65,6 @@ describe('menu scene back handling', () => {
     const { scene, nav } = setup();
     expect(scene.handleBack()).toBe(false);
     expect(nav.state().screen).toBe('home');
-  });
-
-  it('closes the settings placeholder first and keeps the app on home', () => {
-    const { scene, nav } = setup();
-    nav.dispatch({ type: 'settings' });
-    expect(scene.handleBack()).toBe(true);
-    expect(nav.state()).toEqual({ screen: 'home', settingsOpen: false });
-    expect(scene.handleBack()).toBe(false);
   });
 
   it('goes from the world map to home', () => {
@@ -109,8 +139,7 @@ describe('menu scene density', () => {
   interface Style {
     resolution?: number;
   }
-  const create = (zoom: number): { cameraCalls: unknown[][]; styles: Style[] } => {
-    const { scene } = setup();
+  const create = (zoom: number, scene: MenuScene = setup().scene): { cameraCalls: unknown[][]; styles: Style[] } => {
     const cameraCalls: unknown[][] = [];
     const styles: Style[] = [];
     const chain: object = new Proxy(() => chain, {
@@ -133,23 +162,172 @@ describe('menu scene density', () => {
       },
     };
     const events = { on: vi.fn(), once: vi.fn(), off: vi.fn() };
+    const graphics = (added: boolean): object => {
+      const record = { added, clears: 0 };
+      scenery.graphics.push(record);
+      return new Proxy(chain, {
+        get: (target, prop): unknown =>
+          prop === 'clear'
+            ? (): object => {
+                record.clears++;
+                return chain;
+              }
+            : Reflect.get(target, prop),
+      });
+    };
+    const sheet = { renders: 0, drawn: [] as unknown[][], sizes: [] as unknown[][] };
+    const texture = {
+      camera: chain,
+      setSize: (...size: unknown[]): object => {
+        sheet.sizes.push(size);
+        return texture;
+      },
+      clear: (): object => texture,
+      draw: (entries: unknown[]): object => {
+        sheet.drawn.push(entries);
+        return texture;
+      },
+      render: (): object => {
+        sheet.renders++;
+        return texture;
+      },
+    };
     Object.assign(scene, {
       scale: { width: 640 / zoom, height: 360 / zoom, zoom, on: vi.fn(), off: vi.fn() },
       cameras: { main: camera },
+      make: { graphics: (_config: object, add: boolean): object => graphics(add), image: (): object => chain },
       add: {
-        graphics: (): object => chain,
+        graphics: (): object => graphics(true),
+        image: (): object => chain,
         text: (_x: number, _y: number, _text: string, style?: Style): object => {
           if (style) styles.push(style);
           return chain;
         },
       },
+      textures: {
+        remove: vi.fn(),
+        addDynamicTexture: (): object => {
+          scenery.sheets.push(Object.assign(sheet, { texture }));
+          return texture;
+        },
+      },
       input: events,
-      game: { events },
+      game: { events, renderer: events },
       events,
     });
     scene.create();
     return { cameraCalls, styles };
   };
+  const render = (scene: MenuScene): void => {
+    (scene as unknown as { render: () => void }).render();
+  };
+
+  describe('scenery', () => {
+    const park: WorldDef = { ...TEST_WORLD, id: 'w2', order: 2, theme: 'park', unlock: { minStars: 0 } };
+    const worldsOf = [TEST_WORLD, park];
+    const make = (): { scene: MenuScene; nav: Navigator } => {
+      const nav = createNavigator({ worlds: worldsOf, progress: freshProgress(), show: vi.fn() });
+      const scene = new MenuScene({ worlds: worldsOf, nav, teaser: { id: 'w3', theme: 'winter' } });
+      create(1, scene);
+      return { scene, nav };
+    };
+
+    it('shows the showcase slide with the seated rider on home, in the first world colours', () => {
+      make();
+      const backdrop = scenery.backdrops.at(-1);
+      expect(backdrop?.draw.mock.lastCall?.[0]).toBe(TEST_WORLD.theme);
+      expect(backdrop?.drawPlanes).not.toHaveBeenCalled();
+      expect(scenery.riders.at(-1)?.draw.mock.lastCall?.[0]).toMatchObject({ kind: 'seated' });
+    });
+
+    it('shows only the planes on the world map and in the level select, in the colours of the open world', () => {
+      const { scene, nav } = make();
+      const backdrop = scenery.backdrops.at(-1);
+      nav.dispatch({ type: 'play' });
+      render(scene);
+      expect(backdrop?.drawPlanes.mock.lastCall?.[0]).toBe(TEST_WORLD.theme);
+      expect(scenery.riders.at(-1)?.hide).toHaveBeenCalled();
+      nav.dispatch({ type: 'world', worldId: 'w2' });
+      render(scene);
+      expect(backdrop?.drawPlanes.mock.lastCall?.[0]).toBe('park');
+      expect(backdrop?.drawPlanes.mock.lastCall?.[2]).toBe(360 - 40);
+    });
+
+    it('bakes each world preview once and reuses it on later renders', () => {
+      const { scene, nav } = make();
+      nav.dispatch({ type: 'play' });
+      scenery.baked.length = 0;
+      render(scene);
+      const first = [...scenery.baked];
+      render(scene);
+      render(scene);
+      expect(first).toHaveLength(3);
+      expect(first.some((key) => key.includes('park:muted'))).toBe(false);
+      expect(first.filter((key) => key.includes(':muted:'))).toHaveLength(1);
+      expect(scenery.baked).toEqual(first);
+    });
+
+    it('keeps the cards off the display list and bakes them into one texture only when the menu changes', () => {
+      scenery.graphics.length = 0;
+      const { scene, nav } = make();
+      expect(scenery.graphics.length).toBeGreaterThan(0);
+      expect(scenery.graphics.every((g) => !g.added)).toBe(true);
+      expect((scene as unknown as { update?: unknown }).update).toBeUndefined();
+      const sheet = scenery.sheets.at(-1);
+      expect(sheet?.renders).toBe(1);
+      nav.dispatch({ type: 'play' });
+      render(scene);
+      expect(sheet?.renders).toBe(2);
+      expect(sheet?.drawn.at(-1)).toHaveLength(2 + 3);
+      expect(sheet?.sizes.at(-1)).toEqual([640, 360, false]);
+      expect(scenery.sheets.at(-1)).toBe(sheet);
+    });
+
+    it('bakes the sheet again when a lost WebGL context comes back, and stops listening on shutdown', () => {
+      const { scene } = make();
+      const { game, events } = scene as unknown as {
+        game: { renderer: { on: ReturnType<typeof vi.fn>; off: ReturnType<typeof vi.fn> } };
+        events: { once: ReturnType<typeof vi.fn> };
+      };
+      const restore = game.renderer.on.mock.calls.find(([name]) => name === 'restorewebgl')?.[1] as
+        (() => void) | undefined;
+      const sheet = scenery.sheets.at(-1);
+      const before = sheet?.renders ?? 0;
+      restore?.();
+      expect(sheet?.renders).toBe(before + 1);
+      (events.once.mock.lastCall?.[1] as () => void)();
+      expect(game.renderer.off).toHaveBeenCalledWith('restorewebgl', restore);
+    });
+
+    it('bakes the sheet again for the press feedback and the release', () => {
+      const { scene, nav } = make();
+      nav.dispatch({ type: 'play' });
+      render(scene);
+      const sheet = scenery.sheets.at(-1);
+      const before = sheet?.renders ?? 0;
+      const { base } = menuView(nav.state(), worldsOf, freshProgress(), { width: 640, height: 360 }, NO_INSETS);
+      const card = base.items.find((i) => i.id === 'world:tw')?.rect;
+      if (!card) throw new Error('expected a world card');
+      const point = { x: card.x + 4, y: card.y + 4 };
+      const press = scene as unknown as Record<'handlePress' | 'handleTap', (p: object) => void>;
+      press.handlePress(point);
+      expect(sheet?.renders).toBe(before + 1);
+      press.handleTap({ ...point, wasCanceled: false, getDistance: () => 100 });
+      expect(sheet?.renders).toBe(before + 2);
+    });
+
+    it('frees the backdrop, the rider, the previews and the card sheet when the scene shuts down', () => {
+      const { scene } = make();
+      const sheet = scenery.sheets.at(-1);
+      const remove = (scene as unknown as { textures: { remove: ReturnType<typeof vi.fn> } }).textures.remove;
+      const shutdown = (scene as unknown as { events: { once: ReturnType<typeof vi.fn> } }).events.once.mock
+        .lastCall?.[1] as (() => void) | undefined;
+      shutdown?.();
+      expect(scenery.backdrops.at(-1)?.destroy).toHaveBeenCalled();
+      expect(scenery.riders.at(-1)?.destroy).toHaveBeenCalled();
+      expect(remove).toHaveBeenCalledWith(sheet?.texture);
+    });
+  });
 
   it('zooms the camera to canvas pixels per dp from the top-left corner', () => {
     expect(create(0.5).cameraCalls).toEqual([

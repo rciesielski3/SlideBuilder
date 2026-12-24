@@ -71,6 +71,64 @@ export const UNDO_SHAPE: Shape = [
   ),
 ];
 
+export const GRID_SHAPE: Shape = [-11, 3].flatMap((dx) =>
+  [-11, 3].map((dy): ShapePart => ({
+    kind: 'fill',
+    points: polyline([
+      [dx, dy],
+      [dx + 9, dy],
+      [dx + 9, dy + 9],
+      [dx, dy + 9],
+    ]),
+  })),
+);
+
+const turned = (coords: readonly [number, number][], degrees: number): Point[] => {
+  const angle = degrees * DEGREES;
+  return coords.map(([x, y]) =>
+    pt(x * Math.cos(angle) - y * Math.sin(angle), x * Math.sin(angle) + y * Math.cos(angle)),
+  );
+};
+
+// B4-result: a pencil leaning right
+export const EDIT_SHAPE: Shape = [
+  line(
+    turned(
+      [
+        [-5, -14],
+        [5, -14],
+        [5, 8],
+        [0, 15],
+        [-5, 8],
+      ],
+      45,
+    ),
+    3.5,
+    true,
+  ),
+  line(
+    turned(
+      [
+        [-5, -8],
+        [5, -8],
+      ],
+      45,
+    ),
+    3.5,
+  ),
+];
+
+export const CHECK_SHAPE: Shape = [
+  line(
+    polyline([
+      [-10, 0],
+      [-3, 8],
+      [10, -8],
+    ]),
+    5,
+  ),
+];
+
 // the slats are cut-outs, so they take the colour of the button behind the bin
 export const TRASH_SHAPE: Shape = [
   line(
@@ -229,8 +287,8 @@ const feet: Shape = [
 
 const score: Shape = [line(starPoints(12), 3, true)];
 
-// the goal slot is 14 dp wide between the icon centre and the text, so the 30 dp art is drawn smaller
-export const GOAL_ICON_SCALE = 0.7;
+// the 30 dp art sits in a 40 dp pill and a result row, so it is drawn smaller
+export const GOAL_ICON_SCALE = 0.75;
 
 export const GOAL_SHAPES: Readonly<Record<Goal['type'], Shape>> = {
   finish: flag,

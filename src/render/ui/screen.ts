@@ -1,28 +1,45 @@
 import { PALETTE, TEXT_SIZE } from '../theme';
-import type { HeaderLayout } from '../utils/layout';
-import { buttonItem, centre, TEXT_INSET, withinCentre } from './items';
-import type { MenuLayer } from './types';
+import type { HeaderLayout, Rect } from '../utils/layout';
+import { afterStar, buttonItem, centre, withinCentre } from './items';
+import type { MenuItem, MenuLayer } from './types';
 
-const HEADER_ICON_WIDTH = 40;
+// a pill grows with its title the way the mockups size it; the text check in e2e keeps the estimate honest
+const PILL = { charWidth: 11, padding: 40 } as const;
+export const HEADER_STAR = { x: 20, radius: 11 } as const;
+
+const pill = (id: string, rect: Rect): MenuItem => ({ id, rect, look: 'pill', texts: [], icons: [] });
 
 // every menu screen starts with a back button, the title and a counter with a star
 export const screenHeader = (layout: HeaderLayout, title: string, counter: string): MenuLayer => {
   const { total, back } = layout;
-  const box = { ...total, x: total.x + HEADER_ICON_WIDTH, width: total.width - HEADER_ICON_WIDTH };
+  const titleRect = {
+    ...layout.title,
+    width: Math.min(layout.title.width, title.length * PILL.charWidth + PILL.padding),
+  };
+  const middle = total.y + total.height / 2;
   return {
-    items: [buttonItem('back', back, { type: 'back' }, [], [{ kind: 'back', at: centre(back) }])],
-    texts: [
-      withinCentre(title, TEXT_SIZE.body, layout.title),
+    items: [
+      buttonItem('back', back, { type: 'back' }, [], [{ kind: 'back', at: centre(back) }]),
+      { ...pill('title', titleRect), texts: [withinCentre(title, TEXT_SIZE.label, titleRect)] },
       {
-        text: counter,
-        size: TEXT_SIZE.label,
-        colour: PALETTE.ink,
-        at: { x: box.x + box.width - TEXT_INSET, y: box.y + box.height / 2 },
-        originX: 1,
-        box,
-        maxLines: 1,
+        ...pill('total', total),
+        texts: [
+          {
+            text: counter,
+            size: TEXT_SIZE.label,
+            colour: PALETTE.ink,
+            at: { x: afterStar(total.x + HEADER_STAR.x, HEADER_STAR.radius), y: middle },
+            originX: 0,
+            box: total,
+            maxLines: 1,
+          },
+        ],
+        icons: [
+          { kind: 'star', filled: true, radius: HEADER_STAR.radius, at: { x: total.x + HEADER_STAR.x, y: middle } },
+        ],
       },
     ],
-    icons: [{ kind: 'star', filled: true, at: { x: total.x + HEADER_ICON_WIDTH / 2, y: total.y + total.height / 2 } }],
+    texts: [],
+    icons: [],
   };
 };

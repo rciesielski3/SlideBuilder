@@ -21,6 +21,12 @@ export const sandboxSpan = (nodes: readonly TrackNode[]): Span => {
   return { left, right: left + SANDBOX_WIDTH_M };
 };
 
+/** World position of the top-left corner of the sandbox-and-flag picture. */
+export const propsCorner = (nodes: readonly TrackNode[]): Point => ({
+  x: sandboxSpan(nodes).left - PROPS_PAD_M,
+  y: groundYOf(nodes) + FLAG_HEIGHT_M + PROPS_PAD_M,
+});
+
 export interface Support {
   readonly x: number;
   readonly top: number;

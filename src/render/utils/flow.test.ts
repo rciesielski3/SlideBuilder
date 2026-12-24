@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_RIDE, evaluateStars, MAX_PIECES, playbackAt, type PieceKind } from '../../core';
 import {
   CONFIRM_CLEAR_PIECES,
+  buttonEvent,
   DISMOUNT_LINGER,
   isEnabled,
   isExit,
@@ -356,5 +357,22 @@ describe('isEnabled', () => {
       true,
       true,
     ]);
+  });
+});
+
+describe('Back button', () => {
+  it('is always enabled, also on an empty draft', () => {
+    expect(isEnabled('back', initialFlow.draft)).toBe(true);
+  });
+
+  it('sends the same event as Android back, while every other button sends a tap', () => {
+    expect(buttonEvent('back')).toEqual({ type: 'back' });
+    expect(buttonEvent('ride')).toEqual({ type: 'tap', button: 'ride' });
+    expect(buttonEvent(undefined)).toEqual({ type: 'tap', button: undefined });
+  });
+
+  it('leaves the draft alone when it arrives as a tap', () => {
+    const some = built('straight');
+    expect(tap(some, 'back')).toBe(some);
   });
 });

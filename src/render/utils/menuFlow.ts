@@ -1,15 +1,13 @@
 import { isLevelUnlocked, isWorldUnlocked, type LevelRef, type Progress, type WorldDef } from '../../core';
 
 export type MenuState =
-  | { readonly screen: 'home'; readonly settingsOpen: boolean }
+  | { readonly screen: 'home' }
   | { readonly screen: 'worldMap' }
   | { readonly screen: 'levelSelect'; readonly worldId: string }
   | { readonly screen: 'level'; readonly ref: LevelRef };
 
 export type MenuEvent =
   | { readonly type: 'play' }
-  | { readonly type: 'settings' }
-  | { readonly type: 'closeSettings' }
   | { readonly type: 'world'; readonly worldId: string }
   | { readonly type: 'level'; readonly index: number }
   | { readonly type: 'nextWorld' }
@@ -20,10 +18,10 @@ export const worldAfter = (worlds: readonly WorldDef[], worldId: string): WorldD
   return index === -1 ? undefined : worlds[index + 1];
 };
 
-export const HOME: MenuState = { screen: 'home', settingsOpen: false };
+export const HOME: MenuState = { screen: 'home' };
 
 // at home the app takes Back over: first press shows the exit hint, the second one exits
-export const handlesBack = (state: MenuState): boolean => state.screen !== 'home' || state.settingsOpen;
+export const handlesBack = (state: MenuState): boolean => state.screen !== 'home';
 
 export const reduceMenu = (
   state: MenuState,
@@ -33,11 +31,7 @@ export const reduceMenu = (
 ): MenuState => {
   switch (event.type) {
     case 'play':
-      return state.screen === 'home' && !state.settingsOpen ? { screen: 'worldMap' } : state;
-    case 'settings':
-      return state.screen === 'home' ? { screen: 'home', settingsOpen: true } : state;
-    case 'closeSettings':
-      return state.screen === 'home' && state.settingsOpen ? HOME : state;
+      return state.screen === 'home' ? { screen: 'worldMap' } : state;
     case 'world':
       return state.screen === 'worldMap' && isWorldUnlocked(worlds, event.worldId, progress)
         ? { screen: 'levelSelect', worldId: event.worldId }
@@ -57,7 +51,7 @@ export const reduceMenu = (
     case 'back':
       switch (state.screen) {
         case 'home':
-          return state.settingsOpen ? HOME : state;
+          return state;
         case 'worldMap':
           return HOME;
         case 'levelSelect':
