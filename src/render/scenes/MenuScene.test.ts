@@ -14,6 +14,13 @@ vi.mock('phaser', () => ({
   Math: { Vector2: Object },
 }));
 vi.mock('../debugState', () => ({ publishState: vi.fn() }));
+const textPage = vi.hoisted(() => ({ show: vi.fn(), hide: vi.fn() }));
+vi.mock('../textPage', () => ({
+  TextPage: class {
+    show = textPage.show;
+    hide = textPage.hide;
+  },
+}));
 const scenery = vi.hoisted(() => ({
   backdrops: [] as {
     draw: ReturnType<typeof vi.fn>;
@@ -341,6 +348,25 @@ describe('menu scene density', () => {
       expect(published()).toEqual(['reset:confirm', 'reset:cancel']);
       expect(scene.handleBack()).toBe(true);
       expect(published()).toContain('reset');
+    });
+
+    it('takes the long text off the screen on leaving its page and on shutdown', () => {
+      const { scene, nav } = make();
+      const { game, events } = scene as unknown as {
+        game: object;
+        events: { once: ReturnType<typeof vi.fn> };
+      };
+      Object.assign(game, { canvas: { parentElement: {} } });
+      nav.dispatch({ type: 'settings' });
+      nav.dispatch({ type: 'about' });
+      nav.dispatch({ type: 'page', page: 'privacy' });
+      render(scene);
+      expect(textPage.show.mock.lastCall?.[0]).toBe('privacy:pl');
+      textPage.hide.mockClear();
+      scene.handleBack();
+      expect(textPage.hide).toHaveBeenCalledTimes(1);
+      (events.once.mock.lastCall?.[1] as () => void)();
+      expect(textPage.hide).toHaveBeenCalledTimes(2);
     });
 
     it('frees the backdrop, the rider, the previews and the card sheet when the scene shuts down', () => {
