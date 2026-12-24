@@ -78,6 +78,7 @@ export class MenuScene extends Phaser.Scene {
   private previews = new Map<string, Phaser.GameObjects.Image>();
   private pictures = new Map<string, Phaser.GameObjects.Image>();
   private baked = new Set<string>();
+  private bakedPictures = new Set<string>();
 
   constructor(private readonly deps: MenuDeps) {
     super('menu');
@@ -93,6 +94,7 @@ export class MenuScene extends Phaser.Scene {
     this.previews = new Map();
     this.pictures = new Map();
     this.baked = new Set();
+    this.bakedPictures = new Set();
     this.pressed = undefined;
     this.cameras.main.setOrigin(0, 0).setZoom(ratioOf(this.scale));
     this.backdrop = new Backdrop(this);
@@ -125,7 +127,7 @@ export class MenuScene extends Phaser.Scene {
       this.rider?.destroy();
       this.rider = undefined;
       for (const image of [...this.previews.values(), ...this.pictures.values()]) image.destroy();
-      for (const key of this.baked) this.textures.remove(key);
+      for (const key of [...this.baked, ...this.bakedPictures]) this.textures.remove(key);
       this.gfx?.destroy();
       this.overlay?.destroy();
       this.sheet?.destroy();
@@ -140,6 +142,7 @@ export class MenuScene extends Phaser.Scene {
       this.previews.clear();
       this.pictures.clear();
       this.baked.clear();
+      this.bakedPictures.clear();
     });
     this.handleResize();
   }
@@ -239,6 +242,7 @@ export class MenuScene extends Phaser.Scene {
     const ratio = ratioOf(this.scale);
     const shown: Phaser.GameObjects.Image[] = [];
     const used = new Set<string>();
+    const keys = new Set<string>();
     for (const item of items) {
       const { picture } = item;
       if (!picture) continue;
@@ -247,10 +251,11 @@ export class MenuScene extends Phaser.Scene {
         this,
         `picture:${kind}:${lookKey(look)}:${muted ? 'muted' : 'colour'}:${String(rect.width)}x${String(rect.height)}@${String(ratio)}`,
       );
-      if (!this.baked.has(key)) {
+      if (!this.bakedPictures.has(key)) {
         addCanvasTexture(this, key, textureSize(rect, ratio), { x: ratio, y: ratio }, paintPicture(picture, rect));
-        this.baked.add(key);
+        this.bakedPictures.add(key);
       }
+      keys.add(key);
       const shift = item.id === this.pressed && item.event !== undefined ? UI.press.shift : 0;
       const image = this.pictures.get(item.id) ?? this.make.image({ key }, false).setOrigin(0, 0);
       this.pictures.set(item.id, image);
@@ -265,6 +270,12 @@ export class MenuScene extends Phaser.Scene {
       if (used.has(id)) continue;
       image.destroy();
       this.pictures.delete(id);
+    }
+    // every image that held an old picture is gone or points at a new one, so what no view uses can be freed
+    for (const key of this.bakedPictures) {
+      if (keys.has(key)) continue;
+      this.textures.remove(key);
+      this.bakedPictures.delete(key);
     }
     return shown;
   }

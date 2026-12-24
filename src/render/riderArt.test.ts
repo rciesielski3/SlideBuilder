@@ -192,3 +192,16 @@ describe('the pictures of the Look screen', () => {
     expect(lookPictures(wearing({ head: 'cap' }))).toBe(lookPictures(wearing({ head: 'cap' })));
   });
 });
+
+describe('the cache of drawings', () => {
+  it('keeps a bounded number of looks and never drops the default one', () => {
+    const colours = HAIR_COLOURS.map((c) => c.id);
+    const hairs = SKINS.filter((k) => k.slot === 'hair').map((k) => k.id);
+    const heads = SKINS.filter((k) => k.slot === 'head').map((k) => k.id);
+    const first = riderArt(wearing({ head: 'cap', hair: 'long' }));
+    for (const hairColor of colours)
+      for (const hair of hairs) for (const head of heads) riderArt(wearing({ head, hair, hairColor }));
+    expect(riderArt(wearing({ head: 'cap', hair: 'long' }))).not.toBe(first);
+    expect(riderArt(DEFAULT_LOOK)).toBe(RIDER_ART);
+  });
+});

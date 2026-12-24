@@ -13,9 +13,10 @@ import type { Rect } from './layout';
 import type { Size } from './view';
 
 const LABEL_INSET = 8;
-const BADGE = { x: 16, y: 16 } as const;
-const LOCK = { x: 17, y: 18, scale: 0.8 } as const;
-const GOLD_STAR = { radius: 7, pitch: 15, x: 14, y: 16 } as const;
+const BADGE = { x: 13, y: 13 } as const;
+const LOCK = { x: 12, y: 17, scale: 0.7 } as const;
+// the stars of a trophy stand one above the other down the right edge
+const GOLD_STAR = { radius: 6, pitch: 13, x: 12, y: 13 } as const;
 
 const nameOf = (skin: Skin): string => skin.name[getLocale()];
 
@@ -32,12 +33,12 @@ const pictureLook = (look: Look, tab: LookTab, id: string): Look => {
 
 const label = (
   text: string,
-  { rect, label: zone, labelSize }: CardLayout,
+  { rect, label: zone, labelSize, labelLines }: CardLayout,
   colour: number,
 ): MenuItem['texts'][number] => {
   const at = { x: rect.x + rect.width / 2, y: zone.y + zone.height / 2 };
   return {
-    ...centred(text, labelSize, rowBox(rect.x, rect.width, at.y, labelSize, 2), at, colour, 2),
+    ...centred(text, labelSize, rowBox(rect.x, rect.width, at.y, labelSize, labelLines), at, colour, labelLines),
     wrapWidth: rect.width - 2 * LABEL_INSET,
   };
 };
@@ -61,7 +62,7 @@ const lockedCard = (skin: Skin, card: CardLayout, worlds: readonly WorldDef[]): 
         kind: 'star',
         filled: true,
         radius: GOLD_STAR.radius,
-        at: { x: rect.x + rect.width - GOLD_STAR.x - i * GOLD_STAR.pitch, y: rect.y + GOLD_STAR.y },
+        at: { x: rect.x + rect.width - GOLD_STAR.x, y: rect.y + GOLD_STAR.y + i * GOLD_STAR.pitch },
       }))
     : [];
   return {

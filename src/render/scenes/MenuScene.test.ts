@@ -34,6 +34,7 @@ const scenery = vi.hoisted(() => ({
     setLook: ReturnType<typeof vi.fn>;
   }[],
   baked: [] as string[],
+  live: new Set<string>(),
   sheets: [] as { renders: number; drawn: unknown[][]; sizes: unknown[][]; texture?: object }[],
   graphics: [] as { added: boolean; clears: number }[],
 }));
@@ -59,7 +60,10 @@ vi.mock('../rider', () => ({
   },
 }));
 vi.mock('../canvasTexture', () => ({
-  addCanvasTexture: (_scene: unknown, key: string): void => void scenery.baked.push(key),
+  addCanvasTexture: (_scene: unknown, key: string): void => {
+    scenery.baked.push(key);
+    scenery.live.add(key);
+  },
   sceneKey: (_scene: unknown, name: string): string => `menu:${name}`,
 }));
 vi.mock('../paintPreview', () => ({ paintPreview: (): (() => void) => () => undefined }));
@@ -219,7 +223,7 @@ describe('menu scene density', () => {
         },
       },
       textures: {
-        remove: vi.fn(),
+        remove: vi.fn((key: string) => scenery.live.delete(key)),
         addDynamicTexture: (): object => {
           scenery.sheets.push(Object.assign(sheet, { texture }));
           return texture;
@@ -302,6 +306,29 @@ describe('menu scene density', () => {
       nav.dispatch({ type: 'wear', id: 'none' });
       render(scene);
       expect(scenery.baked.length).toBeGreaterThan(first.length);
+    });
+
+    it('frees the pictures no view uses, so a hundred changes leave as many textures as the first', () => {
+      scenery.live.clear();
+      const { scene, nav } = make();
+      nav.dispatch({ type: 'look' });
+      render(scene);
+      const pictures = (): number => [...scenery.live].filter((key) => key.includes(':picture:')).length;
+      const first = pictures();
+      expect(first).toBeGreaterThan(0);
+      for (let i = 0; i < 100; i++) {
+        nav.dispatch({ type: 'wear', id: i % 2 === 0 ? 'none' : 'helmet' });
+        nav.dispatch({ type: 'wearColour', colour: (['black', 'brown', 'blond', 'red'] as const)[i % 4] ?? 'brown' });
+        render(scene);
+        nav.dispatch({ type: 'lookTab', tab: (['top', 'hair', 'head'] as const)[i % 3] ?? 'head' });
+        render(scene);
+        nav.dispatch({ type: 'lookTab', tab: 'head' });
+        render(scene);
+      }
+      expect(pictures()).toBe(first);
+      nav.dispatch({ type: 'back' });
+      render(scene);
+      expect(pictures()).toBe(0);
     });
 
     it('shows the worn look on the home rider', () => {

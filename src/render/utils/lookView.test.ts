@@ -3,6 +3,8 @@ import { WORLDS } from '../../content/worlds';
 import { freshProgress, resolveLook, type Progress } from '../../core';
 import { CATALOGUE, HAIR_COLOURS } from '../../content/skins';
 import { setLocale } from '../locale';
+import { thumbnailPlacement } from '../paintLook';
+import { lookPictures, riderArt } from '../riderArt';
 import { UI } from '../theme';
 import { centre } from '../ui/items';
 import type { MenuItem, MenuView } from '../ui/types';
@@ -250,5 +252,57 @@ describe('home button', () => {
     expect(gear.rect.x - (look.rect.x + look.rect.width)).toBe(12);
     expect([look.rect.y, look.rect.width, look.rect.height]).toEqual([gear.rect.y, gear.rect.width, gear.rect.height]);
     expect(look.icons.map((i) => i.kind)).toEqual(['shirt']);
+  });
+});
+
+describe('the pictures on the cards', () => {
+  const owned = earned('cap', 'hoodie', 'ponytail', 'crown', 'emo', 'explorer-hat', 'bald', 'explorer-jacket');
+  const SIZES = [
+    ...SCREENS,
+    { name: '892x412', size: { width: 892, height: 412 }, safe: none },
+    { name: '412x915 wide', size: { width: 915, height: 412 }, safe: none },
+  ] as const;
+
+  const placed = (card: MenuItem): { box: Rect; face: number } => {
+    const picture = card.picture;
+    if (!picture || picture.kind === 'scene') throw new Error('no thumbnail');
+    const art = picture.kind === 'top' ? lookPictures(picture.look).top : riderArt(picture.look).head;
+    const { scale, at } = thumbnailPlacement(picture.kind, art, picture.rect);
+    return {
+      box: {
+        x: picture.rect.x + at.x + art.left * scale,
+        y: picture.rect.y + at.y + art.top * scale,
+        width: art.width * scale,
+        height: art.height * scale,
+      },
+      face: (240 * scale) / card.rect.height,
+    };
+  };
+
+  it.each(SIZES)('keep every drawing inside its card and clear of the lock and the stars on $name', (screen) => {
+    for (const tab of LOOK_TABS) {
+      for (const progress of [freshProgress(), owned])
+        for (const card of viewOf(tab, progress, screen).base.items.filter((i) => i.id.startsWith('skin:'))) {
+          const { box } = placed(card);
+          expect(inside(box, card.rect), card.id).toBe(true);
+          for (const icon of card.icons) {
+            const reach =
+              icon.kind === 'lock' ? { w: 10, h: 14 } : icon.kind === 'worn' ? { w: 11, h: 11 } : { w: 7, h: 7 };
+            const mark = { x: icon.at.x - reach.w, y: icon.at.y - reach.h, width: 2 * reach.w, height: 2 * reach.h };
+            expect(apart(box, mark), `${card.id} ${icon.kind}`).toBe(true);
+          }
+        }
+    }
+  });
+
+  it.each([
+    ['844x390', SCREENS[3], 0.5],
+    ['892x412', SIZES[5], 0.5],
+    ['568x320', SCREENS[0], 0.3],
+  ] as const)('show a head about as tall as the mockup on %s', (_name, screen, least) => {
+    const cards = viewOf('head', earned('cap'), screen).base.items.filter(
+      (i) => i.id === 'skin:helmet' || i.id === 'skin:cap',
+    );
+    for (const card of cards) expect(placed(card).face, card.id).toBeGreaterThanOrEqual(least);
   });
 });

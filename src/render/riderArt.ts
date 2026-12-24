@@ -197,6 +197,17 @@ const lookPicturesFor = (look: Look): LookPictures => {
 
 export const lookKey = (look: Look): string => [look.head, look.top, look.hair, look.hairColor].join('|');
 
+// the drawings are closures, not canvases, but every look the Look screen paints would stay for good without a limit
+const CACHED_LOOKS = 48;
+
+const remember = <T>(cache: Map<string, T>, key: string, value: T): void => {
+  if (cache.size >= CACHED_LOOKS) {
+    const oldest = [...cache.keys()].find((k) => k !== lookKey(DEFAULT_LOOK));
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  cache.set(key, value);
+};
+
 const cache = new Map<string, RiderArt>();
 
 /** The drawings of one look; built once per look, so changing the look is the only time they are made. */
@@ -205,7 +216,7 @@ export const riderArt = (look: Look): RiderArt => {
   const known = cache.get(key);
   if (known) return known;
   const made = riderArtFor(look);
-  cache.set(key, made);
+  remember(cache, key, made);
   return made;
 };
 
@@ -216,7 +227,7 @@ export const lookPictures = (look: Look): LookPictures => {
   const known = pictures.get(key);
   if (known) return known;
   const made = lookPicturesFor(look);
-  pictures.set(key, made);
+  remember(pictures, key, made);
   return made;
 };
 

@@ -15,15 +15,20 @@ const PREVIEW_WIDTH = { roomy: 236, compact: { share: 0.26, min: 110, max: 158 }
 const ROOMY_WIDTH = 700;
 const PAD = 12;
 const GAP = 8;
+const PAD_COMPACT = 8;
+const GAP_COMPACT = 6;
 const TAB = { roomy: 48, compact: 40, margin: 4 } as const;
 // below this height of the panel the tabs and the cards give up some of theirs
 const TALL_PANEL = 260;
 const PICTURE_INSET = 8;
 const CARD_PAD = 4;
-const LABEL_BOTTOM = 8;
+const LABEL_BOTTOM = 6;
+// the lock, the stars and the badge stand in these columns, so the drawing never lies under them
+export const MARK_COLUMN = 24;
 const SWATCH = { radius: 21, ring: 30, touch: 60, pitch: 76 } as const;
-export const LABEL_SIZE = { roomy: 13, compact: 12 } as const;
-const LABEL_LINES = 2;
+export const LABEL_SIZE = { roomy: 13, compact: 11 } as const;
+// a card this wide holds the longest name on one line, so the picture gets the room of the second
+const ONE_LINE_CARD = 150;
 const LINE_HEIGHT = 1.35;
 
 const THREE_BY_TWO = { columns: 3, rows: 2 } as const;
@@ -36,6 +41,7 @@ export interface CardLayout {
   /** The room for a name, which can take two lines. */
   readonly label: Rect;
   readonly labelSize: number;
+  readonly labelLines: 1 | 2;
 }
 
 export interface LookLayout {
@@ -88,29 +94,32 @@ export const lookLayout = (screen: Size, safeArea: Insets, tab: LookTab, colours
   const previewWidth = roomy ? PREVIEW_WIDTH.roomy : Math.min(max, Math.max(min, (right - left) * share));
   const preview = { x: left, y: top, width: previewWidth, height };
   const panel = { x: left + previewWidth + PANEL_GAP, y: top, width: right - left - previewWidth - PANEL_GAP, height };
+  const pad = roomy ? PAD : PAD_COMPACT;
+  const gap = roomy ? GAP : GAP_COMPACT;
   const tall = height >= TALL_PANEL;
   const tabHeight = (tall ? TAB.roomy : TAB.compact) + 2 * TAB.margin;
-  const tabWidth = (panel.width - 2 * PAD - 2 * GAP) / LOOK_TABS.length;
+  const tabWidth = (panel.width - 2 * pad - 2 * gap) / LOOK_TABS.length;
   const tabs = LOOK_TABS.map((_, i) => ({
-    x: panel.x + PAD + i * (tabWidth + GAP),
-    y: panel.y + PAD - TAB.margin,
+    x: panel.x + pad + i * (tabWidth + gap),
+    y: panel.y + pad - TAB.margin,
     width: tabWidth,
     height: tabHeight,
   }));
-  const gridTop = panel.y + PAD + tabHeight - TAB.margin + GAP;
-  const gridBottom = panel.y + panel.height - PAD;
+  const gridTop = panel.y + pad + tabHeight - TAB.margin + gap;
+  const gridBottom = panel.y + panel.height - pad;
   const aside = tab === 'hair' && roomy;
   const { columns, rows } = aside ? HAIR_ROW : THREE_BY_TWO;
-  const swatchRow = aside ? 2 * SWATCH.ring + GAP : 0;
-  const cardWidth = (panel.width - 2 * PAD - (columns - 1) * GAP) / columns;
+  const swatchRow = aside ? 2 * SWATCH.ring + gap : 0;
+  const cardWidth = (panel.width - 2 * pad - (columns - 1) * gap) / columns;
   // a card's lip hangs under its face, so each row takes the lip on top of its height
-  const cardHeight = (gridBottom - gridTop - swatchRow - (rows - 1) * GAP) / rows - UI.lip;
+  const cardHeight = (gridBottom - gridTop - swatchRow - (rows - 1) * gap) / rows - UI.lip;
   const labelSize = roomy ? LABEL_SIZE.roomy : LABEL_SIZE.compact;
-  const labelHeight = LABEL_LINES * labelSize * LINE_HEIGHT;
+  const labelLines = cardWidth >= ONE_LINE_CARD ? 1 : 2;
+  const labelHeight = labelLines * labelSize * LINE_HEIGHT;
   const slots = Array.from({ length: columns * rows }, (_, i): CardLayout => {
     const rect = {
-      x: panel.x + PAD + (i % columns) * (cardWidth + GAP),
-      y: gridTop + Math.floor(i / columns) * (cardHeight + UI.lip + GAP),
+      x: panel.x + pad + (i % columns) * (cardWidth + gap),
+      y: gridTop + Math.floor(i / columns) * (cardHeight + UI.lip + gap),
       width: cardWidth,
       height: cardHeight,
     };
@@ -118,13 +127,14 @@ export const lookLayout = (screen: Size, safeArea: Insets, tab: LookTab, colours
     return {
       rect,
       picture: {
-        x: rect.x + CARD_PAD,
+        x: rect.x + MARK_COLUMN,
         y: rect.y + CARD_PAD,
-        width: rect.width - 2 * CARD_PAD,
+        width: rect.width - 2 * MARK_COLUMN,
         height: labelTop - rect.y - CARD_PAD,
       },
       label: { x: rect.x, y: labelTop, width: rect.width, height: labelHeight },
       labelSize,
+      labelLines,
     };
   });
   const colourCard = tab === 'hair' && !roomy ? slots.pop()?.rect : undefined;
