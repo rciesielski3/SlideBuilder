@@ -5,7 +5,7 @@ import { WORLDS } from '../content/worlds';
 import { Backdrop, DEPTH } from './backdrop';
 import { HORIZONS } from './paintScenery';
 import { PLANES, sunCentre } from './utils/planes';
-import { buildView } from './utils/view';
+import { buildView, easeIntoPlayback, INTRO_S } from './utils/view';
 
 const paints = vi.hoisted(() => {
   const painter = (): (() => void) => () => undefined;
@@ -164,6 +164,39 @@ describe('Backdrop textures', () => {
     expect(paints.paintTrackFront).toHaveBeenCalledTimes(2);
     expect(planePaints()).toBe(1);
     expect(paints.paintTower).toHaveBeenCalledTimes(1);
+  });
+
+  it('paints the track once while the view eases between two zooms at a fixed paint scale', () => {
+    const { backdrop } = setup();
+    const from = buildView(nodes, SCREEN, INSETS);
+    const to = buildView(nodes, SCREEN, { ...INSETS, top: 120, left: 80 });
+    expect(to.scale).not.toBe(from.scale);
+    const anchor = nodes[0] ?? { x: 0, y: 0 };
+    const theme = themeOfWorld(0);
+    for (let at = 0; at <= INTRO_S; at += INTRO_S / 30) {
+      backdrop.draw(theme, easeIntoPlayback(from, to, anchor, at), nodes, SCREEN, [], to.scale);
+    }
+    expect(paints.paintTrackBack).toHaveBeenCalledTimes(1);
+    expect(paints.paintTrackFront).toHaveBeenCalledTimes(1);
+    backdrop.draw(theme, to, nodes, SCREEN, [], undefined);
+    expect(paints.paintTrackBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('repaints once more after the build view when the first ride frame paints at another scale', () => {
+    const { backdrop } = setup();
+    const from = buildView(nodes, SCREEN, INSETS);
+    const to = buildView(nodes, SCREEN, { ...INSETS, top: 120, left: 80 });
+    backdrop.draw(themeOfWorld(0), from, nodes, SCREEN, []);
+    backdrop.draw(themeOfWorld(0), from, nodes, SCREEN, [], to.scale);
+    expect(paints.paintTrackBack).toHaveBeenCalledTimes(2);
+  });
+
+  it('repaints the track at the view scale when no paint scale is given', () => {
+    const { backdrop } = setup();
+    const view = buildView(nodes, SCREEN, INSETS);
+    backdrop.draw(themeOfWorld(0), view, nodes, SCREEN);
+    backdrop.draw(themeOfWorld(0), { ...view, scale: view.scale * 1.1 }, nodes, SCREEN);
+    expect(paints.paintTrackBack).toHaveBeenCalledTimes(2);
   });
 
   it('rebuilds the background, tower and track when the theme changes', () => {

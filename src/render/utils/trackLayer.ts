@@ -41,6 +41,20 @@ export const trackBox = (nodes: readonly TrackNode[], groundY: number, scale: nu
   };
 };
 
+/**
+ * Where the track image sits on screen when it was painted at `paintScale` but the view is at another scale:
+ * its world corner follows the view and the picture is stretched by the ratio of the two scales.
+ */
+export const trackPlacement = (
+  box: TrackBox,
+  view: { readonly scale: number; readonly toScreen: (p: { x: number; y: number }) => { x: number; y: number } },
+  paintScale: number,
+  texel: number,
+): { readonly corner: { readonly x: number; readonly y: number }; readonly scale: number } => ({
+  corner: view.toScreen({ x: box.left, y: box.top }),
+  scale: view.scale / paintScale / texel,
+});
+
 const SNAP_M = 1e-6;
 
 /** Nodes where one piece ends and the next begins; the track's own start and end are not joints. */

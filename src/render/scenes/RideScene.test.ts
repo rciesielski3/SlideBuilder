@@ -5,7 +5,7 @@ import { TEST_WORLD } from '../testFixtures';
 import { hudLayout, type Button, type Rect } from '../utils/layout';
 import { DRAW_ORDER, type Figure, type Parts } from '../utils/riderPose';
 import { TAP_SLOP_PX } from '../utils/tap';
-import type { ViewTransform } from '../utils/view';
+import { INTRO_S, type ViewTransform } from '../utils/view';
 import { runRagdollTask, type RagdollWorkerRequest, type RagdollWorkerResponse } from '../workers/ragdollTask';
 import { HINT_EVENT, RideScene, type SceneDeps } from './RideScene';
 
@@ -655,6 +655,24 @@ describe('RideScene', () => {
     scene.update(0, 600);
     const settled = drawn().toScreen(probe);
     expect(Math.hypot(settled.x - built.at.x, settled.y - built.at.y)).toBeGreaterThan(20);
+  });
+
+  it('paints the track at the camera zoom for the whole intro and at the view zoom afterwards', () => {
+    const scene = start();
+    const paintScale = (): unknown => backdrops.at(-1)?.draw.mock.lastCall?.[5];
+    const viewScale = (): number => (backdrops.at(-1)?.draw.mock.lastCall?.[1] as ViewTransform).scale;
+    tap(scene, 'straight', 'straight', 'straight');
+    scene.update(0, 16);
+    expect(paintScale()).toBeUndefined();
+    tap(scene, 'ride');
+    scene.update(0, 1);
+    const target = paintScale();
+    expect(target).toEqual(expect.any(Number));
+    scene.update(0, (INTRO_S * 1000) / 2);
+    expect(paintScale()).toBe(target);
+    scene.update(0, INTRO_S * 1000);
+    expect(paintScale()).toBeUndefined();
+    expect(viewScale()).toBe(target);
   });
 
   it('hands the effects the ragdoll once the worker has answered', async () => {

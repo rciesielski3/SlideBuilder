@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildTrack, groundYOf, TRACK_START } from '../../core';
-import { jointsOf, TRACK_PAD_DP, trackBox, trackStale, type TrackKey } from './trackLayer';
+import { jointsOf, TRACK_PAD_DP, trackBox, trackPlacement, trackStale, type TrackKey } from './trackLayer';
 
 const nodes = buildTrack({ ...TRACK_START, pieces: ['straight', 'curve-down'] });
 const key: TrackKey = { nodes, scale: 20, ratio: 2, themeId: 'playground' };
@@ -47,5 +47,30 @@ describe('piece joints', () => {
   it('has none for zero or one piece', () => {
     expect(jointsOf([], nodes)).toEqual([]);
     expect(jointsOf(['straight'], buildTrack({ ...TRACK_START, pieces: ['straight'] }))).toEqual([]);
+  });
+});
+
+describe('track image placement while the zoom eases', () => {
+  const ground = groundYOf(nodes);
+  const paintScale = 20;
+  const texel = 2;
+  const box = trackBox(nodes, ground, paintScale);
+  const viewAt = (scale: number): Parameters<typeof trackPlacement>[1] => ({
+    scale,
+    toScreen: (p) => ({ x: 30 + p.x * scale, y: 400 - p.y * scale }),
+  });
+
+  it.each([12, 16, 20, 24])('keeps both corners on the world corners at view scale %d', (scale) => {
+    const view = viewAt(scale);
+    const { corner, scale: shown } = trackPlacement(box, view, paintScale, texel);
+    expect(corner).toEqual(view.toScreen({ x: box.left, y: box.top }));
+    const pixels = { width: box.width * texel, height: box.height * texel };
+    const far = view.toScreen({ x: box.left + box.width / paintScale, y: box.top - box.height / paintScale });
+    expect(corner.x + pixels.width * shown).toBeCloseTo(far.x, 6);
+    expect(corner.y + pixels.height * shown).toBeCloseTo(far.y, 6);
+  });
+
+  it('draws at the plain texel scale when the view scale is the paint scale', () => {
+    expect(trackPlacement(box, viewAt(paintScale), paintScale, texel).scale).toBe(1 / texel);
   });
 });

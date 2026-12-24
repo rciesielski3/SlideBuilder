@@ -65,6 +65,7 @@ import {
   buildView,
   cameraFocusOf,
   easeIntoPlayback,
+  INTRO_S,
   playbackCamera,
   type Size,
   type ViewTransform,
@@ -482,7 +483,8 @@ export class RideScene extends Phaser.Scene {
         buildFrame?.size.width === screen.width &&
         buildFrame.size.height === screen.height;
       const view = startsOnBuild && start ? easeIntoPlayback(buildFrame.view, followed, start, elapsed) : followed;
-      backdrop.draw(themeId, view, nodes, screen, state.draft.pieces);
+      const easing = startsOnBuild && elapsed < INTRO_S;
+      backdrop.draw(themeId, view, nodes, screen, state.draft.pieces, easing ? followed.scale : undefined);
       this.view = view;
       const figure = { ride, crash, motion: this.motionOf(ride) };
       rider.draw(figureAt(figure, playback, elapsed, this.holdSeconds, view.scale), view);
