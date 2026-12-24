@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import pkg from '../../package.json';
-import { CREDITS } from './credits';
+import { APACHE, APACHE_TEXT, CREDITS } from './credits';
 import earcutSource from '../../node_modules/phaser/src/geom/polygon/Earcut.js?raw';
 import matterSource from '../../node_modules/phaser/src/physics/matter-js/lib/license.js?raw';
 import psrdnoiseSource from '../../node_modules/phaser/src/math/HashSimplex.js?raw';
@@ -54,5 +54,58 @@ describe('credits', () => {
     const copied = credit(name)?.licenceText;
     expect(copied).toBeTruthy();
     expect(withoutCommentMarks(source)).toContain(withoutCommentMarks(copied ?? ''));
+  });
+
+  it.each([
+    ['AndroidX', ['androidx.appcompat', 'androidx.core', 'androidx.lifecycle', 'androidx.webkit']],
+    ['Kotlin', ['kotlin-stdlib', 'kotlinx-coroutines', 'kotlinx-serialization-core', 'org.jetbrains:annotations']],
+    ['Google DataTransport, Firebase Encoders', ['transport-runtime', 'firebase-encoders']],
+    ['Guava ListenableFuture', ['com.google.guava:listenablefuture']],
+  ])('credits the Android libraries of %s under the Apache licence', (name, components) => {
+    expect(credit(name)?.licence).toBe(APACHE);
+    expect(credit(name)?.components).toEqual(expect.arrayContaining(components));
+  });
+
+  it('has the whole Apache licence text', () => {
+    expect(APACHE_TEXT).toContain('Version 2.0, January 2004');
+    expect(APACHE_TEXT).toContain('END OF TERMS AND CONDITIONS');
+  });
+
+  it('names the SDK licence of Google Play Billing and Play services with its address', () => {
+    const google = credit('Google Play Billing, Google Play services');
+    expect(google).toMatchObject({
+      licence: 'Android Software Development Kit License',
+      licenceUrl: 'https://developer.android.com/studio/terms.html',
+    });
+    expect(google?.components).toEqual(
+      expect.arrayContaining(['com.android.billingclient:billing', 'play-services-basement']),
+    );
+  });
+
+  it.each([
+    'Copyright (c) 2008 Kohsuke Kawaguchi and codehaus.org.',
+    'Copyright (c) 2007-2009, JSR305 expert group',
+    'Copyright 2008, Google Inc.',
+    'Copyright (c) 2009 The RE2 Authors.',
+    'Copyright (c) 2008-2011, Susumu Yata',
+    'Jean-loup Gailly and Mark Adler',
+    'Unicode, Inc.',
+    'PCRE LICENCE',
+  ])('keeps the notice "%s" from the Google Play libraries', (notice) => {
+    expect(credit('Open-source code in the Google Play libraries')?.licenceText).toContain(notice);
+  });
+
+  it.each([
+    ['react-native-image-crop-picker', 'Copyright (c) 2017 Ivan Pusic'],
+    ['Chromium', 'The Chromium Authors'],
+    ['ThreeTen backport', 'Stephen Colebourne & Michael Nascimento Santos'],
+    ['Boost special math functions', 'Boost Software License - Version 1.0'],
+  ])('credits %s, which is built into an Android library, with its own notice', (name, notice) => {
+    expect(credit(name)?.licenceText).toContain(notice);
+  });
+
+  it('gives every credit a licence text, a licence address or the shared Apache text', () => {
+    const without = CREDITS.filter((c) => !c.licenceText && !c.licenceUrl && c.licence !== APACHE);
+    expect(without).toEqual([]);
   });
 });
