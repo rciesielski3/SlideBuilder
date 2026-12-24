@@ -1,3 +1,4 @@
+import type { SunAt } from '../../content/themes';
 import type { Size } from './view';
 
 export type PlaneId = 'clouds' | 'farHills' | 'nearHills' | 'fence' | 'stage';
@@ -24,8 +25,25 @@ export const PLANES: readonly PlaneSpec[] = [
   { id: 'stage', factor: 1, periodDp: 64, heightDp: 76, aboveDp: 14, quality: 1 },
 ];
 
-/** The sun's centre: a share of the screen width across, dp from the top; its size in dp. */
-export const SUN = { x: 0.78, y: 100, size: 80 } as const;
+/** Where the sun stands across the screen, as a share of its width. */
+const SUN_X = 0.78;
+const SUN_KNEE_DP = 40;
+
+// a plain min would make the sun start moving abruptly; this one eases in within `knee` of the crossing
+const softMin = (a: number, b: number, knee: number): number => {
+  const h = Math.max(knee - Math.abs(a - b), 0) / knee;
+  return Math.min(a, b) - (h * h * knee) / 4;
+};
+
+/** A sun anchored to the horizon is held just inside the bottom edge until the horizon comes into view. */
+export const sunCentre = (
+  { anchor, offset, size }: SunAt,
+  screen: Size,
+  horizonY: number,
+): { x: number; y: number } => ({
+  x: screen.width * SUN_X,
+  y: anchor === 'top' ? offset : softMin(horizonY - offset, screen.height - size / 2, SUN_KNEE_DP),
+});
 
 export const MAX_TEXTURE_PIXELS = 1_000_000;
 

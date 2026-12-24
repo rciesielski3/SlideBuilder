@@ -1,6 +1,39 @@
 import themesJson from './themes.json';
 
-export type TreeKind = 'round' | 'pine';
+const CLOUD_KINDS = ['puffy', 'flat'] as const;
+const HORIZON_KINDS = ['hills', 'lake'] as const;
+const BARRIER_KINDS = ['picket', 'hedge'] as const;
+const TREE_KINDS = ['round', 'pine', 'poplar'] as const;
+const PROP_KINDS = ['lamp', 'bench'] as const;
+const SUN_ANCHORS = ['top', 'horizon'] as const;
+
+export type CloudKind = (typeof CLOUD_KINDS)[number];
+export type HorizonKind = (typeof HORIZON_KINDS)[number];
+export type BarrierKind = (typeof BARRIER_KINDS)[number];
+export type TreeKind = (typeof TREE_KINDS)[number];
+export type PropKind = (typeof PROP_KINDS)[number];
+
+/** `at` is a share of the tile width. */
+export interface TreeSpot {
+  readonly kind: TreeKind;
+  readonly at: number;
+  readonly scale: number;
+  readonly foliage: number;
+  /** Strength of the light patch on a round crown, 0 to 1. */
+  readonly shine: number;
+}
+
+export interface PropSpot {
+  readonly kind: PropKind;
+  readonly at: number;
+}
+
+/** The sun's centre lies `offset` dp below the top of the screen or above the horizon; `size` in dp. */
+export interface SunAt {
+  readonly anchor: (typeof SUN_ANCHORS)[number];
+  readonly offset: number;
+  readonly size: number;
+}
 
 export interface Theme {
   readonly sky: number;
@@ -10,7 +43,12 @@ export interface Theme {
   readonly post: number;
   readonly sun: number;
   readonly pit: number;
-  readonly trees: TreeKind;
+  readonly clouds: CloudKind;
+  readonly horizon: HorizonKind;
+  readonly barrier: BarrierKind;
+  readonly trees: readonly TreeSpot[];
+  readonly props: readonly PropSpot[];
+  readonly sunAt: SunAt;
   readonly snow: boolean;
 }
 
@@ -26,12 +64,32 @@ const record = (id: string, value: unknown): Readonly<Record<string, unknown>> =
   return Object.fromEntries(Object.entries(value));
 };
 
+const oneOf = <T extends string>(id: string, field: string, kinds: readonly T[], value: unknown): T => {
+  const kind = kinds.find((k) => k === value);
+  if (kind === undefined) throw new Error(`theme ${id}: ${field} must be one of ${kinds.join(', ')}`);
+  return kind;
+};
+
+const within = (id: string, field: string, value: unknown, max: number): number => {
+  if (typeof value !== 'number' || !(value >= 0 && value <= max))
+    throw new Error(`theme ${id}: ${field} must be a number from 0 to ${String(max)}`);
+  return value;
+};
+
+const list = (id: string, field: string, value: unknown): Readonly<Record<string, unknown>>[] => {
+  if (!Array.isArray(value)) throw new Error(`theme ${id}: ${field} must be a list`);
+  return value.map((item: unknown) => record(id, item));
+};
+
+const MAX_SCALE = 2;
+const MAX_SUN_DP = 1000;
+
 export const parseTheme = (id: string, json: unknown): Theme => {
   const o = record(id, json);
-  const { trees, snow } = o;
-  if (trees !== 'round' && trees !== 'pine') throw new Error(`theme ${id}: trees must be round or pine`);
+  const { snow } = o;
   if (typeof snow !== 'boolean') throw new Error(`theme ${id}: snow must be a boolean`);
   const c = (field: string): number => colour(id, field, o[field]);
+  const sunAt = record(id, o.sunAt);
   return {
     sky: c('sky'),
     hills: c('hills'),
@@ -40,7 +98,25 @@ export const parseTheme = (id: string, json: unknown): Theme => {
     post: c('post'),
     sun: c('sun'),
     pit: c('pit'),
-    trees,
+    clouds: oneOf(id, 'clouds', CLOUD_KINDS, o.clouds),
+    horizon: oneOf(id, 'horizon', HORIZON_KINDS, o.horizon),
+    barrier: oneOf(id, 'barrier', BARRIER_KINDS, o.barrier),
+    trees: list(id, 'trees', o.trees).map((tree) => ({
+      kind: oneOf(id, 'tree kind', TREE_KINDS, tree.kind),
+      at: within(id, 'tree at', tree.at, 1),
+      scale: within(id, 'tree scale', tree.scale, MAX_SCALE),
+      foliage: colour(id, 'tree foliage', tree.foliage),
+      shine: tree.shine === undefined ? 1 : within(id, 'tree shine', tree.shine, 1),
+    })),
+    props: list(id, 'props', o.props).map((prop) => ({
+      kind: oneOf(id, 'prop kind', PROP_KINDS, prop.kind),
+      at: within(id, 'prop at', prop.at, 1),
+    })),
+    sunAt: {
+      anchor: oneOf(id, 'sun anchor', SUN_ANCHORS, sunAt.anchor),
+      offset: within(id, 'sun offset', sunAt.offset, MAX_SUN_DP),
+      size: within(id, 'sun size', sunAt.size, MAX_SUN_DP),
+    },
     snow,
   };
 };
