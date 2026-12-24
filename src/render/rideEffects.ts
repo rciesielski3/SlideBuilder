@@ -49,7 +49,7 @@ const CUE_TILT_DEG = -5;
 const PUFF_SLOTS = 3;
 const TRAIL_SLOTS = 48;
 // one switch for the speed streaks, the first thing to drop if the ride stops fitting the frame budget
-const SPEED_LINES_ENABLED = true;
+const SPEED_LINES_ENABLED = true as boolean;
 const STREAK_BASE_DP = 32;
 const STREAK_ALPHA = 0.9;
 
@@ -312,7 +312,6 @@ export class RideEffects {
 
   private streaks(parts: Parts, ride: RideResult, clock: number, suppressed: boolean): void {
     const riding = !suppressed && clock >= 0 && clock < ride.time;
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- a switch, flipped by editing the constant
     const sample = SPEED_LINES_ENABLED && riding ? sampleAt(ride.samples, clock) : undefined;
     if (!sample) {
       parts.streaks.show(0);

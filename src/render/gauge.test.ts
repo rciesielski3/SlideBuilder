@@ -107,6 +107,17 @@ describe('Gauge', () => {
     expect(label?.y).toBeGreaterThan(value?.y ?? Infinity);
   });
 
+  it('relabels the unit when the language changes', () => {
+    const { gauge, texts } = setup();
+    gauge.update(10, area);
+    const before = texts[1]?.text;
+    const spy = vi.spyOn(STRINGS, 'speedUnit', 'get').mockReturnValue('mph');
+    gauge.update(10, area);
+    expect(before).not.toBe('mph');
+    expect(texts[1]?.text).toBe('mph');
+    spy.mockRestore();
+  });
+
   it('redraws the value arc only when the whole km/h changes and reuses the same texts', () => {
     const { gauge, texts, graphics } = setup();
     gauge.update(12, area);

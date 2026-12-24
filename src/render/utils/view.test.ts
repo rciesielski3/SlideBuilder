@@ -231,6 +231,47 @@ describe('playbackCamera', () => {
   });
 });
 
+describe('handing the camera from the ride to the result', () => {
+  const insets = { top: 96, right: 32, bottom: 104, left: 72 };
+  const run = runOf(straights(MAX_PIECES));
+  const STEP = 1 / 60;
+  const probe = { x: 0, y: 0 };
+
+  const frames = (leaveAt: number): { riding: Point[]; result: Point[] } => {
+    const camera = playbackCamera();
+    const { ride, crash } = run;
+    const end = cameraFocusOf(playbackAt(ride, crash, 1000));
+    const at = (focus: Point, t: number): Point => camera(run, phone, insets, focus, t).toScreen(probe);
+    const riding: Point[] = [];
+    const result: Point[] = [];
+    let t = 0;
+    for (; t < leaveAt; t += STEP) riding.push(at(cameraFocusOf(playbackAt(ride, crash, t)), t));
+    for (let i = 0; i < 120; i++, t += STEP) result.push(at(end, t));
+    return { riding, result };
+  };
+  const steps = (points: readonly Point[]): number[] =>
+    points.slice(1).map((p, i) => Math.hypot(p.x - (points[i]?.x ?? 0), p.y - (points[i]?.y ?? 0)));
+
+  it('continues from the last ridden frame after a skip at speed instead of snapping to the end focus', () => {
+    const { riding, result } = frames(run.ride.time * 0.2);
+    const last = riding.at(-1) ?? { x: 0, y: 0 };
+    const settled = result.at(-1) ?? { x: 0, y: 0 };
+    const gap = Math.hypot(settled.x - last.x, settled.y - last.y);
+    const [first] = result;
+    expect(gap).toBeGreaterThan(100);
+    expect(Math.hypot((first?.x ?? 0) - last.x, (first?.y ?? 0) - last.y)).toBeLessThan(gap * 0.12);
+    expect(Math.max(...steps(result))).toBeLessThan(gap * 0.12);
+  });
+
+  it('continues from the last ridden frame when the ride ends by itself', () => {
+    const { riding, result } = frames(run.ride.time);
+    const last = riding.at(-1) ?? { x: 0, y: 0 };
+    const settled = result.at(-1) ?? { x: 0, y: 0 };
+    const gap = Math.hypot(settled.x - last.x, settled.y - last.y);
+    expect(Math.max(...steps([last, ...result]))).toBeLessThanOrEqual(Math.max(gap * 0.12, 1e-6));
+  });
+});
+
 describe('following a run', () => {
   const insets = { top: 96, right: 32, bottom: 104, left: 72 };
 

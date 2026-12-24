@@ -267,6 +267,20 @@ describe('RideEffects', () => {
     expect(sprites.every((s) => !s.visible)).toBe(true);
   });
 
+  it('shows no streaks or trail once the clock is at the end of a ride that had both', () => {
+    const { effects, sprites } = setup();
+    const streaking = hopped.samples.some((sample) => {
+      effects.update(frame(hopped, sample.t));
+      return visible(sprites, STREAKS.from, STREAKS.count) > 0;
+    });
+    expect(streaking).toBe(true);
+    effects.update(frame(hopped, hop.takeoffT + 0.1));
+    expect(visible(sprites, TRAIL.from, TRAIL.count)).toBeGreaterThan(0);
+    effects.update(frame(hopped, hopped.time));
+    expect(visible(sprites, STREAKS.from, STREAKS.count)).toBe(0);
+    expect(visible(sprites, TRAIL.from, TRAIL.count)).toBe(0);
+  });
+
   it('hides the trail and the hop cue when the ride is left while they play', () => {
     const { effects, sprites } = setup();
     effects.update(frame(hopped, hop.takeoffT + 0.1));

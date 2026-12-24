@@ -749,13 +749,14 @@ describe('RideScene', () => {
     expect(reads).toBe(readsBefore);
   });
 
-  it('eases the camera on the clock of a ride and gives it no clock on the result', () => {
+  it('keeps the camera clock running from the ride onto the result, so a skip does not snap the frame', () => {
     const scene = start();
     tap(scene, 'straight', 'ride');
-    frame(scene);
-    expect(cameraClocks.at(-1)).toEqual(expect.any(Number));
+    scene.update(0, 300);
+    const ridden = cameraClocks.at(-1) ?? Number.NaN;
+    expect(ridden).toBeGreaterThan(0);
     skip(scene);
-    expect(cameraClocks.at(-1)).toBeUndefined();
+    expect(cameraClocks.at(-1)).toBe(ridden);
   });
 
   it('drops the cached track nodes and theme on shutdown', () => {
@@ -884,6 +885,21 @@ describe('RideScene', () => {
     tap(scene, 'straight', 'ride');
     scene.update(0, (draft.ride.time + 0.9) * 1000);
     expect(publishState.mock.lastCall?.[0]).toMatchObject({ screen: 'score' });
+    const at = lastFrame()?.clock ?? 0;
+    scene.update(0, 300);
+    expect(lastFrame()?.clock).toBeCloseTo(at + 0.3, 5);
+  });
+
+  it('plays the finish once on the result of a ride skipped part way, not the ride again', () => {
+    const scene = start();
+    tap(scene, 'straight', 'straight', 'straight', 'ride');
+    const time = lastFrame()?.ride.time ?? 0;
+    scene.update(0, time * 0.2 * 1000);
+    expect(lastFrame()?.clock).toBeLessThan(time * 0.5);
+    skip(scene);
+    scene.update(0, 16);
+    expect(publishState.mock.lastCall?.[0]).toMatchObject({ screen: 'score' });
+    expect(lastFrame()?.clock).toBeGreaterThanOrEqual(time);
     const at = lastFrame()?.clock ?? 0;
     scene.update(0, 300);
     expect(lastFrame()?.clock).toBeCloseTo(at + 0.3, 5);

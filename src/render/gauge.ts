@@ -41,6 +41,7 @@ interface Parts {
 export class Gauge {
   private parts: Parts | undefined;
   private shown: number | undefined;
+  private unit = '';
   private at: { readonly x: number; readonly y: number } | undefined;
 
   constructor(private readonly scene: Phaser.Scene) {}
@@ -51,6 +52,10 @@ export class Gauge {
       return;
     }
     const parts = this.prepare();
+    if (this.unit !== STRINGS.speedUnit) {
+      this.unit = STRINGS.speedUnit;
+      parts.label.setText(this.unit);
+    }
     const x = area.x + area.width / 2;
     const y = area.y + area.height / 2;
     if (this.at?.x !== x || this.at.y !== y) {
@@ -105,6 +110,7 @@ export class Gauge {
     this.release();
     this.at = undefined;
     this.shown = undefined;
+    this.unit = '';
     const side = (GAUGE.radius + PAD) * 2;
     const pixels = { width: Math.ceil(side * ratio), height: Math.ceil(side * ratio) };
     addCanvasTexture(this.scene, this.key(), pixels, { x: ratio, y: ratio }, paintDial);
@@ -124,7 +130,7 @@ export class Gauge {
         .setVisible(false),
       arc: add.graphics().setDepth(DEPTH).setVisible(false),
       value: text(TEXT_SIZE.gauge),
-      label: text(TEXT_SIZE.note).setText(STRINGS.speedUnit),
+      label: text(TEXT_SIZE.note),
     };
     return this.parts;
   }

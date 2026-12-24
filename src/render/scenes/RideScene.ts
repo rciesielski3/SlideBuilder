@@ -32,7 +32,7 @@ import { RideEffects } from '../rideEffects';
 import { Sheet } from '../sheet';
 import { SkipChip } from '../skipChip';
 import type { DebugBanner } from '../debugTypes';
-import { hudText, resultBanners, starsLit, type Hud } from '../utils/hud';
+import { hudText, resultBanners, starsLit, type GoalMemo, type Hud } from '../utils/hud';
 import { createRagdollWorker, type RagdollWorkerClient } from '../utils/ragdollWorker';
 import {
   buttonEvent,
@@ -112,6 +112,9 @@ export class RideScene extends Phaser.Scene {
   private rideTappedAt: number | undefined;
   private safeArea: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
   private readonly camera = playbackCamera();
+  private readonly goalMemo: GoalMemo = {};
+  private cameraClock = 0;
+  private skippedRide = false;
   private backdrop: Backdrop | undefined;
   private rider: Rider | undefined;
   private motion: { readonly ride: DraftRun['ride']; readonly at: Motion } | undefined;
@@ -287,7 +290,15 @@ export class RideScene extends Phaser.Scene {
       effects.update(undefined);
       return;
     }
-    this.effectClock = state.screen === 'playing' ? state.elapsed : this.effectClock + dt;
+    if (state.screen === 'playing') {
+      this.effectClock = state.elapsed;
+      this.cameraClock = state.elapsed;
+    } else {
+      // a skipped ride ends where it stands, so its finish plays on the result instead of the ride replaying under it
+      this.effectClock = this.skippedRide ? Math.max(this.effectClock, state.run.ride.time) : this.effectClock + dt;
+      this.cameraClock += dt;
+      this.skippedRide = false;
+    }
     effects.update({
       ride: state.run.ride,
       crash: state.run.crash,
@@ -314,9 +325,11 @@ export class RideScene extends Phaser.Scene {
     const nextApp = reduceGame(this.app, event, this.deps.worlds, preparedRun);
     const next = nextApp.flow;
     if (next === previous) return false;
+    if (previous.screen === 'playing' && next.screen === 'score' && event.type === 'tap') this.skippedRide = true;
     if (startsRide !== undefined) {
       this.reducedMotion = (this.deps.reducedMotion ?? prefersReducedMotion)();
       this.effectClock = 0;
+      this.skippedRide = false;
     }
     if (startsRide !== undefined || (previous.screen !== 'build' && next.screen === 'build')) {
       this.activeRagdollRequestId = undefined;
@@ -474,7 +487,7 @@ export class RideScene extends Phaser.Scene {
         screen,
         insets,
         cameraFocusOf(playback),
-        state.screen === 'playing' ? elapsed : undefined,
+        state.screen === 'playing' ? elapsed : this.cameraClock,
       );
       const { buildFrame } = this;
       const [start] = nodes;
@@ -492,7 +505,7 @@ export class RideScene extends Phaser.Scene {
     this.replaying = state.screen === 'playing' && replaying;
     this.bars?.update(this.replaying, screen, this.safeArea);
     const lit = state.screen === 'playing' ? this.litStars(state) : 0;
-    const hud = hudText(state, this.banners, levelStars(this.app.progress, state.session.level.id), lit);
+    const hud = hudText(state, this.banners, levelStars(this.app.progress, state.session.level.id), lit, this.goalMemo);
     this.gauge?.update(hud.speed, layout.gauge);
     this.skip?.update(state.screen === 'playing', layout.skip);
     const key = [

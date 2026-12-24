@@ -63,14 +63,17 @@ const goalViews = (state: FlowState, bestStars: number): readonly GoalView[] =>
   }));
 
 // the ride asks for the pills every frame, and they only change when a star lights up
-let rideGoals: { session: FlowState['session']; locale: Locale; lit: number; views: readonly GoalView[] } | undefined;
+export interface GoalMemo {
+  last?: { session: FlowState['session']; locale: Locale; lit: number; views: readonly GoalView[] };
+}
 
-const ridingGoals = (state: FlowState, lit: number): readonly GoalView[] => {
+const ridingGoals = (state: FlowState, lit: number, memo: GoalMemo): readonly GoalView[] => {
   const locale = getLocale();
-  if (rideGoals?.session !== state.session || rideGoals.locale !== locale || rideGoals.lit !== lit) {
-    rideGoals = { session: state.session, locale, lit, views: goalViews(state, lit) };
-  }
-  return rideGoals.views;
+  const { last } = memo;
+  if (last?.session === state.session && last.locale === locale && last.lit === lit) return last.views;
+  const views = goalViews(state, lit);
+  memo.last = { session: state.session, locale, lit, views };
+  return views;
 };
 
 const resultRows = (state: Extract<FlowState, { screen: 'score' }>): readonly ResultRow[] => {
@@ -97,7 +100,13 @@ export const resultBanners = ({
 ];
 
 /** `lit` is how many stars of this ride have lit up so far; the build screen shows the best result instead. */
-export const hudText = (state: FlowState, banners: readonly string[] = [], bestStars = 0, lit = 0): Hud => {
+export const hudText = (
+  state: FlowState,
+  banners: readonly string[] = [],
+  bestStars = 0,
+  lit = 0,
+  memo: GoalMemo = {},
+): Hud => {
   const pieces = state.draft.pieces.length;
   const full = pieces >= state.session.context.budget;
   if (state.screen === 'build') {
@@ -125,5 +134,5 @@ export const hudText = (state: FlowState, banners: readonly string[] = [], bestS
   }
   const playback = playbackAt(ride, crash, state.elapsed, params.gravity);
   const speed = playback.phase === 'ride' ? toKmh(Math.min(playback.rider.speed, ride.topSpeed)) : undefined;
-  return { speed, count: '', pieces, full, goals: ridingGoals(state, lit), result: undefined };
+  return { speed, count: '', pieces, full, goals: ridingGoals(state, lit, memo), result: undefined };
 };

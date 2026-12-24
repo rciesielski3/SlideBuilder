@@ -4,7 +4,7 @@ import { playbackAt, type PieceKind } from '../../core';
 import { initialFlow, testSession } from '../testFixtures';
 import { reduceFlow, startFlow, type ButtonId, type FlowState } from './flow';
 import { TEST_WORLD } from '../testFixtures';
-import { hudText, resultBanners, STAR_STAGGER_S, starsLit } from './hud';
+import { hudText, resultBanners, type GoalMemo, STAR_STAGGER_S, starsLit } from './hud';
 import { toKmh } from './speed';
 
 const tap = (state: FlowState, button?: ButtonId): FlowState => reduceFlow(state, { type: 'tap', button });
@@ -104,12 +104,6 @@ describe('hudText', () => {
     expect(start.goals.map((g) => g.chip)).toEqual(['', '×1', '300']);
     expect(start.goals.map((g) => g.earned)).toEqual([false, false, false]);
     expect(hudText(flown, [], 3, 2).goals.map((g) => g.earned)).toEqual([true, true, false]);
-  });
-
-  it('hands out the same goal views again until a star lights up', () => {
-    const first = hudText(flown).goals;
-    expect(hudText({ ...flown, elapsed: 0.5 }).goals).toBe(first);
-    expect(hudText(flown, [], 0, 1).goals).not.toBe(first);
   });
 
   it('never gives away the score while riding, nor draws the live speed with the result', () => {
@@ -255,5 +249,18 @@ describe('starsLit', () => {
   it('never lights more stars than were earned', () => {
     expect(starsLit(10, 2)).toBe(2);
     expect(starsLit(10, 0)).toBe(0);
+  });
+});
+
+describe('goal views while riding', () => {
+  const flown = riding(...CRASH_PIECES);
+
+  it('reuses the views of a memo until a star lights up, and shares nothing between memos', () => {
+    const memo: GoalMemo = {};
+    const first = hudText(flown, [], 0, 0, memo).goals;
+    expect(hudText({ ...flown, elapsed: 0.5 }, [], 0, 0, memo).goals).toBe(first);
+    expect(hudText(flown, [], 0, 1, memo).goals).not.toBe(first);
+    expect(hudText(flown, [], 0, 0, {}).goals).not.toBe(first);
+    expect(hudText(flown).goals).not.toBe(hudText(flown).goals);
   });
 });
