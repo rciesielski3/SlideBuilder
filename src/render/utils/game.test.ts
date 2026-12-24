@@ -177,7 +177,7 @@ describe('result buttons', () => {
     expect(resultButtons(worlds, ridden(begin(0, progress), ...CRASH))).toEqual(['levels', 'next', 'build']);
   });
 
-  describe('with three stars', () => {
+  describe('when every star is a plain finish', () => {
     const [base] = TEST_WORLD.levels;
     if (!base) throw new Error('expected a level');
     const easy = (id: string): LevelDef => ({
