@@ -7,7 +7,7 @@ import { parseWorld, type WorldDef } from '../src/core/levels';
 import { freshProgress, type Progress } from '../src/core/progress';
 import { setLocale, type Locale } from '../src/render/locale';
 import { STRINGS } from '../src/render/strings';
-import { FONT_FAMILY, TEXT_SIZE } from '../src/render/theme';
+import { FONT_FAMILY, TEXT_SIZE, UI } from '../src/render/theme';
 import { FONT_SAMPLE, UI_FONT } from '../src/render/utils/fonts';
 import { HOME, type MenuState } from '../src/render/utils/menuFlow';
 import { TEASER } from '../src/content/teaser';
@@ -792,6 +792,27 @@ test.describe('keys screen', () => {
           for (const [i, [a, ra]] of bands.entries())
             for (const [b, rb] of bands.slice(i + 1))
               expect(overlaps(ra, rb), `${who} ${a} and ${b} overlap`).toBe(false);
+          // the buttons beside the status line stand clear of the cards and the notes, lips included
+          const notes = view.base.texts.find((spec) => spec.text.startsWith('*'));
+          if (!notes) throw new Error(`${who} no notes`);
+          const cardsBottom = Math.max(...cards.map((card) => card.rect.y + card.rect.height)) + UI.lip;
+          for (const id of ['restore', 'retry']) {
+            const button = items.find((i) => i.id === id);
+            if (!button) continue;
+            expect(button.rect.y - cardsBottom, `${who} ${id} from the cards`).toBeGreaterThanOrEqual(8);
+            expect(
+              textRect(notes).y - (button.rect.y + button.rect.height + UI.lip),
+              `${who} ${id} from the notes`,
+            ).toBeGreaterThanOrEqual(8);
+            expect(button.rect.height, `${who} ${id} touch height`).toBeGreaterThanOrEqual(48);
+            const label = button.texts[0];
+            if (label && size.width >= 640) expect(rowsOf(label), `${who} ${id} label on one line`).toHaveLength(1);
+          }
+          // no button is empty: a price that is missing says so, and the notes open with the footnote star
+          for (const face of faces)
+            expect(face.texts.map((spec) => spec.text).join(''), `${who} ${face.id} is empty`).not.toBe('');
+          for (const row of rowsOf(notes)) expect(row, `${who} lone asterisk`).not.toMatch(/\*$/);
+          expect(notes.text.startsWith('*\u00a0'), `${who} notes start with the star`).toBe(true);
           // the lead and the counter line are on the panel, not on a card
           for (const spec of view.base.texts)
             for (const card of cards)

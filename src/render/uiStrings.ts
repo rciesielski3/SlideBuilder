@@ -99,7 +99,7 @@ export const UI_STRINGS = {
     'Płatności i zwroty obsługuje Google Play.',
     'Payments and refunds are handled by Google Play.',
   ),
-  'keys.note.trophies': entry('* Oprócz trofeów za 3 gwiazdki.', '* Except 3-star trophies.'),
+  'keys.note.trophies': entry('*\u00a0Oprócz trofeów za 3\u00a0gwiazdki.', '*\u00a0Except 3\u2011star trophies.'),
   'keys.restore': entry('Przywróć zakupy', 'Restore purchases'),
   'keys.owned': entry('Kupione', 'Owned'),
   'keys.restored': entry('Zakupy przywrócone.', 'Purchases restored.'),
@@ -109,6 +109,8 @@ export const UI_STRINGS = {
     'Ceny są niedostępne. Sprawdź połączenie.',
     'Prices are not available. Check your connection.',
   ),
+  'keys.noPrice': entry('Brak ceny', 'No price'),
+  'keys.priceLoading': entry('…', '…'),
   'keys.retry': entry('Spróbuj ponownie', 'Try again'),
   'keys.pending': entry(
     'Płatność czeka na potwierdzenie. Pakiet pojawi się, gdy Google Play ją zatwierdzi.',

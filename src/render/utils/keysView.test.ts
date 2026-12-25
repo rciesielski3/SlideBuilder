@@ -49,7 +49,7 @@ describe('keys view', () => {
         '1',
         '1 klucz = 1 dowolna rzecz do wyglądu.',
         'Do odblokowania zostało: 6',
-        'Każdy pakiet kupujesz raz. Bez abonamentu. Płatności i zwroty obsługuje Google Play. * Oprócz trofeów za 3 gwiazdki.',
+        '*\u00a0Oprócz trofeów za 3\u00a0gwiazdki. Każdy pakiet kupujesz raz. Bez abonamentu. Płatności i zwroty obsługuje Google Play.',
       ]),
     );
     expect(item(view, 'total').icons[0]?.kind).toBe('key');
@@ -102,18 +102,48 @@ describe('keys view', () => {
     expect(texts(view)).toContain('Do odblokowania zostało: 0');
   });
 
-  it('keeps a card without a price inactive, whether the prices load, are partial or are gone', () => {
-    for (const prices of [
-      { status: 'loading' },
-      { status: 'unavailable' },
-      { status: 'ready', prices: { keys_3: '9,99 zł' } },
-    ] as const) {
+  it('keeps a card without a price inactive and says why, whether the prices load, are partial or are gone', () => {
+    const cases = [
+      [{ status: 'loading' }, '…'],
+      [{ status: 'unavailable' }, 'Brak ceny'],
+      [{ status: 'ready', prices: { keys_3: '9,99 zł' } }, 'Brak ceny'],
+    ] as const;
+    for (const [prices, label] of cases) {
       const view = viewOf(keysState(prices));
-      expect(item(view, 'buy:keys_1')).toMatchObject({ look: 'off', texts: [] });
+      expect(item(view, 'buy:keys_1')).toMatchObject({
+        look: 'off',
+        texts: [expect.objectContaining({ text: label })],
+      });
       expect(item(view, 'buy:keys_1').event).toBeUndefined();
     }
     const partial = viewOf(keysState({ status: 'ready', prices: { keys_3: '9,99 zł' } }));
     expect(item(partial, 'buy:keys_3').event).toBeDefined();
+  });
+
+  it('never shows an empty button, in either language', () => {
+    for (const locale of ['pl', 'en'] as const) {
+      setLocale(locale);
+      const states = [
+        keysState({ status: 'loading' }),
+        keysState({ status: 'unavailable' }),
+        keysState({ status: 'ready', prices: { keys_3: '9,99 zł' } }),
+        keysState(READY, { busy: true }),
+      ];
+      for (const state of states)
+        for (const progress of [freshProgress(), { ...freshProgress(), packs: ['keys_1'] }])
+          for (const { id, texts: shown } of viewOf(state, progress).base.items)
+            if (id.startsWith('buy:') || id === 'restore' || id === 'retry')
+              expect(shown.map(({ text }) => text).join(''), `${locale} ${id}`).not.toBe('');
+    }
+  });
+
+  it('opens the notes with the footnote star, glued to its sentence, and keeps 3 stars together', () => {
+    const notes = (): string => texts(viewOf(keysState())).find((text) => text.startsWith('*')) ?? '';
+    expect(notes()).toMatch(/^\*\u00a0Oprócz trofeów za 3\u00a0gwiazdki\. /);
+    setLocale('en');
+    expect(notes()).toBe(
+      '*\u00a0Except 3\u2011star trophies. Each pack is a one-time purchase. No subscription. Payments and refunds are handled by Google Play.',
+    );
   });
 
   it('says the prices are loading and keeps Restore usable', () => {

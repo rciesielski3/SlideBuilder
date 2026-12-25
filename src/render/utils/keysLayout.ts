@@ -11,7 +11,16 @@ const LONGEST_NAME_EM = 8.9;
 const NAME_MARGIN = 16;
 // a button's lip hangs this far under it, so what stands below needs at least this and a little more
 const BELOW = UI.lip + 2;
-const CARD = { top: 5, bottom: BELOW, gap: 3, icons: 40, minIcons: 34 } as const;
+// the room kept between the lip of a card or a button and what stands next to it
+const APART = 8;
+const CLEAR = UI.lip + APART;
+const CARD = { top: 3, bottom: BELOW, gap: 1, icons: 40, minIcons: 34 } as const;
+// "Restore purchases" in Nunito 900 is this many em wide; a text wraps within its box less 12 dp on each side
+const LONGEST_LABEL_EM = 8.9;
+const LABEL_ROOM = 28;
+const NARROW_BUTTON = 104;
+// the message beside the buttons needs this much to stay within two lines
+const MIN_MESSAGE = 200;
 const COUNT = 3;
 const NOTE_LINES = 2;
 
@@ -27,7 +36,6 @@ interface Spec {
   readonly note: number;
   readonly message: number;
   readonly button: number;
-  readonly buttonWidth: number;
 }
 
 const SPEC = {
@@ -43,12 +51,11 @@ const SPEC = {
     note: 13,
     message: 14,
     button: 16,
-    buttonWidth: 150,
   },
   tight: {
-    pad: 4,
+    pad: 2,
     side: 8,
-    gap: 3,
+    gap: 0,
     cardGap: 6,
     lead: 16,
     left: 13,
@@ -57,7 +64,6 @@ const SPEC = {
     note: 11,
     message: 12,
     button: 14,
-    buttonWidth: 104,
   },
 } as const satisfies Record<string, Spec>;
 
@@ -90,27 +96,32 @@ export interface KeysLayout {
 
 const rowHeight = (size: number, lines = 1): number => size * LINE_HEIGHT * lines;
 
-const specHeights = (spec: Spec): { readonly fixed: number; readonly card: number } => ({
+const cardWidthOf = (spec: Spec, width: number): number => (width - 2 * spec.side - (COUNT - 1) * spec.cardGap) / COUNT;
+
+const nameSizeOf = (spec: Spec, width: number): number =>
+  Math.min(spec.name, Math.floor((cardWidthOf(spec, width) - NAME_MARGIN) / LONGEST_NAME_EM));
+
+const specHeights = (spec: Spec, width: number): { readonly fixed: number; readonly card: number } => ({
   fixed:
     spec.pad +
     rowHeight(spec.lead) +
     rowHeight(spec.left) +
     spec.gap +
-    BELOW +
+    CLEAR +
     MIN_TARGET +
-    BELOW +
+    CLEAR +
     rowHeight(spec.note, NOTE_LINES) +
     spec.pad,
-  card: CARD.top + rowHeight(spec.name) + CARD.gap + MIN_TARGET + CARD.bottom,
+  card: CARD.top + rowHeight(nameSizeOf(spec, width)) + CARD.gap + MIN_TARGET + CARD.bottom,
 });
 
 export const keysLayout = (screen: Size, safeArea: Insets, withRetry: boolean): KeysLayout => {
   const base = panelLayout(screen, safeArea);
   const { panel: room } = base;
-  const roomy = specHeights(SPEC.roomy);
+  const roomy = specHeights(SPEC.roomy, room.width);
   const density = room.height >= roomy.fixed + roomy.card + CARD.minIcons ? 'roomy' : 'tight';
   const spec: Spec = SPEC[density];
-  const { fixed, card: cardBase } = specHeights(spec);
+  const { fixed, card: cardBase } = specHeights(spec, room.width);
   const cardHeight = Math.min(room.height - fixed, cardBase + CARD.icons);
   const height = fixed + cardHeight;
   const panel = { ...room, height };
@@ -126,9 +137,8 @@ export const keysLayout = (screen: Size, safeArea: Insets, withRetry: boolean): 
   const lead = row(panel.y + spec.pad, rowHeight(spec.lead));
   const left = row(lead.y + lead.height, rowHeight(spec.left));
   const cardsTop = left.y + left.height + spec.gap;
-  const innerWidth = panel.width - 2 * spec.side;
-  const cardWidth = (innerWidth - (COUNT - 1) * spec.cardGap) / COUNT;
-  const nameSize = Math.min(spec.name, Math.floor((cardWidth - NAME_MARGIN) / LONGEST_NAME_EM));
+  const cardWidth = cardWidthOf(spec, panel.width);
+  const nameSize = nameSizeOf(spec, panel.width);
   const extra = cardHeight - cardBase;
   const iconsHeight = extra >= CARD.minIcons ? Math.min(extra, CARD.icons) : 0;
   const cards = Array.from({ length: COUNT }, (_, i): KeyCardLayout => {
@@ -162,10 +172,12 @@ export const keysLayout = (screen: Size, safeArea: Insets, withRetry: boolean): 
       button,
     };
   });
-  const statusTop = cardsTop + cardHeight + BELOW;
-  const buttonY = statusTop;
-  const restore = { x: right - spec.side - spec.buttonWidth, y: buttonY, width: spec.buttonWidth, height: MIN_TARGET };
-  const retry = { ...restore, x: restore.x - spec.cardGap - spec.buttonWidth };
+  const statusTop = cardsTop + cardHeight + CLEAR;
+  const wide = Math.ceil(spec.button * LONGEST_LABEL_EM) + LABEL_ROOM;
+  const messageWith = (buttonWidth: number): number => panel.width - spec.side - 2 * buttonWidth - 2 * spec.cardGap;
+  const buttonWidth = messageWith(wide) >= MIN_MESSAGE ? wide : NARROW_BUTTON;
+  const restore = { x: right - spec.side - buttonWidth, y: statusTop, width: buttonWidth, height: MIN_TARGET };
+  const retry = { ...restore, x: restore.x - spec.cardGap - buttonWidth };
   const messageEnd = (withRetry ? retry.x : restore.x) - spec.cardGap;
   return {
     header,
@@ -178,7 +190,7 @@ export const keysLayout = (screen: Size, safeArea: Insets, withRetry: boolean): 
     message: { x: panel.x, y: statusTop, width: messageEnd - panel.x, height: MIN_TARGET },
     retry,
     restore,
-    notes: row(statusTop + MIN_TARGET + BELOW, rowHeight(spec.note, NOTE_LINES)),
+    notes: row(statusTop + MIN_TARGET + CLEAR, rowHeight(spec.note, NOTE_LINES)),
     noteLines: NOTE_LINES,
   };
 };

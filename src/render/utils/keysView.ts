@@ -32,7 +32,7 @@ const PRICE = { em: 0.56, room: 20 } as const;
 // the e2e text check asks for room above and below a text
 const boxed = (rect: Rect): Rect => ({ ...rect, y: rect.y - 5, height: rect.height + 10 });
 
-const noteText = (): string => [t('keys.note.once'), t('keys.note.google'), t('keys.note.trophies')].join(' ');
+const noteText = (): string => [t('keys.note.trophies'), t('keys.note.once'), t('keys.note.google')].join(' ');
 
 const messageOf = (state: KeysState): UiKey | undefined => {
   if (state.message) return state.message;
@@ -92,7 +92,10 @@ const card = (
     ];
   }
   const price = state.prices.status === 'ready' ? state.prices.prices[id] : undefined;
-  if (price === undefined) return [face, { id: `buy:${id}`, rect: button, look: 'off', texts: [], icons: [] }];
+  if (price === undefined) {
+    const missing = t(state.prices.status === 'loading' ? 'keys.priceLoading' : 'keys.noPrice');
+    return [face, { id: `buy:${id}`, rect: button, look: 'off', texts: [label(missing, PALETTE.muted)], icons: [] }];
+  }
   const text = label(price, PALETTE.goIcon);
   if (state.busy) {
     return [
