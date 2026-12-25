@@ -184,6 +184,8 @@ const UNLOCK = {
   disc: { x: 93, y: 119, radius: 57, pictureShare: 1.16 },
   lines: { icon: 188, text: 206, level: 95, key: 142, alone: 119 },
   button: 60,
+  // the key label with its icon is the longest thing on a button, so Use takes the larger share
+  useShare: 0.6,
   padding: 16,
   bottom: 27,
 } as const;
@@ -217,7 +219,8 @@ export const unlockLayout = (screen: Size, safeArea: Insets, withKey: boolean): 
   });
   const buttonHeight = UNLOCK.button * k;
   const y = card.y + height - UNLOCK.bottom * k - buttonHeight;
-  const half = (width - 3 * UNLOCK.padding) / 2;
+  const room = width - 3 * UNLOCK.padding;
+  const use = room * UNLOCK.useShare;
   return {
     card,
     title: { x: card.x + width / 2, y: card.y + UNLOCK.title * k },
@@ -227,8 +230,8 @@ export const unlockLayout = (screen: Size, safeArea: Insets, withKey: boolean): 
     key: line(UNLOCK.lines.key),
     buttons: withKey
       ? [
-          { x: card.x + UNLOCK.padding, y, width: half, height: buttonHeight },
-          { x: card.x + 2 * UNLOCK.padding + half, y, width: half, height: buttonHeight },
+          { x: card.x + UNLOCK.padding, y, width: room - use, height: buttonHeight },
+          { x: card.x + 2 * UNLOCK.padding + room - use, y, width: use, height: buttonHeight },
         ]
       : [{ x: card.x + UNLOCK.padding, y, width: width - 2 * UNLOCK.padding, height: buttonHeight }],
   };

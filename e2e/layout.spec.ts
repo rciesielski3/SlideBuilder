@@ -15,6 +15,8 @@ import type { TextSpec } from '../src/render/ui/types';
 import { GAUGE } from '../src/render/utils/gauge';
 import { NEAR_SCORE } from '../src/render/utils/hud';
 import { menuView, layerTexts } from '../src/render/utils/menuView';
+import { unlockDialog } from '../src/render/utils/lookView';
+import { SKINS } from '../src/content/skins';
 import {
   cardLayout,
   confirmLayout,
@@ -22,6 +24,7 @@ import {
   hudLayout,
   iconLabel,
   LABEL_ICON,
+  MIN_TARGET,
   type Rect,
 } from '../src/render/utils/layout';
 
@@ -362,6 +365,100 @@ test.describe('trash dialog', () => {
           const half = widthOf(text, fontSize) / 2;
           expect(centreX - half - panel.x, `${text} left`).toBeGreaterThanOrEqual(MIN_SLACK);
           expect(panel.x + panel.width - (centreX + half), `${text} right`).toBeGreaterThanOrEqual(MIN_SLACK);
+        }
+      });
+    }
+  }
+});
+
+const overlaps = (a: Rect, b: Rect): boolean =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+const inside = (inner: Rect, outer: Rect, slack = 0): boolean =>
+  inner.x >= outer.x + slack &&
+  inner.y >= outer.y + slack &&
+  inner.x + inner.width <= outer.x + outer.width - slack &&
+  inner.y + inner.height <= outer.y + outer.height - slack;
+
+const unlockProgresses = [
+  ['no key', freshProgress()],
+  ['1 key', { ...freshProgress(), packs: ['keys_1'] }],
+  ['4 keys', { ...freshProgress(), packs: ['keys_1', 'keys_3'] }],
+] as const;
+const shownSkins = SKINS.filter((skin) => skin.free !== true);
+
+test.describe('unlock dialog', () => {
+  for (const { name, size, insets } of screenVariants) {
+    for (const locale of LOCALES) {
+      test(`keeps every ${locale} text and icon apart and inside the card on ${name}`, async ({ page }) => {
+        setLocale(locale);
+        const dialogs = unlockProgresses.flatMap(([label, progress]) =>
+          shownSkins.flatMap((skin) => {
+            const layer = unlockDialog(skin.id, size, insets, progress, allWorlds);
+            return layer ? [{ label, skin: skin.id, layer }] : [];
+          }),
+        );
+        expect(dialogs.length).toBeGreaterThan(0);
+        const specs = dialogs.flatMap(({ layer }) => layerTexts(layer));
+        const wraps = (spec: TextSpec): boolean => spec.maxLines > 1 && spec.wrapWidth !== undefined;
+        const metrics = await measureAll(
+          page,
+          specs.filter((spec) => !wraps(spec)).map((spec): WidthRequest => [spec.text, spec.size]),
+          specs.filter(wraps).map((spec): WrapRequest => [spec.text, spec.size, spec.wrapWidth ?? 0]),
+        );
+        const textRect = (spec: TextSpec): Rect => {
+          const rows = wraps(spec) ? metrics.lines(spec.text, spec.size, spec.wrapWidth ?? 0) : [spec.text];
+          const width = Math.max(...rows.map((row) => metrics.width(row, spec.size)));
+          const height = rows.length * spec.size * LINE_HEIGHT;
+          return { x: spec.at.x - width * spec.originX, y: spec.at.y - height / 2, width, height };
+        };
+        const iconRect = (at: { x: number; y: number }, side: number): Rect => ({
+          x: at.x - side / 2,
+          y: at.y - side / 2,
+          width: side,
+          height: side,
+        });
+        for (const spec of specs.filter(wraps))
+          expect(metrics.lines(spec.text, spec.size, spec.wrapWidth ?? 0).length, spec.text).toBeLessThanOrEqual(
+            spec.maxLines,
+          );
+        for (const { label, skin, layer } of dialogs) {
+          const who = `${skin} ${label}`;
+          const card = layer.dialog;
+          if (!card) throw new Error('no dialog');
+          const buttons = layer.items.filter((item) => item.event !== undefined);
+          const useButton = buttons.find((item) => item.id === 'unlock:use');
+          if (useButton)
+            expect(
+              useButton.icons.some((icon) => icon.kind === 'key'),
+              `${who} key icon on the button`,
+            ).toBe(true);
+          const parts: [string, Rect][] = [
+            ...layer.texts.map((spec): [string, Rect] => [spec.text, textRect(spec)]),
+            ...layer.icons.map((icon, i): [string, Rect] => [`${icon.kind} ${String(i)}`, iconRect(icon.at, 28)]),
+            ...layer.items.map((item): [string, Rect] => [item.id, item.rect]),
+          ];
+          for (const [part, rect] of parts) expect(inside(rect, card), `${who} ${part} inside the card`).toBe(true);
+          for (const spec of layer.texts) {
+            const rect = textRect(spec);
+            expect(rect.x, `${who} ${spec.text} left`).toBeGreaterThanOrEqual(spec.box.x);
+            expect(rect.x + rect.width, `${who} ${spec.text} right`).toBeLessThanOrEqual(
+              spec.box.x + spec.box.width + 0.01,
+            );
+          }
+          for (const [i, [a, ra]] of parts.entries())
+            for (const [b, rb] of parts.slice(i + 1))
+              expect(overlaps(ra, rb), `${who} ${a} and ${b} overlap`).toBe(false);
+          for (const button of buttons) {
+            expect(button.rect.height, `${who} ${button.id} height`).toBeGreaterThanOrEqual(MIN_TARGET);
+            expect(button.rect.width, `${who} ${button.id} width`).toBeGreaterThanOrEqual(MIN_TARGET);
+            const own = [
+              ...button.texts.map(textRect),
+              ...button.icons.map((icon) => iconRect(icon.kind === 'key' ? icon.at : button.rect, LABEL_ICON.width)),
+            ];
+            for (const rect of own) expect(inside(rect, button.rect), `${who} ${button.id} contents`).toBe(true);
+            if (button.icons.length > 0)
+              expect(overlaps(own[0] ?? button.rect, own[1] ?? button.rect), `${who} label and key`).toBe(false);
+          }
         }
       });
     }
