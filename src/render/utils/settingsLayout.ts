@@ -181,7 +181,7 @@ export interface GateLayout {
   readonly keys: readonly GateKey[];
 }
 
-// B4-gate; a short screen takes the tight column of numbers, which keeps every key as tall as a touch target
+// a short screen takes the tight column of numbers, which keeps every key as tall as a touch target
 const GATE = {
   width: 460,
   padding: 16,
@@ -201,7 +201,7 @@ export const gateLayout = (screen: Size, safeArea: Insets): GateLayout => {
   const width = Math.min(GATE.width, usable.width);
   const card = {
     x: safe.left + (usable.width - width) / 2,
-    y: safe.top + (usable.height - spec.height) / 2,
+    y: safe.top + Math.max(0, (usable.height - spec.height) / 2),
     width,
     height: spec.height,
   };

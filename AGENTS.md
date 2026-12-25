@@ -46,4 +46,4 @@ Imported by `CLAUDE.md`. Agent definitions live in `.claude/agents/`.
 - Shared helpers live in `src/core/utils` or `src/render/utils`; reuse before adding.
 - Tests are named by behaviour; no snapshot tests.
 - No network calls, ads, analytics or third-party SDKs in v1 (Google Play Families policy).
-  Exception: Google Play Billing via `@capgo/native-purchases` (purchases only; still no ads or analytics).
+  Exceptions: Google Play Billing via `@capgo/native-purchases` (purchases only; still no ads or analytics); two fixed links (contact, privacy policy) handed to the system browser from the grown-ups area, behind the age gate (`src/platform/externalLinks.ts`).

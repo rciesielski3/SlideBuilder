@@ -64,7 +64,6 @@ const drawChevron = (gfx: Gfx, { x, y }: Point): void => {
     .lineBetween(x + chevron / 2, y, x - chevron / 2, y + chevron);
 };
 
-// a key with a cross, the way a backspace key looks
 const drawErase = (gfx: Gfx, { x, y }: Point): void => {
   const { half, tip, cross } = MENU.erase;
   gfx.lineStyle(UI.outline + 0.5, PALETTE.ink, 1);
