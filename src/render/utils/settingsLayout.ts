@@ -15,7 +15,7 @@ const PAD = { roomy: ROW.inset, tight: 10 } as const;
 const GAP = { roomy: ROW.pitch - ROW.height, tight: 5 } as const;
 const RESET = { height: 48, above: 16, below: 20 } as const;
 const ABOUT_ROWS = 4;
-const ADULTS_ROWS = 2;
+const ADULTS_ROWS = 3;
 const ADULTS_WIDTH = 560;
 const PAGE_INSET = 6;
 
@@ -31,14 +31,14 @@ export const lookRect = (screen: Size, safeArea: Insets): Rect => {
   return { ...gear, x: gear.x - LOOK_GAP - gear.width };
 };
 
-interface PanelLayout {
+export interface PanelLayout {
   readonly header: HeaderLayout;
   /** The most room a panel can take under the header. */
   readonly panel: Rect;
   readonly narrow: boolean;
 }
 
-const panelLayout = (screen: Size, safeArea: Insets): PanelLayout => {
+export const panelLayout = (screen: Size, safeArea: Insets): PanelLayout => {
   const safe = floored(safeArea);
   const header = headerLayout(screen, safe);
   const left = Math.max(PANEL.side, safe.left);

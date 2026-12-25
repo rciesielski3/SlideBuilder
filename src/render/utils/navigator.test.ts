@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, type Mock } from 'vitest';
 import { freshProgress, keysAvailable, recordResult, type Progress, type WorldDef } from '../../core';
-import { TEST_WORLD } from '../testFixtures';
+import { fakePurchases, TEST_WORLD, type FakePurchases } from '../testFixtures';
 import type { ExternalLink } from '../../platform/externalLinks';
 import { createNavigator, type Navigator } from './navigator';
 
@@ -23,6 +23,7 @@ const setup = (progress: Progress = freshProgress()): Setup => {
     saveProgress: vi.fn(),
     openLink: vi.fn(),
     year: (): number => YEAR,
+    purchases: fakePurchases().purchases,
   };
   return { ...deps, nav: createNavigator({ worlds: [TEST_WORLD], progress, ...deps }) };
 };
@@ -152,6 +153,7 @@ describe('wearing things', () => {
       saveProgress: (next) => saved.push(next),
       openLink: vi.fn(),
       year: () => YEAR,
+      purchases: fakePurchases().purchases,
     });
     return { nav, saved };
   };
@@ -294,6 +296,7 @@ describe('using a key', () => {
       saveProgress: (next) => saved.push(next),
       openLink: vi.fn(),
       year: () => YEAR,
+      purchases: fakePurchases().purchases,
     });
     nav.dispatch({ type: 'look' });
     return { nav, saved };
@@ -334,5 +337,274 @@ describe('using a key', () => {
     nav.dispatch({ type: 'back' });
     expect(nav.dispatch({ type: 'useKey' })).toBe(false);
     expect(saved).toEqual([]);
+  });
+});
+
+describe('navigator purchases', () => {
+  const [first, ...rest] = TEST_WORLD.levels;
+  if (!first) throw new Error('no level');
+  const world: WorldDef = {
+    ...TEST_WORLD,
+    levels: [{ ...first, reward: { kind: 'skin', id: 'cap', when: 'complete' } }, ...rest],
+  };
+  const PRICED = { status: 'priced', prices: { keys_1: '4,99 zł', keys_3: '9,99 zł', keys_all: '19,99 zł' } } as const;
+
+  interface Shop {
+    readonly fake: FakePurchases;
+    readonly nav: Navigator;
+    readonly saved: Progress[];
+    readonly redraws: Mock<() => void>;
+  }
+  const shop = (progress: Progress = freshProgress()): Shop => {
+    const fake = fakePurchases();
+    const saved: Progress[] = [];
+    const nav = createNavigator({
+      worlds: [world],
+      progress,
+      show: vi.fn(),
+      pickLanguage: vi.fn(),
+      saveProgress: (next) => saved.push(next),
+      openLink: vi.fn(),
+      year: () => YEAR,
+      purchases: fake.purchases,
+    });
+    const redraws = vi.fn<() => void>();
+    nav.onChange(redraws);
+    return { fake, nav, saved, redraws };
+  };
+  const intoArea = (nav: Navigator): void => {
+    for (const event of [{ type: 'settings' }, { type: 'gate' }] as const) nav.dispatch(event);
+    for (const digit of '1990') nav.dispatch({ type: 'digit', digit });
+    nav.dispatch({ type: 'submit' });
+  };
+  const intoKeys = async (setup: Shop): Promise<void> => {
+    intoArea(setup.nav);
+    setup.nav.dispatch({ type: 'keys' });
+    setup.fake.prices[0]?.resolve(PRICED);
+    await vi.waitFor(() => {
+      expect(setup.nav.state()).toMatchObject({ prices: { status: 'ready' } });
+    });
+  };
+  const settle = (): Promise<void> => new Promise((done) => setTimeout(done, 0));
+
+  it('asks Google Play for nothing until the keys screen opens', () => {
+    const { fake, nav } = shop();
+    intoArea(nav);
+    nav.dispatch({ type: 'back' });
+    expect(fake.log).toEqual([]);
+    intoArea(nav);
+    expect(fake.log).toEqual([]);
+    nav.dispatch({ type: 'keys' });
+    expect(fake.log).toEqual(['prices']);
+  });
+
+  it('asks for the prices again at every visit and keeps none after leaving', async () => {
+    const setup = shop();
+    await intoKeys(setup);
+    setup.nav.dispatch({ type: 'back' });
+    setup.nav.dispatch({ type: 'keys' });
+    expect(setup.fake.log).toEqual(['prices', 'prices']);
+    expect(setup.nav.state()).toMatchObject({ prices: { status: 'loading' } });
+  });
+
+  it('draws the screen again when the prices arrive', async () => {
+    const setup = shop();
+    await intoKeys(setup);
+    expect(setup.redraws).toHaveBeenCalled();
+  });
+
+  it('retries the prices only when they were unavailable', async () => {
+    const setup = shop();
+    intoArea(setup.nav);
+    setup.nav.dispatch({ type: 'keys' });
+    setup.fake.prices[0]?.resolve({ status: 'unavailable' });
+    await vi.waitFor(() => {
+      expect(setup.nav.state()).toMatchObject({ prices: { status: 'unavailable' } });
+    });
+    setup.nav.dispatch({ type: 'retryPrices' });
+    setup.nav.dispatch({ type: 'retryPrices' });
+    expect(setup.fake.log).toEqual(['prices', 'prices']);
+  });
+
+  it('adds the bought pack to the progress and saves it, with no message', async () => {
+    const setup = shop();
+    await intoKeys(setup);
+    setup.nav.dispatch({ type: 'buy', packId: 'keys_1' });
+    expect(setup.nav.state()).toMatchObject({ busy: true });
+    setup.fake.buy[0]?.resolve({ status: 'purchased', packId: 'keys_1' });
+    await settle();
+    expect(setup.nav.progress().packs).toEqual(['keys_1']);
+    expect(setup.saved.at(-1)?.packs).toEqual(['keys_1']);
+    expect(setup.nav.state()).toMatchObject({ busy: false });
+    expect(setup.nav.state()).not.toHaveProperty('message');
+    expect(setup.fake.log).toEqual(['prices', 'buy:keys_1']);
+  });
+
+  it('starts one purchase however many times the button is tapped', async () => {
+    const setup = shop();
+    await intoKeys(setup);
+    setup.nav.dispatch({ type: 'buy', packId: 'keys_1' });
+    expect(setup.nav.dispatch({ type: 'buy', packId: 'keys_1' })).toBe(false);
+    expect(setup.nav.dispatch({ type: 'restore' })).toBe(false);
+    expect(setup.fake.log).toEqual(['prices', 'buy:keys_1']);
+  });
+
+  it('applies a finished purchase to the progress as it is by then, also after the player left', async () => {
+    const setup = shop();
+    await intoKeys(setup);
+    setup.nav.dispatch({ type: 'buy', packId: 'keys_1' });
+    setup.nav.dispatch({ type: 'back' });
+    setup.nav.dispatch({ type: 'back' });
+    setup.nav.setProgress({ ...setup.nav.progress(), rewards: ['skin:other'] });
+    setup.fake.buy[0]?.resolve({ status: 'purchased', packId: 'keys_1' });
+    await settle();
+    expect(setup.nav.progress()).toMatchObject({ packs: ['keys_1'], rewards: ['skin:other'] });
+    expect(setup.saved.at(-1)).toMatchObject({ packs: ['keys_1'], rewards: ['skin:other'] });
+    expect(setup.nav.state()).toEqual({ screen: 'settings', confirmingReset: false });
+  });
+
+  it('keeps the buttons shut when the screen is opened again while a purchase is still open', async () => {
+    const setup = shop();
+    await intoKeys(setup);
+    setup.nav.dispatch({ type: 'buy', packId: 'keys_1' });
+    setup.nav.dispatch({ type: 'back' });
+    setup.nav.dispatch({ type: 'keys' });
+    expect(setup.nav.state()).toMatchObject({ busy: true });
+    setup.fake.buy[0]?.resolve({ status: 'cancelled' });
+    await settle();
+    expect(setup.nav.state()).toMatchObject({ busy: false });
+  });
+
+  it.each([
+    ['pending', 'keys.pending', true],
+    ['failed', 'keys.failed', true],
+    ['unavailable', 'keys.offline', false],
+    ['cancelled', undefined, false],
+  ] as const)('after a %s purchase shows %s and syncs once more: %s', async (status, message, follows) => {
+    const setup = shop();
+    await intoKeys(setup);
+    setup.nav.dispatch({ type: 'buy', packId: 'keys_1' });
+    setup.fake.buy[0]?.resolve({ status });
+    await settle();
+    expect(setup.nav.progress().packs).toEqual([]);
+    expect(setup.nav.state()).toMatchObject({ busy: false, ...(message && { message }) });
+    if (!message) expect(setup.nav.state()).not.toHaveProperty('message');
+    expect(setup.fake.log).toEqual(follows ? ['prices', 'buy:keys_1', 'sync'] : ['prices', 'buy:keys_1']);
+  });
+
+  it('takes the pack of the follow-up sync without a word', async () => {
+    const setup = shop();
+    await intoKeys(setup);
+    setup.nav.dispatch({ type: 'buy', packId: 'keys_1' });
+    setup.fake.buy[0]?.resolve({ status: 'pending' });
+    await settle();
+    setup.fake.sync[0]?.resolve({ status: 'synced', packs: ['keys_1'] });
+    await settle();
+    expect(setup.nav.progress().packs).toEqual(['keys_1']);
+    expect(setup.nav.state()).toMatchObject({ message: 'keys.pending' });
+    expect(setup.fake.log.filter((call) => call === 'sync')).toHaveLength(1);
+  });
+
+  it('restores: found, not found and unreachable each say their own thing', async () => {
+    const found = shop();
+    await intoKeys(found);
+    found.nav.dispatch({ type: 'restore' });
+    found.fake.sync[0]?.resolve({ status: 'synced', packs: ['keys_3'] });
+    await settle();
+    expect(found.nav.progress().packs).toEqual(['keys_3']);
+    expect(found.nav.state()).toMatchObject({ busy: false, message: 'keys.restored' });
+
+    const none = shop({ ...freshProgress(), packs: ['keys_1'] });
+    await intoKeys(none);
+    none.nav.dispatch({ type: 'restore' });
+    none.fake.sync[0]?.resolve({ status: 'synced', packs: [] });
+    await settle();
+    expect(none.nav.progress().packs).toEqual([]);
+    expect(none.nav.state()).toMatchObject({ message: 'keys.notFound' });
+
+    const off = shop({ ...freshProgress(), packs: ['keys_1'] });
+    await intoKeys(off);
+    off.nav.dispatch({ type: 'restore' });
+    off.fake.sync[0]?.resolve({ status: 'unavailable' });
+    await settle();
+    expect(off.nav.progress().packs).toEqual(['keys_1']);
+    expect(off.nav.state()).toMatchObject({ message: 'keys.offline' });
+    expect(off.saved).toEqual([]);
+  });
+
+  it('syncs in the background without a message, takes the packs Play lists and saves them', async () => {
+    const setup = shop({ ...freshProgress(), rewards: ['skin:x'] });
+    const syncing = setup.nav.sync();
+    setup.fake.sync[0]?.resolve({ status: 'synced', packs: ['keys_1', 'unknown_pack'] });
+    await syncing;
+    expect(setup.nav.progress()).toMatchObject({ packs: ['keys_1'], rewards: ['skin:x'] });
+    expect(setup.saved).toHaveLength(1);
+    expect(setup.nav.state()).toEqual({ screen: 'home' });
+  });
+
+  it('takes a refund away at the next sync and saves nothing when nothing changed', async () => {
+    const setup = shop({ ...freshProgress(), packs: ['keys_3'] });
+    const same = setup.nav.sync();
+    setup.fake.sync[0]?.resolve({ status: 'synced', packs: ['keys_3'] });
+    await same;
+    expect(setup.saved).toEqual([]);
+    const refunded = setup.nav.sync();
+    setup.fake.sync[1]?.resolve({ status: 'synced', packs: [] });
+    await refunded;
+    expect(setup.nav.progress().packs).toEqual([]);
+    expect(setup.saved).toHaveLength(1);
+  });
+
+  it('changes nothing when Play cannot be reached, and applies a sync to the progress of the moment', async () => {
+    const setup = shop({ ...freshProgress(), packs: ['keys_1'] });
+    const lost = setup.nav.sync();
+    setup.fake.sync[0]?.resolve({ status: 'unavailable' });
+    await lost;
+    expect(setup.nav.progress().packs).toEqual(['keys_1']);
+    expect(setup.saved).toEqual([]);
+    const late = setup.nav.sync();
+    setup.nav.setProgress({ ...setup.nav.progress(), rewards: ['skin:y'] });
+    setup.fake.sync[1]?.resolve({ status: 'synced', packs: ['keys_1', 'keys_3'] });
+    await late;
+    expect(setup.nav.progress()).toMatchObject({ packs: ['keys_1', 'keys_3'], rewards: ['skin:y'] });
+  });
+
+  it('keeps the buttons shut and the pack unlisted when a sync fails or lands while the Play sheet is open', async () => {
+    const setup = shop();
+    await intoKeys(setup);
+    setup.nav.dispatch({ type: 'buy', packId: 'keys_1' });
+    const resumed = setup.nav.sync();
+    expect(setup.nav.dispatch({ type: 'restore' })).toBe(false);
+    setup.fake.sync[0]?.resolve({ status: 'unavailable' });
+    await resumed;
+    expect(setup.nav.state()).toMatchObject({ busy: true });
+    expect(setup.nav.progress().packs).toEqual([]);
+    setup.fake.buy[0]?.resolve({ status: 'purchased', packId: 'keys_1' });
+    await settle();
+    expect(setup.nav.progress().packs).toEqual(['keys_1']);
+    expect(setup.nav.state()).toMatchObject({ busy: false });
+    expect(setup.saved).toHaveLength(1);
+  });
+
+  it('does not lose a bought pack to a sync whose answer predates the purchase', async () => {
+    const setup = shop();
+    await intoKeys(setup);
+    setup.nav.dispatch({ type: 'buy', packId: 'keys_1' });
+    setup.fake.buy[0]?.resolve({ status: 'purchased', packId: 'keys_1' });
+    await settle();
+    const later = setup.nav.sync();
+    setup.fake.sync[0]?.resolve({ status: 'synced', packs: ['keys_1'] });
+    await later;
+    expect(setup.nav.progress().packs).toEqual(['keys_1']);
+  });
+
+  it('starts a new restore after the first one has ended with an unknown failure', async () => {
+    const setup = shop();
+    await intoKeys(setup);
+    setup.nav.dispatch({ type: 'restore' });
+    setup.fake.sync[0]?.resolve({ status: 'unavailable' });
+    await settle();
+    expect(setup.nav.dispatch({ type: 'restore' })).toBe(true);
+    expect(setup.fake.log.filter((call) => call === 'sync')).toHaveLength(2);
   });
 });

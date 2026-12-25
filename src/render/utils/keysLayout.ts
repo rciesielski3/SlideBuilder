@@ -1,0 +1,193 @@
+import type { Point } from '../../core';
+import type { Insets } from '../../platform/safeArea';
+import { MIN_TARGET, type HeaderLayout, type Rect } from './layout';
+import { panelLayout } from './settingsLayout';
+import { UI } from '../theme';
+import type { Size } from './view';
+
+const LINE_HEIGHT = 1.35;
+// a card line is at most this many em wide for the longest name ("Wszystkie rzeczy*"), measured in Nunito 900
+const LONGEST_NAME_EM = 8.9;
+const NAME_MARGIN = 16;
+// a button's lip hangs this far under it, so what stands below needs at least this and a little more
+const BELOW = UI.lip + 2;
+const CARD = { top: 5, bottom: BELOW, gap: 3, icons: 40, minIcons: 34 } as const;
+const COUNT = 3;
+const NOTE_LINES = 2;
+
+interface Spec {
+  readonly pad: number;
+  readonly side: number;
+  readonly gap: number;
+  readonly cardGap: number;
+  readonly lead: number;
+  readonly left: number;
+  readonly name: number;
+  readonly reason: number;
+  readonly note: number;
+  readonly message: number;
+  readonly button: number;
+  readonly buttonWidth: number;
+}
+
+const SPEC = {
+  roomy: {
+    pad: 10,
+    side: 12,
+    gap: 6,
+    cardGap: 8,
+    lead: 17,
+    left: 14,
+    name: 17,
+    reason: 13,
+    note: 13,
+    message: 14,
+    button: 16,
+    buttonWidth: 150,
+  },
+  tight: {
+    pad: 4,
+    side: 8,
+    gap: 3,
+    cardGap: 6,
+    lead: 16,
+    left: 13,
+    name: 14,
+    reason: 12,
+    note: 11,
+    message: 12,
+    button: 14,
+    buttonWidth: 104,
+  },
+} as const satisfies Record<string, Spec>;
+
+export interface KeyCardLayout {
+  readonly rect: Rect;
+  /** The room for the keys' drawing, when the card is tall enough for it. */
+  readonly art?: Rect;
+  readonly name: Rect;
+  readonly nameSize: number;
+  /** Where the price or the word Owned stands, or, on a card that cannot be bought, the reason. */
+  readonly lower: Rect;
+  readonly button: Rect;
+}
+
+export interface KeysLayout {
+  readonly header: HeaderLayout;
+  readonly panel: Rect;
+  readonly density: keyof typeof SPEC;
+  readonly sizes: Spec;
+  readonly lead: Rect;
+  readonly left: Rect;
+  readonly cards: readonly KeyCardLayout[];
+  /** The room of the message line; it ends before the buttons beside it. */
+  readonly message: Rect;
+  readonly retry: Rect;
+  readonly restore: Rect;
+  readonly notes: Rect;
+  readonly noteLines: number;
+}
+
+const rowHeight = (size: number, lines = 1): number => size * LINE_HEIGHT * lines;
+
+const specHeights = (spec: Spec): { readonly fixed: number; readonly card: number } => ({
+  fixed:
+    spec.pad +
+    rowHeight(spec.lead) +
+    rowHeight(spec.left) +
+    spec.gap +
+    BELOW +
+    MIN_TARGET +
+    BELOW +
+    rowHeight(spec.note, NOTE_LINES) +
+    spec.pad,
+  card: CARD.top + rowHeight(spec.name) + CARD.gap + MIN_TARGET + CARD.bottom,
+});
+
+export const keysLayout = (screen: Size, safeArea: Insets, withRetry: boolean): KeysLayout => {
+  const base = panelLayout(screen, safeArea);
+  const { panel: room } = base;
+  const roomy = specHeights(SPEC.roomy);
+  const density = room.height >= roomy.fixed + roomy.card + CARD.minIcons ? 'roomy' : 'tight';
+  const spec: Spec = SPEC[density];
+  const { fixed, card: cardBase } = specHeights(spec);
+  const cardHeight = Math.min(room.height - fixed, cardBase + CARD.icons);
+  const height = fixed + cardHeight;
+  const panel = { ...room, height };
+  const right = panel.x + panel.width;
+  // the counter ends where the panel does, not at the screen's safe edge
+  const total = { ...base.header.total, x: right - base.header.total.width };
+  const header = {
+    ...base.header,
+    total,
+    title: { ...base.header.title, width: total.x - 8 - base.header.title.x },
+  };
+  const row = (y: number, h: number): Rect => ({ x: panel.x, y, width: panel.width, height: h });
+  const lead = row(panel.y + spec.pad, rowHeight(spec.lead));
+  const left = row(lead.y + lead.height, rowHeight(spec.left));
+  const cardsTop = left.y + left.height + spec.gap;
+  const innerWidth = panel.width - 2 * spec.side;
+  const cardWidth = (innerWidth - (COUNT - 1) * spec.cardGap) / COUNT;
+  const nameSize = Math.min(spec.name, Math.floor((cardWidth - NAME_MARGIN) / LONGEST_NAME_EM));
+  const extra = cardHeight - cardBase;
+  const iconsHeight = extra >= CARD.minIcons ? Math.min(extra, CARD.icons) : 0;
+  const cards = Array.from({ length: COUNT }, (_, i): KeyCardLayout => {
+    const rect = {
+      x: panel.x + spec.side + i * (cardWidth + spec.cardGap),
+      y: cardsTop,
+      width: cardWidth,
+      height: cardHeight,
+    };
+    const artTop = rect.y + CARD.top;
+    const nameTop = artTop + iconsHeight;
+    const nameHeight = rowHeight(nameSize);
+    const lowerTop = nameTop + nameHeight + CARD.gap;
+    const button = {
+      x: rect.x + 8,
+      y: rect.y + cardHeight - CARD.bottom - MIN_TARGET,
+      width: cardWidth - 16,
+      height: MIN_TARGET,
+    };
+    return {
+      rect,
+      ...(iconsHeight > 0 && { art: { x: rect.x, y: artTop, width: cardWidth, height: iconsHeight } }),
+      name: { x: rect.x, y: nameTop, width: cardWidth, height: nameHeight },
+      nameSize,
+      lower: {
+        x: rect.x + 8,
+        y: lowerTop,
+        width: cardWidth - 16,
+        height: rect.y + cardHeight - CARD.bottom - lowerTop,
+      },
+      button,
+    };
+  });
+  const statusTop = cardsTop + cardHeight + BELOW;
+  const buttonY = statusTop;
+  const restore = { x: right - spec.side - spec.buttonWidth, y: buttonY, width: spec.buttonWidth, height: MIN_TARGET };
+  const retry = { ...restore, x: restore.x - spec.cardGap - spec.buttonWidth };
+  const messageEnd = (withRetry ? retry.x : restore.x) - spec.cardGap;
+  return {
+    header,
+    panel,
+    density,
+    sizes: spec,
+    lead,
+    left,
+    cards,
+    message: { x: panel.x, y: statusTop, width: messageEnd - panel.x, height: MIN_TARGET },
+    retry,
+    restore,
+    notes: row(statusTop + MIN_TARGET + BELOW, rowHeight(spec.note, NOTE_LINES)),
+    noteLines: NOTE_LINES,
+  };
+};
+
+export const keyArtAt = (art: Rect, count: number): Point[] => {
+  const middle = { x: art.x + art.width / 2, y: art.y + art.height / 2 };
+  const pitch = count === 1 ? 0 : count === 3 ? 18 : 15;
+  return Array.from({ length: count }, (_, i) => ({
+    x: middle.x + (i - (count - 1) / 2) * pitch,
+    y: middle.y + (i % 2 === 0 ? 3 : -3),
+  }));
+};

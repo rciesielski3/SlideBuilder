@@ -1,12 +1,16 @@
 import * as Phaser from 'phaser';
 import './fonts.css';
 import { lockLandscape } from './platform/orientation';
+import { onAppResume } from './platform/appResume';
 import { registerBackToExit } from './platform/backButton';
+import { createPurchases } from './platform/purchases';
 import { createProgressStore } from './platform/progressStore';
 import { openExternal } from './platform/externalLinks';
 import { createSettingsStore } from './platform/settingsStore';
+import { samePacks } from './core';
 import { TEASER } from './content/teaser';
 import { WORLDS } from './content/worlds';
+import { debugPurchases } from './render/debugState';
 import { MenuScene } from './render/scenes/MenuScene';
 import { HINT_EVENT, RideScene } from './render/scenes/RideScene';
 import { createNavigator } from './render/utils/navigator';
@@ -43,7 +47,10 @@ const boot = async (): Promise<void> => {
       openExternal(link);
     },
     year: () => new Date().getFullYear(),
+    purchases: debugPurchases() ?? createPurchases(),
   });
+  void nav.sync();
+  onAppResume(() => void nav.sync());
   const host = document.getElementById('game');
   if (!host) throw new Error('#game is missing');
   const ratio = pixelRatio(window.devicePixelRatio, window.screen);
@@ -62,8 +69,11 @@ const boot = async (): Promise<void> => {
         worlds: WORLDS,
         progress,
         save: (next): Promise<void> => {
-          nav.setProgress(next);
-          return store.save(next);
+          // a sync that finished during the ride knows the packs better than the snapshot the ride started from
+          const current = nav.progress();
+          const saved = samePacks(next, current) ? next : { ...next, packs: current.packs };
+          nav.setProgress(saved);
+          return store.save(saved);
         },
         launch: nav.launch,
         onExitLevel: (): void => void nav.dispatch({ type: 'back' }),

@@ -1,7 +1,10 @@
 import {
+  addPack,
   equipHairColour,
   equipSkin,
+  replaceKnownPacks,
   resetProgress,
+  samePacks,
   unlockSkin,
   type LevelRef,
   type Progress,
@@ -9,8 +12,10 @@ import {
 } from '../../core';
 import { CATALOGUE } from '../../content/skins';
 import type { ExternalLink } from '../../platform/externalLinks';
+import type { Purchases, SyncOutcome } from '../../platform/purchases';
 import type { Locale } from '../locale';
-import { effectOf, HOME, reduceMenu, type MenuEvent, type MenuState } from './menuFlow';
+import { effectOf, HOME, reduceMenu, shopEffect, type MenuEvent, type MenuState } from './menuFlow';
+import { needsFollowUp } from './shop';
 
 export type SceneKey = 'menu' | 'ride';
 
@@ -27,6 +32,10 @@ export interface Navigator {
   readonly launch: () => Launch | undefined;
   /** Returns whether the menu has to be drawn again. */
   readonly dispatch: (event: MenuEvent) => boolean;
+  /** Takes over what Google Play says is owned, without a word to the player; never rejects. */
+  readonly sync: () => Promise<void>;
+  /** Called after work that finished later changed what the menu shows; returns how to stop listening. */
+  readonly onChange: (listener: () => void) => () => void;
 }
 
 export interface NavigatorDeps {
@@ -37,6 +46,7 @@ export interface NavigatorDeps {
   readonly saveProgress: (progress: Progress) => void;
   readonly openLink: (link: ExternalLink) => void;
   readonly year: () => number;
+  readonly purchases: Purchases;
 }
 
 const sceneOf = (state: MenuState): SceneKey => (state.screen === 'level' ? 'ride' : 'menu');
@@ -49,10 +59,71 @@ export const createNavigator = ({
   saveProgress,
   openLink,
   year,
+  purchases,
 }: NavigatorDeps): Navigator => {
   let state: MenuState = HOME;
   let progress = initial;
+  // buy and restore calls still unanswered, also those of a keys screen the player has left
+  let inFlight = 0;
+  const listeners = new Set<() => void>();
+
+  const changed = (): void => {
+    for (const listener of listeners) listener();
+  };
+
+  // a result may arrive after the player left the keys screen, so it is applied to the progress as it is by then
+  const takePacks = (outcome: SyncOutcome): void => {
+    if (outcome.status !== 'synced') return;
+    const next = replaceKnownPacks(progress, outcome.packs);
+    if (samePacks(next, progress)) return;
+    progress = next;
+    saveProgress(progress);
+  };
+
+  const sync = async (): Promise<void> => {
+    takePacks(await purchases.sync());
+    changed();
+  };
+
+  const settle = (event: MenuEvent): void => {
+    state = reduceMenu(state, event, worlds, progress, year());
+    changed();
+  };
+
+  const carryOut = (effect: 'prices' | 'buy' | 'restore', event: MenuEvent): void => {
+    if (effect === 'prices') {
+      void purchases.prices().then((outcome) => {
+        settle({ type: 'pricesLoaded', outcome });
+      });
+      return;
+    }
+    inFlight++;
+    if (effect === 'restore') {
+      void purchases.sync().then((outcome) => {
+        inFlight--;
+        takePacks(outcome);
+        settle({ type: 'restored', outcome });
+      });
+      return;
+    }
+    if (event.type !== 'buy') return;
+    void purchases.buy(event.packId).then((outcome) => {
+      inFlight--;
+      if (outcome.status === 'purchased') {
+        progress = addPack(progress, outcome.packId);
+        saveProgress(progress);
+      }
+      settle({ type: 'bought', outcome });
+      if (needsFollowUp(outcome)) void sync();
+    });
+  };
+
   return {
+    sync,
+    onChange: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
     state: () => state,
     scene: () => sceneOf(state),
     progress: () => progress,
@@ -61,6 +132,7 @@ export const createNavigator = ({
     },
     launch: (): Launch | undefined => (state.screen === 'level' ? { ref: state.ref, progress } : undefined),
     dispatch: (event): boolean => {
+      if ((event.type === 'buy' || event.type === 'restore') && inFlight > 0) return false;
       const effect = effectOf(state, event);
       const next = reduceMenu(state, event, worlds, progress, year());
       if (event.type === 'language' && effect === 'language') pickLanguage(event.locale);
@@ -88,9 +160,15 @@ export const createNavigator = ({
           saveProgress(progress);
         }
       }
+      const shop = shopEffect(state, next, event);
       if (next === state) return effect !== undefined;
       const previous = sceneOf(state);
       state = next;
+      if (shop) {
+        // coming back to the screen while an earlier purchase is still open keeps its buttons shut
+        if (shop === 'prices' && inFlight > 0) state = reduceMenu(state, { type: 'working' }, worlds, progress, year());
+        carryOut(shop, event);
+      }
       if (sceneOf(next) !== previous) show(sceneOf(next), previous);
       return true;
     },

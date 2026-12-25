@@ -73,6 +73,7 @@ export class MenuScene extends Phaser.Scene {
   private hint: Phaser.GameObjects.Text | undefined;
   private hintTimer: Phaser.Time.TimerEvent | undefined;
   private pressed: string | undefined;
+  private stopListening: (() => void) | undefined;
   private pool: Phaser.GameObjects.Text[] = [];
   private dialogPool: Phaser.GameObjects.Text[] = [];
   private previews = new Map<string, Phaser.GameObjects.Image>();
@@ -115,7 +116,13 @@ export class MenuScene extends Phaser.Scene {
     // a lost WebGL context wipes the baked sheet; Phaser restores canvas textures but not dynamic ones
     this.game.renderer.on(Phaser.Renderer.Events.RESTORE_WEBGL, this.handleResize);
     this.game.events.on(HINT_EVENT, this.showHint);
+    // prices, purchases and syncs finish after the tap that asked for them
+    this.stopListening = this.deps.nav.onChange(() => {
+      if (this.deps.nav.scene() === 'menu') this.render();
+    });
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.stopListening?.();
+      this.stopListening = undefined;
       this.input.off('pointerdown', this.handlePress);
       this.input.off('pointerup', this.handleTap);
       this.scale.off('resize', this.handleResize);

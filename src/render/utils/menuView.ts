@@ -18,6 +18,7 @@ import { afterStar, buttonItem, centre, centred, rowBox } from '../ui/items';
 import { screenHeader } from '../ui/screen';
 import type { IconSpec, MenuItem, MenuLayer, MenuView, TextSpec } from '../ui/types';
 import { gearRect, lookRect } from './settingsLayout';
+import { keysView } from './keysView';
 import { lookView, unlockDialog } from './lookView';
 import { aboutView, adultsView, gateDialog, pageView, resetDialog, settingsView } from './settingsView';
 import { homeLayout, levelSelectLayout, worldMapLayout, type MenuGridLayout, type Rect } from './layout';
@@ -381,6 +382,8 @@ export const menuView = (
       };
     case 'adults':
       return view(adultsView(screen, safe));
+    case 'keys':
+      return view(keysView(state, progress, worlds, screen, safe));
     case 'look': {
       const dialog = state.unlocking && unlockDialog(state.unlocking, screen, safe, progress, worlds);
       return { ...view(lookView(state.tab, screen, safe, progress, worlds)), ...(dialog && { dialog }) };

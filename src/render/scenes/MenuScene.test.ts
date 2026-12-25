@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { freshProgress, type Progress, type WorldDef } from '../../core';
 import { publishState } from '../debugState';
-import { TEST_WORLD } from '../testFixtures';
+import { fakePurchases, TEST_WORLD } from '../testFixtures';
 import { menuView } from '../utils/menuView';
 import { createNavigator, type Navigator } from '../utils/navigator';
 import { TAP_SLOP_PX } from '../utils/tap';
@@ -82,6 +82,7 @@ const setup = (): { scene: MenuScene; nav: Navigator; show: ReturnType<typeof vi
     saveProgress: vi.fn(),
     openLink: vi.fn(),
     year: () => 2026,
+    purchases: fakePurchases().purchases,
   });
   return { scene: new MenuScene({ worlds: [TEST_WORLD], nav }), nav, show };
 };
@@ -260,6 +261,7 @@ describe('menu scene density', () => {
         saveProgress: vi.fn(),
         openLink: vi.fn(),
         year: () => 2026,
+        purchases: fakePurchases().purchases,
       });
       const scene = new MenuScene({ worlds: worldsOf, nav, teaser: { id: 'w3', theme: 'winter' } });
       create(1, scene);

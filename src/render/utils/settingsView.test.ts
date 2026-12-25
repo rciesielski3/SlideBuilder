@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { freshProgress, type Progress } from '../../core';
 import { setLocale, type Locale } from '../locale';
-import { TEST_WORLD } from '../testFixtures';
+import { fakePurchases, TEST_WORLD } from '../testFixtures';
 import { UI } from '../theme';
 import { centre } from '../ui/items';
 import type { MenuItem, MenuView } from '../ui/types';
@@ -174,6 +174,7 @@ describe('every control on the way to the settings and on their screens', () => 
       saveProgress: vi.fn(),
       openLink: vi.fn(),
       year: () => 2026,
+      purchases: fakePurchases().purchases,
     });
     for (const event of path) nav.dispatch(event);
     return nav;
@@ -303,6 +304,7 @@ describe('gate view', () => {
       saveProgress: vi.fn(),
       openLink: vi.fn(),
       year: () => 2026,
+      purchases: fakePurchases().purchases,
     });
     for (const event of [{ type: 'settings' }, { type: 'gate' }] as const) nav.dispatch(event);
     for (const digit of '2020') nav.dispatch({ type: 'digit', digit });
@@ -314,15 +316,17 @@ describe('gate view', () => {
 });
 
 describe('grown-ups view', () => {
-  it('has two rows, each with the address written out, and opens only those two addresses', () => {
+  it('has the keys row first, then two rows with the address written out that open only those two addresses', () => {
     const view = viewOf({ screen: 'adults' });
     expect(view.base.items.filter((i) => i.event).map((i) => [i.id, i.event])).toEqual([
       ['back', { type: 'back' }],
+      ['keys', { type: 'keys' }],
       ['contact', { type: 'open', link: 'contact' }],
       ['privacy', { type: 'open', link: 'privacy' }],
     ]);
     expect(texts(view)).toEqual([
       'Dla dorosłych',
+      'Klucze',
       'Napisz do nas',
       'rciesielski.dev/contact',
       'Polityka prywatności w internecie',
@@ -330,8 +334,8 @@ describe('grown-ups view', () => {
     ]);
   });
 
-  it('has no keys, prices or rating row yet', () => {
-    expect(texts(viewOf({ screen: 'adults' })).join(' ')).not.toMatch(/klucz|key|zł|oceń|rate/i);
+  it('shows no price and no rating row', () => {
+    expect(texts(viewOf({ screen: 'adults' })).join(' ')).not.toMatch(/zł|oceń|rate/i);
   });
 
   it('is in English when the game is', () => {

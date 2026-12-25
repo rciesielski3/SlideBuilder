@@ -5,14 +5,13 @@ export const ALL_KEYS_PACK = 'keys_all';
 export const PACK_IDS: readonly string[] = [...Object.keys(PACK_KEYS), ALL_KEYS_PACK];
 
 // itemId and keyable are full reward keys as built by rewardKey ('skin:cap'), not bare ids from skins.json.
-export const keysAvailable = (progress: Progress): number => {
-  const bought = [...new Set(progress.packs)].reduce(
-    (sum, id) => sum + (Object.hasOwn(PACK_KEYS, id) ? (PACK_KEYS[id] ?? 0) : 0),
-    0,
-  );
-  const spent = new Set(progress.keyUnlocked.filter((id) => !progress.rewards.includes(id))).size;
-  return Math.max(0, bought - spent);
-};
+export const keysBought = (progress: Progress): number =>
+  [...new Set(progress.packs)].reduce((sum, id) => sum + (Object.hasOwn(PACK_KEYS, id) ? (PACK_KEYS[id] ?? 0) : 0), 0);
+
+export const keysSpent = (progress: Progress): number =>
+  new Set(progress.keyUnlocked.filter((id) => !progress.rewards.includes(id))).size;
+
+export const keysAvailable = (progress: Progress): number => Math.max(0, keysBought(progress) - keysSpent(progress));
 
 export const isOwned = (
   progress: Progress,
@@ -32,6 +31,9 @@ export const unlockWithKey = (progress: Progress, itemId: string, keyable: reado
 
 export const addPack = (progress: Progress, packId: string): Progress =>
   progress.packs.includes(packId) ? progress : { ...progress, packs: [...progress.packs, packId] };
+
+export const samePacks = (a: Progress, b: Progress): boolean =>
+  a.packs.length === b.packs.length && a.packs.every((id, i) => id === b.packs[i]);
 
 export const replaceKnownPacks = (progress: Progress, owned: readonly string[]): Progress => ({
   ...progress,

@@ -1,12 +1,17 @@
+import type { Purchases } from '../platform/purchases';
 import type { DebugState, MenuDebugState } from './debugTypes';
 
 declare global {
   interface Window {
     slideBuilder?: DebugState | MenuDebugState;
+    slideBuilderPurchases?: Purchases;
   }
 }
 
 const DEBUG = import.meta.env.DEV || import.meta.env.MODE === 'e2e';
+
+/** A fake Google Play the e2e specs plant before the app boots; production builds never look for one. */
+export const debugPurchases = (): Purchases | undefined => (DEBUG ? window.slideBuilderPurchases : undefined);
 
 export const publishState = (state: DebugState | MenuDebugState): void => {
   if (DEBUG) window.slideBuilder = state;

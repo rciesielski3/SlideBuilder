@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BackToExitOptions } from './platform/backButton';
+import type { SyncOutcome } from './platform/purchases';
 import type { Progress } from './core';
 import { HINT_EVENT } from './render/scenes/RideScene';
 import { STRINGS } from './render/strings';
@@ -15,6 +16,8 @@ const mocks = vi.hoisted(() => ({
 
   lockLandscape: vi.fn<() => Promise<void>>(),
   registerBackToExit: vi.fn<(options: BackToExitOptions) => () => void>(),
+  onAppResume: vi.fn<(callback: () => void) => () => void>(),
+  sync: vi.fn<() => Promise<SyncOutcome>>(),
   loadStoredProgress: vi.fn<() => Promise<{ progress: Progress; status: string }>>(),
   save: vi.fn<(progress: Progress) => Promise<void>>(),
   loadLocale: vi.fn<() => Promise<'pl' | 'en' | undefined>>(),
@@ -61,6 +64,10 @@ vi.mock('./fonts.css', () => ({}));
 vi.mock('./render/utils/fonts', () => ({ loadUiFonts: mocks.loadUiFonts }));
 vi.mock('./platform/orientation', () => ({ lockLandscape: mocks.lockLandscape }));
 vi.mock('./platform/backButton', () => ({ registerBackToExit: mocks.registerBackToExit }));
+vi.mock('./platform/appResume', () => ({ onAppResume: mocks.onAppResume }));
+vi.mock('./platform/purchases', () => ({
+  createPurchases: (): object => ({ sync: mocks.sync, buy: vi.fn(), prices: vi.fn() }),
+}));
 vi.mock('./platform/progressStore', () => ({
   createProgressStore: (): object => ({ loadStoredProgress: mocks.loadStoredProgress, save: mocks.save }),
 }));
@@ -111,6 +118,7 @@ beforeEach(async () => {
   mocks.save.mockResolvedValue();
   mocks.loadLocale.mockResolvedValue(undefined);
   mocks.saveLocale.mockResolvedValue();
+  mocks.sync.mockResolvedValue({ status: 'unavailable' });
   await import('./main');
   await vi.waitFor(() => {
     expect(mocks.registerBackToExit).toHaveBeenCalled();
@@ -336,5 +344,38 @@ describe('settings wiring', () => {
     const { default: pkg } = await import('../package.json');
     const [config] = mocks.createGame.mock.calls[0] as [{ scene: { deps: { version?: string } }[] }];
     expect(config.scene[0]?.deps.version).toBe(pkg.version);
+  });
+});
+
+describe('purchase wiring', () => {
+  it('syncs with Google Play once at start without waiting for the answer', () => {
+    expect(mocks.sync).toHaveBeenCalledTimes(1);
+  });
+
+  it('syncs again every time the app returns to the foreground', () => {
+    const [resume] = mocks.onAppResume.mock.calls[0] ?? [];
+    resume?.();
+    resume?.();
+    expect(mocks.sync).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps a pack found by a sync during a ride when the ride saves its own snapshot', async () => {
+    const { nav, ride } = wired();
+    startFirstLevel(nav);
+    const [resume] = mocks.onAppResume.mock.calls[0] ?? [];
+    mocks.sync.mockResolvedValue({ status: 'synced', packs: ['keys_1'] });
+    resume?.();
+    await vi.waitFor(() => {
+      expect(nav.progress().packs).toEqual(['keys_1']);
+    });
+    const launched = ride.launch()?.progress;
+    expect(launched).toBeDefined();
+    const next: Progress = {
+      ...stored,
+      levels: { ...stored.levels, 'w1-l02': { stars: 1, bestScore: 5, attempts: 1 } },
+    };
+    await ride.save(next);
+    expect(nav.progress()).toMatchObject({ packs: ['keys_1'], levels: next.levels });
+    expect(mocks.save).toHaveBeenLastCalledWith(expect.objectContaining({ packs: ['keys_1'], levels: next.levels }));
   });
 });

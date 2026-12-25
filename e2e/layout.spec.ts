@@ -4,7 +4,7 @@ import w2Json from '../src/content/worlds/w2.json' with { type: 'json' };
 import { MAX_PIECES } from '../src/core/draft';
 import type { Outcome } from '../src/core';
 import { parseWorld, type WorldDef } from '../src/core/levels';
-import { freshProgress } from '../src/core/progress';
+import { freshProgress, type Progress } from '../src/core/progress';
 import { setLocale, type Locale } from '../src/render/locale';
 import { STRINGS } from '../src/render/strings';
 import { FONT_FAMILY, TEXT_SIZE } from '../src/render/theme';
@@ -99,7 +99,8 @@ const measureAll = async (
       const linesOf: Record<string, string[]> = {};
       for (const [text, size, wrapWidth] of wrapRequests) {
         // Phaser's advanced wrap: a line that fits whole stays; otherwise each word spends its width plus a trailing
-        // space and the first that does not fit starts the next line. It splits at U+0020 only, so U+00A0 never breaks
+        // space and the first that does not fit starts the next line. It splits at U+0020 only, so U+00A0 never breaks,
+        // and a first word wider than the line is cut mid-word
         const lines: string[] = [];
         let rest = text.replace(/ +/g, ' ').trim();
         while (rest.length > 0) {
@@ -116,7 +117,19 @@ const measureAll = async (
             room -= spent;
             taken++;
           }
-          taken = Math.max(1, taken);
+          if (taken === 0) {
+            // a first word wider than the line is cut mid-word, as Phaser shaves letters off it until the rest fits
+            const word = words[0] ?? '';
+            let piece = `${word} `;
+            while (piece.length > 0) {
+              piece = piece.slice(0, -1);
+              if (measure(piece, size) <= wrapWidth) break;
+            }
+            if (piece.length === 0) throw new Error(`wrap width ${String(wrapWidth)} is below one letter`);
+            lines.push(piece);
+            rest = [word.slice(piece.length), ...words.slice(1)].join(' ').trim();
+            continue;
+          }
           lines.push(words.slice(0, taken).join(' '));
           rest = words.slice(taken).join(' ');
         }
@@ -422,9 +435,19 @@ test.describe('unlock dialog', () => {
         expect(dialogs.length).toBeGreaterThan(0);
         const specs = dialogs.flatMap(({ layer }) => layerTexts(layer));
         const wraps = (spec: TextSpec): boolean => spec.maxLines > 1 && spec.wrapWidth !== undefined;
+        const whereOf = (skin: string): string => {
+          const source = skinSource(allWorlds, skin);
+          const world = allWorlds.find((w) => w.id === source?.worldId);
+          if (!source || !world) throw new Error(`${skin} has no source`);
+          return `${STRINGS.worldName(world)} ${String(source.levelIndex + 1)}`.replaceAll(' ', '\u00a0');
+        };
+        const wheres = dialogs.flatMap(({ skin, layer }): WidthRequest[] => {
+          const size = layer.texts[1]?.size;
+          return size === undefined || !skinSource(allWorlds, skin) ? [] : [[whereOf(skin), size]];
+        });
         const metrics = await measureAll(
           page,
-          specs.filter((spec) => !wraps(spec)).map((spec): WidthRequest => [spec.text, spec.size]),
+          [...specs.filter((spec) => !wraps(spec)).map((spec): WidthRequest => [spec.text, spec.size]), ...wheres],
           specs.filter(wraps).map((spec): WrapRequest => [spec.text, spec.size, spec.wrapWidth ?? 0]),
         );
         const textRect = (spec: TextSpec): Rect => {
@@ -447,12 +470,13 @@ test.describe('unlock dialog', () => {
           const who = `${skin} ${label}`;
           const card = layer.dialog;
           if (!card) throw new Error('no dialog');
-          const source = skinSource(allWorlds, skin);
-          const world = allWorlds.find((w) => w.id === source?.worldId);
-          if (!source || !world) throw new Error(`${skin} has no source`);
-          const where = `${STRINGS.worldName(world)} ${String(source.levelIndex + 1)}`.replaceAll(' ', '\u00a0');
+          const where = whereOf(skin);
           const [levelText, keyText] = layer.texts.slice(1);
           if (!levelText) throw new Error('no level line');
+          expect(
+            metrics.width(where, levelText.size),
+            `${who} ${where} fits the wrap width, so Phaser does not cut it mid-word`,
+          ).toBeLessThanOrEqual(levelText.wrapWidth ?? 0);
           expect(
             metrics.lines(levelText.text, levelText.size, levelText.wrapWidth ?? 0).some((row) => row.endsWith(where)),
             `${who} ${where} on one line`,
@@ -565,6 +589,234 @@ test.describe('key counter', () => {
           expect(total.rect.x + total.rect.width, `${counter} not past the panel`).toBeLessThanOrEqual(
             panelRight + 0.01,
           );
+        }
+      });
+    }
+  }
+});
+
+test.describe('wrap helper', () => {
+  test('cuts a joined string that is wider than the line mid-word, so an over-wide one cannot pass as whole', async ({
+    page,
+  }) => {
+    const where = 'Plac\u00a0zabaw\u00a03';
+    const metrics = await measureAll(page, [[where, 18]], [[`Ukończ poziom ${where}`, 18, 60]]);
+    const lines = metrics.lines(`Ukończ poziom ${where}`, 18, 60);
+    expect(metrics.width(where, 18)).toBeGreaterThan(60);
+    expect(lines.some((line) => line.endsWith(where))).toBe(false);
+    expect(lines.length).toBeGreaterThan(2);
+    expect(lines.join('').replaceAll(' ', '')).toBe(`Ukończpoziom${where}`.replaceAll(' ', ''));
+  });
+});
+
+const ALL_REWARDS = ['skin:cap', 'skin:hoodie', 'skin:ponytail', 'skin:explorer-hat', 'skin:emo', 'skin:bald'];
+const keysProgresses: readonly (readonly [string, Progress])[] = [
+  ['fresh', freshProgress()],
+  ['1 key owned', { ...freshProgress(), packs: ['keys_1'] }],
+  ['4 keys owned', { ...freshProgress(), packs: ['keys_1', 'keys_3'] }],
+  ['refunded', { ...freshProgress(), keyUnlocked: ['skin:cap'] }],
+  ['refunded with a pack', { ...freshProgress(), packs: ['keys_1'], keyUnlocked: ['skin:cap', 'skin:emo'] }],
+  ['two things left', { ...freshProgress(), rewards: ALL_REWARDS.slice(0, 4) }],
+  ['keys cover the rest', { ...freshProgress(), packs: ['keys_1', 'keys_3'], rewards: ALL_REWARDS.slice(0, 2) }],
+  ['nothing left', { ...freshProgress(), rewards: ALL_REWARDS }],
+  ['every item owned', { ...freshProgress(), packs: ['keys_all'] }],
+];
+// what Google Play sends: the currency symbol before or after, thousands separators, a wide currency code
+const PRICE_SETS: readonly Record<string, string>[] = [
+  { keys_1: '4,99 zł', keys_3: '9,99 zł', keys_all: '19,99 zł' },
+  { keys_1: 'US$4.99', keys_3: 'US$9.99', keys_all: 'US$19.99' },
+  { keys_1: '€4.99', keys_3: '€9.99', keys_all: '€19.99' },
+  { keys_1: 'CHF 4.00', keys_3: 'CHF 9.00', keys_all: 'CHF 19.00' },
+  { keys_1: '₹49.00', keys_3: '₹249.00', keys_all: '₹449.00' },
+  { keys_1: '1 999,99 ¥', keys_3: '12 999,99 ¥', keys_all: '129 999,99 ¥' },
+];
+const MESSAGES = ['keys.pending', 'keys.offline', 'keys.failed', 'keys.restored', 'keys.notFound'] as const;
+
+const keyCases = (): readonly { readonly label: string; readonly state: MenuState; readonly progress: Progress }[] =>
+  keysProgresses.flatMap(([name, progress]) => {
+    const ready = (prices: Record<string, string>, extra: Partial<MenuState & { screen: 'keys' }> = {}): MenuState => ({
+      screen: 'keys',
+      prices: { status: 'ready', prices },
+      busy: false,
+      ...extra,
+    });
+    const waiting = (
+      status: 'loading' | 'unavailable',
+      busy: boolean,
+      message?: (typeof MESSAGES)[number],
+    ): MenuState => ({ screen: 'keys', prices: { status }, busy, ...(message && { message }) });
+    return [
+      ...PRICE_SETS.map((prices, i) => ({ label: `${name}, prices ${String(i)}`, state: ready(prices), progress })),
+      { label: `${name}, busy`, state: ready(PRICE_SETS[0] ?? {}, { busy: true }), progress },
+      { label: `${name}, partial prices`, state: ready({ keys_3: '9,99 zł' }), progress },
+      ...(['loading', 'unavailable'] as const).flatMap((status) => [
+        {
+          label: `${name}, ${status}`,
+          state: waiting(status, false),
+          progress,
+        },
+        {
+          label: `${name}, ${status}, busy`,
+          state: waiting(status, true),
+          progress,
+        },
+      ]),
+      ...MESSAGES.flatMap((message) =>
+        [PRICE_SETS[2] ?? {}].map((prices) => ({
+          label: `${name}, ${message}`,
+          state: ready(prices, { message }),
+          progress,
+        })),
+      ),
+      // a purchase needs the prices, so only what a restore says can meet an unavailable price list
+      ...(['keys.offline', 'keys.restored', 'keys.notFound'] as const).map((message) => ({
+        label: `${name}, ${message}, unavailable`,
+        state: waiting('unavailable', false, message),
+        progress,
+      })),
+    ];
+  });
+
+const KEY_HALF_HEIGHT = 14;
+
+test.describe('keys screen', () => {
+  for (const { name, size, insets } of screenVariants) {
+    for (const locale of LOCALES) {
+      test(`keeps every ${locale} text, button and key apart and inside its card or panel on ${name}`, async ({
+        page,
+      }) => {
+        setLocale(locale);
+        const cases = keyCases();
+        const views = cases.map(({ label, state, progress }) => ({
+          label,
+          view: menuView(state, allWorlds, progress, size, insets),
+        }));
+        const specs = views.flatMap(({ view }) => layerTexts(view.base));
+        const wraps = (spec: TextSpec): boolean => spec.maxLines > 1 && spec.wrapWidth !== undefined;
+        const metrics = await measureAll(
+          page,
+          specs.filter((spec) => !wraps(spec)).map((spec): WidthRequest => [spec.text, spec.size]),
+          specs.filter(wraps).map((spec): WrapRequest => [spec.text, spec.size, spec.wrapWidth ?? 0]),
+        );
+        const rowsOf = (spec: TextSpec): readonly string[] =>
+          wraps(spec) ? metrics.lines(spec.text, spec.size, spec.wrapWidth ?? 0) : [spec.text];
+        const textRect = (spec: TextSpec): Rect => {
+          const rows = rowsOf(spec);
+          const width = Math.max(...rows.map((row) => metrics.width(row, spec.size)));
+          const height = rows.length * spec.size * LINE_HEIGHT;
+          return { x: spec.at.x - width * spec.originX, y: spec.at.y - height / 2, width, height };
+        };
+        const keyRect = (at: { x: number; y: number }): Rect => ({
+          x: at.x - KEY_REACH.left,
+          y: at.y - KEY_HALF_HEIGHT,
+          width: KEY_REACH.left + KEY_REACH.right,
+          height: 2 * KEY_HALF_HEIGHT,
+        });
+        const safeBox = {
+          x: Math.max(0, insets.left),
+          y: Math.max(0, insets.top),
+          width: size.width - insets.left - insets.right,
+          height: size.height - insets.top - insets.bottom,
+        };
+        for (const { label, view } of views) {
+          const items = view.base.items;
+          const panel = items.find((i) => i.id === 'panel')?.rect;
+          if (!panel) throw new Error('no panel');
+          const who = label;
+          expect(inside(panel, safeBox), `${who} panel inside the safe area`).toBe(true);
+          for (const spec of view.base.texts) {
+            expect(rowsOf(spec).length, `${who} ${spec.text} lines`).toBeLessThanOrEqual(spec.maxLines);
+            for (const row of rowsOf(spec)) {
+              const width = metrics.width(row, spec.size);
+              const left = spec.at.x - width * spec.originX;
+              expect(left - spec.box.x, `${who} ${row} left`).toBeGreaterThanOrEqual(MIN_SLACK);
+              expect(spec.box.x + spec.box.width - (left + width), `${who} ${row} right`).toBeGreaterThanOrEqual(
+                MIN_SLACK,
+              );
+            }
+            expect(inside(textRect(spec), panel), `${who} ${spec.text} inside the panel`).toBe(true);
+          }
+          const header = items.filter((i) => ['back', 'title', 'total'].includes(i.id));
+          const cards = items.filter((i) => i.id.startsWith('pack:'));
+          expect(cards).toHaveLength(3);
+          const buttons = items.filter((i) => i.event !== undefined && !header.includes(i));
+          const faces = items.filter((i) => i.id.startsWith('buy:') || i.id === 'restore' || i.id === 'retry');
+          for (const card of cards) {
+            expect(inside(card.rect, panel), `${who} ${card.id} inside the panel`).toBe(true);
+            const own = card.id.replace('pack:', 'buy:');
+            const face = faces.find((f) => f.id === own);
+            const members: [string, Rect][] = [
+              ...card.texts.map((spec): [string, Rect] => [spec.text, textRect(spec)]),
+              ...card.icons.map((icon, i): [string, Rect] => [`key ${String(i)}`, keyRect(icon.at)]),
+              ...(face ? [[face.id, face.rect] as [string, Rect]] : []),
+            ];
+            for (const [part, rect] of members)
+              expect(inside(rect, card.rect), `${who} ${card.id} ${part} inside the card`).toBe(true);
+            for (const [i, [a, ra]] of members.entries())
+              for (const [b, rb] of members.slice(i + 1))
+                // the keys of a pack are drawn overlapping, as in the mockup
+                if (!(a.startsWith('key ') && b.startsWith('key ')))
+                  expect(overlaps(ra, rb), `${who} ${card.id}: ${a} and ${b} overlap`).toBe(false);
+            if (card.icons.length > 0)
+              expect(card.icons.length, `${who} ${card.id} keys`).toBe(
+                card.id === 'pack:keys_1' ? 1 : card.id === 'pack:keys_3' ? 3 : 5,
+              );
+          }
+          for (const face of faces) {
+            expect(face.rect.height, `${who} ${face.id} height`).toBeGreaterThanOrEqual(MIN_TARGET);
+            expect(face.rect.width, `${who} ${face.id} width`).toBeGreaterThanOrEqual(MIN_TARGET);
+            expect(inside(face.rect, panel), `${who} ${face.id} inside the panel`).toBe(true);
+            for (const spec of face.texts) {
+              expect(inside(textRect(spec), face.rect), `${who} ${face.id} ${spec.text} inside`).toBe(true);
+              for (const row of rowsOf(spec)) {
+                const width = metrics.width(row, spec.size);
+                expect(face.rect.width - width, `${who} ${face.id} ${row} room`).toBeGreaterThanOrEqual(2 * MIN_SLACK);
+              }
+            }
+          }
+          for (const button of buttons) {
+            expect(button.rect.height, `${who} ${button.id} height`).toBeGreaterThanOrEqual(MIN_TARGET);
+            expect(button.rect.width, `${who} ${button.id} width`).toBeGreaterThanOrEqual(MIN_TARGET);
+          }
+          // the cards, the status row and the notes stand in their own bands
+          const bands: [string, Rect][] = [
+            ...cards.map((card): [string, Rect] => [card.id, card.rect]),
+            ...['restore', 'retry'].flatMap((id) => {
+              const item = items.find((i) => i.id === id);
+              return item ? [[id, item.rect] as [string, Rect]] : [];
+            }),
+            ...view.base.texts
+              .filter((spec) => spec.originX === 0 || spec.maxLines === 1)
+              .map((spec): [string, Rect] => [spec.text, textRect(spec)]),
+          ];
+          for (const [i, [a, ra]] of bands.entries())
+            for (const [b, rb] of bands.slice(i + 1))
+              expect(overlaps(ra, rb), `${who} ${a} and ${b} overlap`).toBe(false);
+          // the lead and the counter line are on the panel, not on a card
+          for (const spec of view.base.texts)
+            for (const card of cards)
+              expect(
+                overlaps(textRect(spec), card.rect) && !card.texts.includes(spec),
+                `${who} ${spec.text} on ${card.id}`,
+              ).toBe(false);
+          // the counter hugs its content and ends where the panel ends
+          const total = items.find((i) => i.id === 'total');
+          if (total) {
+            const key = total.icons[0];
+            const text = total.texts[0];
+            if (!key || !text) throw new Error('no counter content');
+            const right = text.at.x + metrics.width(text.text, text.size);
+            expect(key.at.x - KEY_REACH.left - total.rect.x, `${who} margin before the key`).toBeGreaterThanOrEqual(
+              KEY_PILL.margin,
+            );
+            expect(total.rect.x + total.rect.width - right, `${who} margin after the number`).toBeGreaterThanOrEqual(
+              KEY_PILL.margin,
+            );
+            expect(total.rect.x + total.rect.width, `${who} flush with the panel`).toBeCloseTo(
+              panel.x + panel.width,
+              6,
+            );
+          }
         }
       });
     }

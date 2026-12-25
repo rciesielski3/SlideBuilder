@@ -7,6 +7,7 @@ import {
   keysAvailable,
   replaceKnownPacks,
   resetProgress,
+  samePacks,
   unlockWithKey,
 } from './keys';
 import { freshProgress, type Progress } from './schema';
@@ -217,5 +218,15 @@ describe('isOwned with free things', () => {
   it('counts a free thing as owned without a reward and leaves the others alone', () => {
     expect(isOwned(freshProgress(), 'skin:helmet', [], ['skin:helmet'])).toBe(true);
     expect(isOwned(freshProgress(), 'skin:cap', ['skin:cap'], ['skin:helmet'])).toBe(false);
+  });
+});
+
+describe('samePacks', () => {
+  it('compares the packs in order and nothing else', () => {
+    const a = withState({ packs: ['keys_1', 'keys_3'], rewards: ['skin:cap'] });
+    expect(samePacks(a, withState({ packs: ['keys_1', 'keys_3'] }))).toBe(true);
+    expect(samePacks(a, withState({ packs: ['keys_3', 'keys_1'] }))).toBe(false);
+    expect(samePacks(a, withState({ packs: ['keys_1'] }))).toBe(false);
+    expect(samePacks(freshProgress(), freshProgress())).toBe(true);
   });
 });

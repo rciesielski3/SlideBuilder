@@ -5,6 +5,7 @@ import {
   createPurchases,
   type BuyOutcome,
   type PurchaseRecord,
+  type PricesOutcome,
   type Purchases,
   type PurchasesPluginLike,
   type SyncOutcome,
@@ -38,6 +39,7 @@ const fakePlugin = (): FakePlugin => ({
   ),
   getPurchases: vi.fn<PurchasesPluginLike['getPurchases']>(() => Promise.resolve({ purchases: [] })),
   acknowledgePurchase: vi.fn<PurchasesPluginLike['acknowledgePurchase']>(() => Promise.resolve()),
+  getProducts: vi.fn<PurchasesPluginLike['getProducts']>(() => Promise.resolve({ products: [] })),
 });
 
 const owning = (...purchases: PurchaseRecord[]): FakePlugin => {
@@ -52,9 +54,10 @@ const rejectingBuy = (code: string): FakePlugin => {
   return plugin;
 };
 
-const onAndroid = (plugin: PurchasesPluginLike): Purchases => createPurchases(plugin, () => true);
+const TIMEOUT = 1000;
+const onAndroid = (plugin: PurchasesPluginLike): Purchases => createPurchases(plugin, () => true, TIMEOUT);
 
-const apply = (progress: Progress, outcome: BuyOutcome | SyncOutcome): Progress => {
+const apply = (progress: Progress, outcome: BuyOutcome | SyncOutcome | PricesOutcome): Progress => {
   if (outcome.status === 'purchased') return addPack(progress, outcome.packId);
   if (outcome.status === 'synced') return replaceKnownPacks(progress, outcome.packs);
   return progress;
@@ -165,17 +168,6 @@ describe('buy of an already owned item', () => {
     expect(await onAndroid(owned(record('keys_1'))).buy('keys_3')).toEqual({ status: 'failed' });
   });
 
-  it('discards a list requested before the owned item was granted', async () => {
-    const list = deferred<{ purchases: PurchaseRecord[] }>();
-    const plugin = owned(record('keys_3'));
-    plugin.getPurchases.mockReturnValueOnce(list.promise);
-    const purchases = onAndroid(plugin);
-    const syncing = purchases.sync();
-    expect(await purchases.buy('keys_3')).toEqual({ status: 'purchased', packId: 'keys_3' });
-    list.resolve({ purchases: [] });
-    expect(await syncing).toEqual({ status: 'stale' });
-  });
-
   it('is unavailable when the purchase list cannot be read', async () => {
     const plugin = owned();
     plugin.getPurchases.mockRejectedValue(rejection('QUERY_PURCHASES_FAILED'));
@@ -255,29 +247,11 @@ describe('sync', () => {
     expect(await onAndroid(plugin).sync()).toEqual({ status: 'synced', packs: ['keys_1'] });
   });
 
-  it('is not blocked by an earlier call that is never answered', async () => {
-    const plugin = owning(record('keys_1'));
-    plugin.getPurchases.mockReturnValueOnce(never());
-    plugin.purchaseProduct.mockReturnValueOnce(never());
-    const purchases = onAndroid(plugin);
-    void purchases.sync();
-    void purchases.buy('keys_3');
-    expect(await purchases.sync()).toEqual({ status: 'synced', packs: ['keys_1'] });
-    expect(await purchases.buy('keys_3')).toEqual({ status: 'purchased', packId: 'keys_3' });
-  });
-
-  it('discards a list requested before a purchase that succeeded meanwhile', async () => {
-    const list = deferred<{ purchases: PurchaseRecord[] }>();
-    const plugin = fakePlugin();
-    plugin.getPurchases.mockReturnValueOnce(list.promise);
-    const purchases = onAndroid(plugin);
-    const syncing = purchases.sync();
-    let progress = apply(freshProgress(), await purchases.buy('keys_3'));
-    list.resolve({ purchases: [] });
-    const outcome = await syncing;
-    progress = apply(progress, outcome);
-    expect(outcome).toEqual({ status: 'stale' });
-    expect(progress.packs).toEqual(['keys_3']);
+  it('acknowledges a purchased pack found in the list that nobody acknowledged, without waiting for it', async () => {
+    const plugin = owning(record('keys_3', { isAcknowledged: false }));
+    plugin.acknowledgePurchase.mockReturnValue(never());
+    expect(await onAndroid(plugin).sync()).toEqual({ status: 'synced', packs: ['keys_3'] });
+    expect(plugin.acknowledgePurchase).toHaveBeenCalledExactlyOnceWith({ purchaseToken: 'token-keys_3' });
   });
 
   it('applies a list requested after a purchase, so a later refund takes the pack away', async () => {
@@ -287,31 +261,174 @@ describe('sync', () => {
     expect(outcome).toEqual({ status: 'synced', packs: [] });
     expect(apply(bought, outcome).packs).toEqual([]);
   });
+});
 
-  it.each(['USER_CANCELED', 'PURCHASE_PENDING', 'NETWORK_ERROR'])(
-    'keeps a list in flight when a purchase ends with %s',
-    async (code) => {
-      const list = deferred<{ purchases: PurchaseRecord[] }>();
-      const plugin = rejectingBuy(code);
-      plugin.getPurchases.mockReturnValueOnce(list.promise);
-      const purchases = onAndroid(plugin);
-      const syncing = purchases.sync();
-      await purchases.buy('keys_3');
-      list.resolve({ purchases: [record('keys_1')] });
-      expect(await syncing).toEqual({ status: 'synced', packs: ['keys_1'] });
-    },
-  );
-
-  it('keeps a list in flight when a purchase returns as not yet paid', async () => {
-    const list = deferred<{ purchases: PurchaseRecord[] }>();
+describe('queue', () => {
+  it('runs a sync requested during a purchase after it and sees the new pack', async () => {
+    const sheet = deferred<PurchaseRecord>();
     const plugin = fakePlugin();
-    plugin.getPurchases.mockReturnValueOnce(list.promise);
-    plugin.purchaseProduct.mockResolvedValue(record('keys_3', { purchaseState: '2' }));
+    plugin.purchaseProduct.mockReturnValueOnce(sheet.promise);
+    plugin.getPurchases.mockResolvedValue({ purchases: [record('keys_3')] });
     const purchases = onAndroid(plugin);
+    const buying = purchases.buy('keys_3');
     const syncing = purchases.sync();
-    await purchases.buy('keys_3');
-    list.resolve({ purchases: [] });
-    expect(await syncing).toEqual({ status: 'synced', packs: [] });
+    await Promise.resolve();
+    expect(plugin.getPurchases).not.toHaveBeenCalled();
+    sheet.resolve(record('keys_3'));
+    expect(await buying).toEqual({ status: 'purchased', packId: 'keys_3' });
+    expect(await syncing).toEqual({ status: 'synced', packs: ['keys_3'] });
+    expect(plugin.getPurchases).toHaveBeenCalledTimes(1);
+  });
+
+  it('never interleaves buy, sync and prices', async () => {
+    const log: string[] = [];
+    const slow =
+      <T>(name: string, value: T): (() => Promise<T>) =>
+      async () => {
+        log.push(`${name} start`);
+        await new Promise((done) => setTimeout(done, 5));
+        log.push(`${name} end`);
+        return value;
+      };
+    const plugin = fakePlugin();
+    plugin.purchaseProduct.mockImplementation(slow('buy', record('keys_1')));
+    plugin.getPurchases.mockImplementation(slow('sync', { purchases: [] }));
+    plugin.getProducts.mockImplementation(slow('prices', { products: [] }));
+    const purchases = onAndroid(plugin);
+    await Promise.all([purchases.sync(), purchases.buy('keys_1'), purchases.prices(), purchases.sync()]);
+    expect(log).toEqual([
+      'sync start',
+      'sync end',
+      'buy start',
+      'buy end',
+      'prices start',
+      'prices end',
+      'sync start',
+      'sync end',
+    ]);
+  });
+
+  it('keeps running after a buy that failed or a plugin that throws synchronously', async () => {
+    const plugin = fakePlugin();
+    plugin.purchaseProduct.mockImplementationOnce(() => {
+      throw new Error('boom');
+    });
+    plugin.getPurchases.mockImplementationOnce(() => {
+      throw new Error('boom');
+    });
+    const purchases = onAndroid(plugin);
+    expect(await purchases.buy('keys_1')).toEqual({ status: 'failed' });
+    expect(await purchases.sync()).toEqual({ status: 'unavailable' });
+    expect(await purchases.buy('keys_1')).toEqual({ status: 'purchased', packId: 'keys_1' });
+  });
+
+  describe('with a plugin that never answers', () => {
+    it('times out a hung sync as unavailable and still runs later calls', async () => {
+      vi.useFakeTimers();
+      try {
+        const plugin = owning(record('keys_1'));
+        plugin.getPurchases.mockReturnValueOnce(never());
+        const purchases = onAndroid(plugin);
+        const hung = purchases.sync();
+        const next = purchases.sync();
+        const buying = purchases.buy('keys_3');
+        await vi.advanceTimersByTimeAsync(TIMEOUT);
+        expect(await hung).toEqual({ status: 'unavailable' });
+        expect(await next).toEqual({ status: 'synced', packs: ['keys_1'] });
+        expect(await buying).toEqual({ status: 'purchased', packId: 'keys_3' });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('times out hung prices as unavailable and still runs later calls', async () => {
+      vi.useFakeTimers();
+      try {
+        const plugin = owning(record('keys_1'));
+        plugin.getProducts.mockReturnValueOnce(never());
+        const purchases = onAndroid(plugin);
+        const hung = purchases.prices();
+        const next = purchases.sync();
+        await vi.advanceTimersByTimeAsync(TIMEOUT);
+        expect(await hung).toEqual({ status: 'unavailable' });
+        expect(await next).toEqual({ status: 'synced', packs: ['keys_1'] });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('does not time out a buy while the Play sheet is open', async () => {
+      vi.useFakeTimers();
+      try {
+        const sheet = deferred<PurchaseRecord>();
+        const plugin = fakePlugin();
+        plugin.purchaseProduct.mockReturnValueOnce(sheet.promise);
+        const buying = onAndroid(plugin).buy('keys_1');
+        await vi.advanceTimersByTimeAsync(TIMEOUT * 100);
+        sheet.resolve(record('keys_1'));
+        expect(await buying).toEqual({ status: 'purchased', packId: 'keys_1' });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+});
+
+describe('prices', () => {
+  const product = (identifier: string, priceString: string): { identifier: string; priceString: string } => ({
+    identifier,
+    priceString,
+  });
+
+  it('asks Play once for the three packs as one-time products', async () => {
+    const plugin = fakePlugin();
+    await onAndroid(plugin).prices();
+    expect(plugin.getProducts).toHaveBeenCalledExactlyOnceWith({
+      productIdentifiers: ['keys_1', 'keys_3', 'keys_all'],
+      productType: 'inapp',
+    });
+  });
+
+  it('returns the price strings Play sends for every pack', async () => {
+    const plugin = fakePlugin();
+    plugin.getProducts.mockResolvedValue({
+      products: [product('keys_1', '4,99 zl'), product('keys_3', '9,99 zl'), product('keys_all', '19,99 zl')],
+    });
+    expect(await onAndroid(plugin).prices()).toEqual({
+      status: 'priced',
+      prices: { keys_1: '4,99 zl', keys_3: '9,99 zl', keys_all: '19,99 zl' },
+    });
+  });
+
+  it('leaves out a pack Play did not return', async () => {
+    const plugin = fakePlugin();
+    plugin.getProducts.mockResolvedValue({ products: [product('keys_3', '$9.99')] });
+    expect(await onAndroid(plugin).prices()).toEqual({ status: 'priced', prices: { keys_3: '$9.99' } });
+  });
+
+  it('is unavailable for an empty list', async () => {
+    expect(await onAndroid(fakePlugin()).prices()).toEqual({ status: 'unavailable' });
+  });
+
+  it('ignores products it does not sell and empty prices', async () => {
+    const plugin = fakePlugin();
+    plugin.getProducts.mockResolvedValue({
+      products: [product('keys_99', '$1'), product('keys_1', ''), product('keys_3', '$9.99')],
+    });
+    expect(await onAndroid(plugin).prices()).toEqual({ status: 'priced', prices: { keys_3: '$9.99' } });
+  });
+
+  it('is unavailable when Play rejects', async () => {
+    const plugin = fakePlugin();
+    plugin.getProducts.mockRejectedValue(rejection('NETWORK_ERROR'));
+    expect(await onAndroid(plugin).prices()).toEqual({ status: 'unavailable' });
+  });
+
+  it('is unavailable without calling the plugin outside Android', async () => {
+    const plugin = fakePlugin();
+    expect(await createPurchases(plugin, () => false).prices()).toEqual({ status: 'unavailable' });
+    expect(await createPurchases(plugin).prices()).toEqual({ status: 'unavailable' });
+    expect(plugin.getProducts).not.toHaveBeenCalled();
   });
 });
 
@@ -322,9 +439,11 @@ describe('without Google Play', () => {
     const bought = await purchases.buy('keys_1');
     const synced = await purchases.sync();
     expect([bought, synced]).toEqual([{ status: 'unavailable' }, { status: 'unavailable' }]);
+    await purchases.prices();
     expect(apply(paid, synced)).toEqual(paid);
     expect(plugin.purchaseProduct).not.toHaveBeenCalled();
     expect(plugin.getPurchases).not.toHaveBeenCalled();
+    expect(plugin.getProducts).not.toHaveBeenCalled();
     expect(plugin.acknowledgePurchase).not.toHaveBeenCalled();
   });
 
