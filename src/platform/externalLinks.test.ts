@@ -13,7 +13,7 @@ const env = (native: boolean): SpiedEnv => ({ native, assign: vi.fn(), open: vi.
 describe('external links', () => {
   it('knows exactly two addresses, both on https', () => {
     expect(Object.keys(EXTERNAL_LINKS)).toEqual(['contact', 'privacy']);
-    expect(EXTERNAL_LINKS.contact.url).toBe('https://rciesielski.dev/contact');
+    expect(EXTERNAL_LINKS.contact.url).toBe('https://rciesielski.dev/contact?app=slide-builder');
     expect(EXTERNAL_LINKS.privacy.url).toBe('https://rciesielski.dev/privacy-policy/');
   });
 
@@ -24,7 +24,7 @@ describe('external links', () => {
   it('hands the address to the WebView navigation on the phone, where the bridge opens it outside', () => {
     const native = env(true);
     openExternal('contact', native);
-    expect(native.assign).toHaveBeenCalledExactlyOnceWith('https://rciesielski.dev/contact');
+    expect(native.assign).toHaveBeenCalledExactlyOnceWith('https://rciesielski.dev/contact?app=slide-builder');
     expect(native.open).not.toHaveBeenCalled();
   });
 

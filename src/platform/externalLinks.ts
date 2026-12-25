@@ -1,7 +1,7 @@
 import { Capacitor } from '@capacitor/core';
 
 export const EXTERNAL_LINKS = {
-  contact: { url: 'https://rciesielski.dev/contact', label: 'rciesielski.dev/contact' },
+  contact: { url: 'https://rciesielski.dev/contact?app=slide-builder', label: 'rciesielski.dev/contact' },
   privacy: { url: 'https://rciesielski.dev/privacy-policy/', label: 'rciesielski.dev/privacy-policy' },
 } as const;
 
