@@ -69,6 +69,20 @@ describe('privacy text about purchases', () => {
   );
 
   it.each([
+    ['pl', /może wysyłać do Google dane diagnostyczne/, /My ich nie otrzymujemy/, /własnej analityki/],
+    ['en', /may send Google diagnostic data/, /We do not receive it/, /analytics of our own/],
+  ] as const)(
+    'says the billing library may send diagnostics to Google, not to us, in %s',
+    (locale, sends, notUs, own) => {
+      const body = section(locale, PURCHASES[locale]);
+      expect(body).toMatch(sends);
+      expect(body).toMatch(notUs);
+      expect(body).not.toMatch(/zasad Google|under Google/i);
+      expect(section(locale, locale === 'pl' ? 'Czego w grze nie ma' : 'What the game does not have')).toMatch(own);
+    },
+  );
+
+  it.each([
     ['pl', /rzeczy odblokowane kluczem/, /kopia zapasowa systemu/],
     ['en', /things unlocked with a key/, /system backup/],
   ] as const)('agrees with the backup paragraph about what is saved in %s', (locale, unlocked, backup) => {
