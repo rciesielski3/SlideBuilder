@@ -1,4 +1,4 @@
-type Op = readonly [op: 'fill' | 'stroke', path: string, style: string];
+type Op = readonly [op: 'fill' | 'stroke' | 'save' | 'restore' | 'clip', path: string, style: string];
 
 class FakePath2D {
   readonly parts: string[];
@@ -28,6 +28,8 @@ export const recordPaint = (paint: (ctx: CanvasRenderingContext2D) => void): rea
           ops.push([prop, path.parts.join('|'), style]);
         };
       }
+      if (prop === 'save' || prop === 'restore') return (): void => void ops.push([prop, '', '']);
+      if (prop === 'clip') return (path: FakePath2D): void => void ops.push([prop, path.parts.join('|'), '']);
       return target[prop];
     },
     set: (target, prop: string, value: string | number): boolean => {

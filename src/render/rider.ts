@@ -1,7 +1,7 @@
 import type * as Phaser from 'phaser';
 import { addCanvasTexture, sceneKey } from './canvasTexture';
 import { DEFAULT_LOOK, type Look } from '../core';
-import { lookKey, riderArt, type ArtName } from './riderArt';
+import { lookKey, riderArt, type Art, type ArtName } from './riderArt';
 import { ratioOf } from './utils/density';
 import { textureSize } from './utils/planes';
 import { DRAW_ORDER, riderRadius, type Figure, type PartName } from './utils/riderPose';
@@ -17,6 +17,8 @@ interface Images {
   readonly ratio: number;
   readonly parts: Readonly<Record<PartName, Phaser.GameObjects.Image>>;
   readonly standing: Phaser.GameObjects.Image;
+  readonly hair: Phaser.GameObjects.Image | undefined;
+  readonly keys: readonly string[];
   // setDepth queues a sort of the display list, so it runs only when this changes
   layered?: 'seated' | 'ragdoll';
 }
@@ -36,17 +38,18 @@ export class Rider {
     this.destroy();
   }
 
-  private keyOf(name: ArtName): string {
+  private keyOf(name: ArtName | 'hair'): string {
     return sceneKey(this.scene, `rider:${name}`);
   }
 
   draw(figure: Figure, view: ViewTransform): void {
     const images = this.prepare();
-    const { parts, standing, ratio } = images;
+    const { parts, standing, hair, ratio } = images;
     const radius = riderRadius(view.scale);
     const scale = radius / (BAKE_RADIUS_DP * ratio);
     standing.setVisible(figure.kind === 'standing');
     for (const name of DRAW_ORDER) parts[name].setVisible(figure.kind !== 'standing');
+    hair?.setVisible(figure.kind !== 'standing');
     if (figure.kind === 'standing') {
       const at = view.toScreen(figure.at);
       standing.setPosition(at.x, at.y).setScale(scale);
@@ -57,8 +60,10 @@ export class Rider {
       const pose = figure.parts[name];
       const at = view.toScreen(pose);
       parts[name].setPosition(at.x, at.y).setRotation(-pose.angle).setScale(scale);
+      if (name === 'head') hair?.setPosition(at.x, at.y).setRotation(-pose.angle).setScale(scale);
     }
     if (images.layered !== figure.kind) {
+      hair?.setDepth(RIDER_DEPTH[figure.kind]);
       for (const name of DRAW_ORDER) parts[name].setDepth(RIDER_DEPTH[figure.kind]);
       images.layered = figure.kind;
     }
@@ -66,14 +71,15 @@ export class Rider {
 
   hide(): void {
     if (!this.images) return;
-    for (const image of [...Object.values(this.images.parts), this.images.standing]) image.setVisible(false);
+    for (const image of [...Object.values(this.images.parts), this.images.standing, this.images.hair])
+      image?.setVisible(false);
   }
 
   destroy(): void {
     const images = this.images;
     if (!images) return;
-    for (const image of [...Object.values(images.parts), images.standing]) image.destroy();
-    for (const name of Object.keys(riderArt(this.look)) as ArtName[]) this.scene.textures.remove(this.keyOf(name));
+    for (const image of [...Object.values(images.parts), images.standing, images.hair]) image?.destroy();
+    for (const key of images.keys) this.scene.textures.remove(key);
     this.images = undefined;
   }
 
@@ -82,8 +88,7 @@ export class Rider {
     if (this.images?.ratio === ratio) return this.images;
     this.destroy();
     const arts = riderArt(this.look);
-    for (const name of Object.keys(arts) as ArtName[]) {
-      const art = arts[name];
+    for (const [name, art] of Object.entries(arts) as [ArtName | 'hair', Art][]) {
       const texel = art.unit * BAKE_RADIUS_DP * ratio;
       const pixels = textureSize(art, texel);
       addCanvasTexture(this.scene, this.keyOf(name), pixels, { x: texel, y: texel }, (ctx) => {
@@ -91,20 +96,22 @@ export class Rider {
         art.paint(ctx);
       });
     }
-    const image = (name: ArtName): Phaser.GameObjects.Image => {
-      const art = arts[name];
-      return this.scene.add
+    const image = (name: ArtName | 'hair', art: Art): Phaser.GameObjects.Image =>
+      this.scene.add
         .image(0, 0, this.keyOf(name))
         .setOrigin(-art.left / art.width, (art.pivotY - art.top) / art.height);
-    };
-    const parts = Object.fromEntries(DRAW_ORDER.map((name) => [name, image(name)])) as Record<
+    // made first: parts of one depth are drawn in the order they were made, so the loose hair falls behind the body
+    const hair = arts.hair && image('hair', arts.hair);
+    const parts = Object.fromEntries(DRAW_ORDER.map((name) => [name, image(name, arts[name])])) as Record<
       PartName,
       Phaser.GameObjects.Image
     >;
     this.images = {
       ratio,
       parts,
-      standing: image('standing').setDepth(RIDER_DEPTH.standing),
+      standing: image('standing', arts.standing).setDepth(RIDER_DEPTH.standing),
+      hair,
+      keys: (Object.keys(arts) as (ArtName | 'hair')[]).map((name) => this.keyOf(name)),
     };
     return this.images;
   }

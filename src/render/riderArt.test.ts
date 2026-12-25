@@ -127,6 +127,96 @@ describe('every thing of the look', () => {
     expect(fringe('none')).toBe(false);
   });
 
+  it('tucks long hair under a covered head and lets it hang behind a bare one or a crown', () => {
+    const behind = (head: string, hair: string): string => {
+      const art = riderArt(wearing({ head, hair })).hair;
+      if (!art) throw new Error('expected loose hair');
+      return JSON.stringify(recordPaint(art.paint));
+    };
+    const BACK = 'M-60 -90 Q-132 -40';
+    const TUCKED = 'M-70 -10 Q-112 4';
+    for (const head of ['helmet', 'cap', 'explorer-hat', 'pompom-hat']) {
+      expect(behind(head, 'long'), head).toContain(TUCKED);
+      expect(behind(head, 'long'), head).not.toContain(BACK);
+    }
+    for (const head of ['none', 'crown']) {
+      expect(behind(head, 'long'), head).toContain(BACK);
+      expect(behind(head, 'long'), head).not.toContain(TUCKED);
+    }
+  });
+
+  it('gives only the hair that hangs below the chin a layer of its own, and the cards still show all of it', () => {
+    for (const hair of ['short', 'emo', 'bald']) expect(riderArt(wearing({ hair })).hair, hair).toBeUndefined();
+    for (const hair of ['long', 'ponytail']) {
+      const look = wearing({ hair });
+      const layer = riderArt(look).hair;
+      if (!layer) throw new Error('expected loose hair');
+      const paths = recordPaint(layer.paint).map(([, path]) => path);
+      const head = drawn(look, 'head').map(([, path]) => path);
+      const card = recordPaint(lookPictures(look).head.paint).map(([, path]) => path);
+      expect(paths.length, hair).toBeGreaterThan(0);
+      expect(
+        head.some((path) => paths.includes(path)),
+        hair,
+      ).toBe(false);
+      expect(
+        paths.every((path) => card.includes(path)),
+        hair,
+      ).toBe(true);
+    }
+  });
+
+  it('draws a hairdo without a tucked form the same under any hat', () => {
+    const behind = (head: string): unknown => drawn(wearing({ head, hair: 'short' }), 'head').slice(0, 2);
+    expect(behind('helmet')).toEqual(behind('none'));
+  });
+
+  it('trims the face and the hair behind it above the brim of a narrow hat', () => {
+    const trimmed = (look: Look): { clip: string; inside: number } | undefined => {
+      const ops = drawn(look, 'head');
+      const at = ops.findIndex(([op]) => op === 'clip');
+      const clip = ops[at];
+      if (clip === undefined) return undefined;
+      const end = ops.findIndex(([op], i) => i > at && op === 'restore');
+      return {
+        clip: clip[1],
+        inside: ops.slice(at, end).filter(([op]) => op === 'fill' || op === 'stroke').length,
+      };
+    };
+    const hat = trimmed(wearing({ head: 'explorer-hat', hair: 'long' }));
+    expect(hat?.clip).toBe('M-250 -12 H250 V400 H-250 Z');
+    expect(hat?.inside).toBeGreaterThan(0);
+    for (const head of ['helmet', 'cap', 'crown', 'none', 'pompom-hat']) {
+      expect(trimmed(wearing({ head, hair: 'long' })), head).toBeUndefined();
+    }
+  });
+
+  it('trims the standing rider and the seated pictures the same way', () => {
+    const clips = (ops: ReturnType<typeof recordPaint>): number => ops.filter(([op]) => op === 'clip').length;
+    const look = wearing({ head: 'explorer-hat', hair: 'ponytail' });
+    expect(clips(drawn(look, 'standing'))).toBe(2);
+    expect(clips(recordPaint(lookPictures(look).relaxed.paint))).toBe(2);
+    expect(clips(drawn(wearing({ head: 'helmet' }), 'standing'))).toBe(0);
+  });
+
+  it('keeps the ponytail inside the box it is drawn in, under a hat or not', () => {
+    for (const head of ['none', 'helmet', 'cap', 'explorer-hat', 'pompom-hat', 'crown']) {
+      const art = riderArt(wearing({ head, hair: 'ponytail' })).head;
+      const { hair } = riderArt(wearing({ head, hair: 'ponytail' }));
+      if (!hair) throw new Error('expected loose hair');
+      const points = [...drawn(wearing({ head, hair: 'ponytail' }), 'head'), ...recordPaint(hair.paint)]
+        .filter(([op]) => op === 'fill')
+        .flatMap(([, path]) => path.match(/-?\d+ -?\d+/g) ?? []);
+      for (const point of points) {
+        const [x, y] = point.split(' ').map(Number) as [number, number];
+        expect(x, `${head} ${point}`).toBeGreaterThanOrEqual(art.left);
+        expect(x, `${head} ${point}`).toBeLessThanOrEqual(art.left + art.width);
+        expect(y, `${head} ${point}`).toBeGreaterThanOrEqual(art.top);
+        expect(y, `${head} ${point}`).toBeLessThanOrEqual(art.top + art.height);
+      }
+    }
+  });
+
   it('draws an unknown id as the default', () => {
     expect(drawn(wearing({ head: 'nope', top: 'nope', hair: 'nope' }), 'standing')).toEqual(
       drawn(DEFAULT_LOOK, 'standing'),
