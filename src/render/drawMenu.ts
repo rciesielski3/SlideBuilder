@@ -200,6 +200,9 @@ const drawItem = (gfx: Gfx, { rect, look, preview }: MenuItem, pressed: boolean)
     case 'chosen':
       drawSegment(gfx, rect, look === 'chosen' ? PALETTE.ink : PALETTE.surface, pressed);
       return;
+    case 'off':
+      drawFace(gfx, rect, PALETTE.lockedLevel, 'active');
+      return;
     case 'faded':
       drawFace(gfx, rect, FACE_FILLS.danger ?? PALETTE.surface, 'disabled');
       return;

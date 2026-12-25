@@ -46,6 +46,7 @@ export type ItemLook =
   | 'pill'
   | 'danger'
   | 'faded'
+  | 'off'
   | 'segment'
   | 'chosen'
   | 'worn'

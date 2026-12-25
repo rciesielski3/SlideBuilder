@@ -211,7 +211,7 @@ export const gateDialog = (screen: Size, safe: Insets, digits: string): MenuLaye
       const text = withinCentre('OK', GATE_TEXT.key, rect, complete ? PALETTE.goIcon : PALETTE.muted);
       return complete
         ? { ...buttonItem('key:ok', rect, { type: 'submit' }, [text]), look: 'selected' }
-        : { id: 'key:ok', rect, look: 'faded', texts: [text], icons: [] };
+        : { id: 'key:ok', rect, look: 'off', texts: [text], icons: [] };
     }
     return buttonItem(`key:${id}`, rect, { type: 'digit', digit: id }, [withinCentre(id, GATE_TEXT.key, rect)]);
   });

@@ -282,7 +282,7 @@ describe('gate view', () => {
 
   it('keeps OK faded and untappable until there are four digits', () => {
     const ok = (digits: string): MenuItem => find(gate(digits), 'key:ok');
-    expect(ok('198').look).toBe('faded');
+    expect(ok('198').look).toBe('off');
     expect(ok('198').event).toBeUndefined();
     expect(ok('1987').look).toBe('selected');
     expect(ok('1987').event).toEqual({ type: 'submit' });
