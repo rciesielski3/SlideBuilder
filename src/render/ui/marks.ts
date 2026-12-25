@@ -9,6 +9,16 @@ const STAR = { line: 2, drop: 2, lineShare: 0.09 } as const;
 const BACK = { reach: 9, lean: 4.5, width: 5 } as const;
 // B4-home: eight teeth around a thick ring
 const GEAR = { teeth: 8, tooth: { half: 3.5, from: 8, to: 17 }, ring: 9, line: 6.5 } as const;
+// B4-keys: a gold ring on a shaft with two teeth, leaning up to the right, outlined in ink
+const KEY = {
+  angle: -Math.PI / 7,
+  ring: 6,
+  shaftFrom: -2,
+  shaftTo: 13,
+  tooth: { at: [8, 12], length: 5 },
+  line: 3.5,
+  rim: 2.5,
+} as const;
 const BAR_LINE = 2;
 const PILL_LINE = 2;
 
@@ -157,4 +167,25 @@ export const drawGift = (gfx: Gfx, { x, y }: Point, size: number): void => {
     gfx.fillStyle(PALETTE.star, 1).fillCircle(x + side * loop, bodyTop - loop * 0.6, loop);
     gfx.lineStyle(line, PALETTE.ink, 1).strokeCircle(x + side * loop, bodyTop - loop * 0.6, loop);
   }
+};
+
+export const drawKey = (gfx: Gfx, { x, y }: Point): void => {
+  const { angle, ring, shaftFrom, shaftTo, tooth, line, rim } = KEY;
+  const place = (px: number, py: number): Point => {
+    const r = rotate({ x: px, y: py }, angle);
+    return { x: x + r.x, y: y + r.y };
+  };
+  const centre = place(-ring - 4, 0);
+  const stroke = (width: number, colour: number): void => {
+    gfx.lineStyle(width, colour, 1);
+    gfx.strokeCircle(centre.x, centre.y, ring);
+    const [a, b] = [place(shaftFrom, 0), place(shaftTo, 0)];
+    gfx.lineBetween(a.x, a.y, b.x, b.y);
+    for (const at of tooth.at) {
+      const [from, to] = [place(at, 0), place(at, tooth.length)];
+      gfx.lineBetween(from.x, from.y, to.x, to.y);
+    }
+  };
+  stroke(line + 2 * rim, PALETTE.ink);
+  stroke(line, PALETTE.star);
 };

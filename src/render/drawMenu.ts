@@ -9,6 +9,7 @@ import {
   drawBar,
   drawGear,
   drawGift,
+  drawKey,
   drawPill,
   drawShirt,
   drawStar,
@@ -106,6 +107,9 @@ const drawMenuIcon = (gfx: Gfx, icon: IconSpec): void => {
       if (icon.disc) drawDiscLock(gfx, icon.at);
       else drawLock(gfx, icon.at, icon.scale);
       return;
+    case 'key':
+      drawKey(gfx, icon.at);
+      return;
     case 'gift':
       drawGift(gfx, icon.at, icon.size);
       return;
@@ -163,6 +167,11 @@ const drawFlat = (gfx: Gfx, { x, y, width, height }: Rect, fill: number, dashed:
   for (const run of dashedOutline(full, UI.radius, MENU.dash.length, MENU.dash.gap)) gfx.strokePoints(vectors(run));
 };
 
+const drawDisc = (gfx: Gfx, { x, y, width }: Rect): void => {
+  gfx.fillStyle(PALETTE.goalEarned, 1).fillCircle(x + width / 2, y + width / 2, width / 2);
+  gfx.lineStyle(MENU.disc.line, PALETTE.ink, 1).strokeCircle(x + width / 2, y + width / 2, width / 2);
+};
+
 const drawWorn = (gfx: Gfx, { x, y, width, height }: Rect): void => {
   const { radius, line } = MENU.worn;
   gfx.fillStyle(PALETTE.goalEarned, 1).fillRoundedRect(x, y, width, height, radius);
@@ -186,6 +195,9 @@ const drawItem = (gfx: Gfx, { rect, look, preview }: MenuItem, pressed: boolean)
       drawFlat(gfx, rect, preview ? PALETTE.lockedWorld : PALETTE.lockedLevel, look === 'soon');
       return;
     case 'bare':
+      return;
+    case 'disc':
+      drawDisc(gfx, rect);
       return;
     case 'worn':
       drawWorn(gfx, rect);

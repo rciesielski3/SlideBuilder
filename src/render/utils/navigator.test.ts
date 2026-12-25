@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, type Mock } from 'vitest';
-import { freshProgress, recordResult, type Progress, type WorldDef } from '../../core';
+import { freshProgress, keysAvailable, recordResult, type Progress, type WorldDef } from '../../core';
 import { TEST_WORLD } from '../testFixtures';
 import type { ExternalLink } from '../../platform/externalLinks';
 import { createNavigator, type Navigator } from './navigator';
@@ -274,5 +274,65 @@ describe('wearing things', () => {
       expect(made.nav.state()).toEqual({ screen: 'gate', digits: '' });
       expect(made.saveProgress).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('using a key', () => {
+  const [first, ...rest] = TEST_WORLD.levels;
+  if (!first) throw new Error('no level');
+  const world: WorldDef = {
+    ...TEST_WORLD,
+    levels: [{ ...first, reward: { kind: 'skin', id: 'cap', when: 'complete' } }, ...rest],
+  };
+  const wired = (keys: 'keys_1' | 'keys_3'): { nav: Navigator; saved: Progress[] } => {
+    const saved: Progress[] = [];
+    const nav = createNavigator({
+      worlds: [world],
+      progress: { ...freshProgress(), packs: [keys] },
+      show: vi.fn(),
+      pickLanguage: vi.fn(),
+      saveProgress: (next) => saved.push(next),
+      openLink: vi.fn(),
+      year: () => YEAR,
+    });
+    nav.dispatch({ type: 'look' });
+    return { nav, saved };
+  };
+
+  it('spends one key, saves, closes the window and does not wear the thing', () => {
+    const { nav, saved } = wired('keys_3');
+    nav.dispatch({ type: 'locked', id: 'cap' });
+    expect(nav.state()).toEqual({ screen: 'look', tab: 'head', unlocking: 'cap' });
+    expect(nav.dispatch({ type: 'useKey' })).toBe(true);
+    expect(nav.state()).toEqual({ screen: 'look', tab: 'head' });
+    expect(nav.progress().keyUnlocked).toEqual(['skin:cap']);
+    expect(keysAvailable(nav.progress())).toBe(2);
+    expect(nav.progress().look).toEqual({});
+    expect(saved).toEqual([nav.progress()]);
+  });
+
+  it('never spends a second key on a double tap', () => {
+    const { nav, saved } = wired('keys_3');
+    nav.dispatch({ type: 'locked', id: 'cap' });
+    nav.dispatch({ type: 'useKey' });
+    expect(nav.dispatch({ type: 'useKey' })).toBe(false);
+    expect(keysAvailable(nav.progress())).toBe(2);
+    expect(saved).toHaveLength(1);
+  });
+
+  it('spends nothing when the window is closed with Back or when there is no key', () => {
+    const { nav, saved } = wired('keys_1');
+    nav.dispatch({ type: 'locked', id: 'cap' });
+    nav.dispatch({ type: 'back' });
+    expect(nav.dispatch({ type: 'useKey' })).toBe(false);
+    expect(nav.progress().keyUnlocked).toEqual([]);
+    expect(saved).toEqual([]);
+  });
+
+  it('ignores a use event outside the Look screen', () => {
+    const { nav, saved } = wired('keys_1');
+    nav.dispatch({ type: 'back' });
+    expect(nav.dispatch({ type: 'useKey' })).toBe(false);
+    expect(saved).toEqual([]);
   });
 });

@@ -1,6 +1,7 @@
 import type { Point } from '../../core';
 import type { Insets } from '../../platform/safeArea';
 import { UI } from '../theme';
+import { ICON_GAP, KEY_REACH, starReach } from '../ui/items';
 import { floored, headerLayout, MIN_TARGET, type HeaderLayout, type Rect } from './layout';
 import type { Size } from './view';
 
@@ -87,9 +88,16 @@ const swatchCells = (card: Rect, count: number): LookLayout['swatches'] =>
 
 export const lookLayout = (screen: Size, safeArea: Insets, tab: LookTab, colours: number): LookLayout => {
   const safe = floored(safeArea);
-  const header = headerLayout(screen, safe);
   const left = Math.max(SIDE, safe.left);
   const right = screen.width - Math.max(SIDE, safe.right);
+  const base = headerLayout(screen, safe);
+  // the counter ends where the panel does, not at the screen's safe edge
+  const shift = base.total.x + base.total.width - right;
+  const header = {
+    ...base,
+    total: { ...base.total, x: base.total.x - shift },
+    title: { ...base.title, width: base.title.width - shift },
+  };
   const top = header.back.y + header.back.height + UI.lip + TOP_GAP;
   const height = screen.height - safe.bottom - UI.lip - top;
   const roomy = screen.width >= ROOMY_WIDTH;
@@ -172,5 +180,71 @@ export const lookLayout = (screen: Size, safeArea: Insets, tab: LookTab, colours
       ? Math.min(SWATCH.radius, colourCard.width / 4 - 8, colourCard.height / 4 - 8)
       : SWATCH.radius,
     swatchRing: colourCard ? Math.min(SWATCH.ring, colourCard.width / 4 - 3, colourCard.height / 4 - 3) : SWATCH.ring,
+  };
+};
+
+// B4-unlock: the thing in a disc on the left, what it takes on the right, one or two buttons under them;
+// a short screen scales the card down
+const UNLOCK = {
+  width: 440,
+  height: 286,
+  title: 31,
+  disc: { x: 93, y: 119, radius: 57, pictureShare: 1.16 },
+  lines: { text: 206, level: 95, key: 142, alone: 119 },
+  button: 60,
+  // the key label with its icon is the longest thing on a button, so Use takes the larger share
+  useShare: 0.6,
+  padding: 16,
+  bottom: 27,
+} as const;
+
+// the star and the key both stand `ICON_GAP` clear of the text column, whatever the scale
+export const UNLOCK_STAR_RADIUS = 14;
+
+export interface UnlockLayout {
+  readonly card: Rect;
+  readonly title: Point;
+  readonly disc: Rect;
+  readonly picture: Rect;
+  /** Where each line stands: its text starts at `at`, its icon at `icon`, and the text is wrapped to `width`. */
+  readonly level: { readonly at: Point; readonly icon: Point; readonly width: number };
+  readonly key: { readonly at: Point; readonly icon: Point; readonly width: number };
+  /** The button that closes the window, then, with a key, the one that spends it. */
+  readonly buttons: readonly Rect[];
+}
+
+export const unlockLayout = (screen: Size, safeArea: Insets, withKey: boolean): UnlockLayout => {
+  const safe = floored(safeArea);
+  const usable = { width: screen.width - safe.left - safe.right, height: screen.height - safe.top - safe.bottom };
+  const k = Math.min(1, usable.height / UNLOCK.height);
+  const width = Math.min(UNLOCK.width, usable.width);
+  const height = UNLOCK.height * k;
+  const card = { x: safe.left + (usable.width - width) / 2, y: safe.top + (usable.height - height) / 2, width, height };
+  const radius = UNLOCK.disc.radius * k;
+  const centre = { x: card.x + UNLOCK.disc.x * k, y: card.y + UNLOCK.disc.y * k };
+  const side = 2 * radius * UNLOCK.disc.pictureShare;
+  const textX = card.x + UNLOCK.lines.text * k;
+  const line = (y: number, reach: number): UnlockLayout['level'] => ({
+    at: { x: textX, y: card.y + y * k },
+    icon: { x: textX - ICON_GAP - reach, y: card.y + y * k },
+    width: card.x + width - UNLOCK.padding - textX,
+  });
+  const buttonHeight = UNLOCK.button * k;
+  const y = card.y + height - UNLOCK.bottom * k - buttonHeight;
+  const room = width - 3 * UNLOCK.padding;
+  const use = room * UNLOCK.useShare;
+  return {
+    card,
+    title: { x: card.x + width / 2, y: card.y + UNLOCK.title * k },
+    disc: { x: centre.x - radius, y: centre.y - radius, width: 2 * radius, height: 2 * radius },
+    picture: { x: centre.x - side / 2, y: centre.y - side / 2, width: side, height: side },
+    level: line(withKey ? UNLOCK.lines.level : UNLOCK.lines.alone, starReach(UNLOCK_STAR_RADIUS)),
+    key: line(UNLOCK.lines.key, KEY_REACH.right),
+    buttons: withKey
+      ? [
+          { x: card.x + UNLOCK.padding, y, width: room - use, height: buttonHeight },
+          { x: card.x + 2 * UNLOCK.padding + room - use, y, width: use, height: buttonHeight },
+        ]
+      : [{ x: card.x + UNLOCK.padding, y, width: width - 2 * UNLOCK.padding, height: buttonHeight }],
   };
 };

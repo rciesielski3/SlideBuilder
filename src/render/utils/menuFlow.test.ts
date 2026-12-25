@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { freshProgress, type Progress, type WorldDef } from '../../core';
 import { TEST_WORLD } from '../testFixtures';
-import { handlesBack, HOME, reduceMenu, worldAfter, type MenuEvent, type MenuState } from './menuFlow';
+import { effectOf, handlesBack, HOME, reduceMenu, worldAfter, type MenuEvent, type MenuState } from './menuFlow';
 
 const world2: WorldDef = { ...TEST_WORLD, id: 'w2', order: 2, unlock: { minStars: 2 } };
 const worlds = [TEST_WORLD, world2];
@@ -283,5 +283,59 @@ describe('the gate to the grown-ups area', () => {
     for (const event of [{ type: 'settings' }, { type: 'about' }, { type: 'play' }, { type: 'gate' }] as const)
       expect(step(adults, event)).toBe(adults);
     expect(step(settings, { type: 'open', link: 'contact' })).toBe(settings);
+  });
+});
+
+describe('key window flow', () => {
+  const [first, ...rest] = TEST_WORLD.levels;
+  if (!first) throw new Error('no level');
+  const rewarded: WorldDef = {
+    ...TEST_WORLD,
+    levels: [{ ...first, reward: { kind: 'skin', id: 'cap', when: 'complete' } }, ...rest],
+  };
+  const run = (state: MenuState, event: MenuEvent, progress: Progress = fresh): MenuState =>
+    reduceMenu(state, event, [rewarded], progress, YEAR);
+  const look: MenuState = { screen: 'look', tab: 'top' };
+  const open: MenuState = { screen: 'look', tab: 'top', unlocking: 'cap' };
+
+  it('opens on a locked thing, keeping the tab, and closes with Back without leaving the screen', () => {
+    expect(run(look, { type: 'locked', id: 'cap' })).toEqual(open);
+    expect(run(open, { type: 'back' })).toEqual(look);
+    expect(handlesBack(open)).toBe(true);
+    expect(run(run(open, { type: 'back' }), { type: 'back' })).toBe(HOME);
+  });
+
+  it.each([
+    ['an owned thing', 'cap', { ...fresh, rewards: ['skin:cap'] }],
+    ['a hidden thing', 'pompom-hat', fresh],
+    ['an unknown thing', 'nope', fresh],
+  ])('does not open for %s', (_name, id, progress) => {
+    expect(run(look, { type: 'locked', id }, progress)).toBe(look);
+  });
+
+  it('does not open away from the Look screen', () => {
+    expect(run(worldMap, { type: 'locked', id: 'cap' })).toBe(worldMap);
+  });
+
+  it('blocks wearing, tabs and a second window while it is open', () => {
+    expect(run(open, { type: 'lookTab', tab: 'hair' })).toBe(open);
+    expect(run(open, { type: 'locked', id: 'cap' })).toBe(open);
+    expect(effectOf(open, { type: 'wear', id: 'cap' })).toBeUndefined();
+    expect(effectOf(open, { type: 'wearColour', colour: 'red' })).toBeUndefined();
+  });
+
+  it('ignores settings, reset and home events while the window is open', () => {
+    for (const event of [{ type: 'settings' }, { type: 'askReset' }, { type: 'reset' }, { type: 'look' }] as const) {
+      expect(run(open, event)).toBe(open);
+      expect(effectOf(open, event)).toBeUndefined();
+    }
+  });
+
+  it('closes on using a key, which only the navigator carries out, and a second use does nothing', () => {
+    expect(effectOf(open, { type: 'useKey' })).toBe('useKey');
+    const closed = run(open, { type: 'useKey' });
+    expect(closed).toEqual(look);
+    expect(effectOf(closed, { type: 'useKey' })).toBeUndefined();
+    expect(run(closed, { type: 'useKey' })).toBe(closed);
   });
 });

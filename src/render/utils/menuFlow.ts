@@ -2,10 +2,13 @@ import type { ExternalLink } from '../../platform/externalLinks';
 import type { Locale } from '../locale';
 import { isAdultYear, YEAR_DIGITS } from './ageGate';
 import type { LookTab } from './lookLayout';
+import { CATALOGUE } from '../../content/skins';
 import {
   hasProgressToReset,
   isLevelUnlocked,
   isWorldUnlocked,
+  ownsSkin,
+  visibleSkins,
   type LevelRef,
   type Progress,
   type WorldDef,
@@ -17,7 +20,7 @@ export type MenuState =
   | { readonly screen: 'levelSelect'; readonly worldId: string }
   | { readonly screen: 'level'; readonly ref: LevelRef }
   | { readonly screen: 'settings'; readonly confirmingReset: boolean }
-  | { readonly screen: 'look'; readonly tab: LookTab }
+  | { readonly screen: 'look'; readonly tab: LookTab; readonly unlocking?: string }
   | { readonly screen: 'gate'; readonly digits: string }
   | { readonly screen: 'adults' }
   | { readonly screen: 'about' | 'privacy' | 'licences' };
@@ -30,7 +33,8 @@ export type MenuEvent =
   | { readonly type: 'back' }
   | { readonly type: 'settings' | 'askReset' | 'reset' | 'about' | 'look' }
   | { readonly type: 'lookTab'; readonly tab: LookTab }
-  | { readonly type: 'wear'; readonly id: string }
+  | { readonly type: 'wear' | 'locked'; readonly id: string }
+  | { readonly type: 'useKey' }
   | { readonly type: 'wearColour'; readonly colour: string }
   | { readonly type: 'page'; readonly page: 'privacy' | 'licences' }
   | { readonly type: 'gate' | 'erase' | 'submit' }
@@ -50,12 +54,20 @@ const LOOK: MenuState = { screen: 'look', tab: 'head' };
 // an open confirmation blocks everything under it
 const inSettings = (state: MenuState): boolean => state.screen === 'settings' && !state.confirmingReset;
 
+// an open key window blocks everything under it
+const lookOpen = (state: MenuState): state is Extract<MenuState, { screen: 'look' }> =>
+  state.screen === 'look' && state.unlocking === undefined;
+
 /** What an event does besides moving between screens; the navigator carries it out. */
-export const effectOf = (state: MenuState, event: MenuEvent): 'language' | 'reset' | 'wear' | 'open' | undefined => {
+export const effectOf = (
+  state: MenuState,
+  event: MenuEvent,
+): 'language' | 'reset' | 'wear' | 'open' | 'useKey' | undefined => {
+  if (event.type === 'useKey' && state.screen === 'look' && state.unlocking !== undefined) return 'useKey';
   if (event.type === 'open' && state.screen === 'adults') return 'open';
   if (event.type === 'language' && inSettings(state)) return 'language';
   if (event.type === 'reset' && state.screen === 'settings' && state.confirmingReset) return 'reset';
-  if ((event.type === 'wear' || event.type === 'wearColour') && state.screen === 'look') return 'wear';
+  if ((event.type === 'wear' || event.type === 'wearColour') && lookOpen(state)) return 'wear';
   return undefined;
 };
 
@@ -98,7 +110,17 @@ export const reduceMenu = (
     case 'look':
       return state.screen === 'home' ? LOOK : state;
     case 'lookTab':
-      return state.screen === 'look' && state.tab !== event.tab ? { screen: 'look', tab: event.tab } : state;
+      return lookOpen(state) && state.tab !== event.tab ? { screen: 'look', tab: event.tab } : state;
+    case 'locked':
+      return lookOpen(state) &&
+        visibleSkins(CATALOGUE, worlds).some((s) => s.id === event.id) &&
+        !ownsSkin(progress, CATALOGUE, event.id)
+        ? { screen: 'look', tab: state.tab, unlocking: event.id }
+        : state;
+    case 'useKey':
+      return effectOf(state, event) === 'useKey' && state.screen === 'look'
+        ? { screen: 'look', tab: state.tab }
+        : state;
     case 'wear':
     case 'wearColour':
       return state;
@@ -137,7 +159,7 @@ export const reduceMenu = (
         case 'settings':
           return state.confirmingReset ? SETTINGS : HOME;
         case 'look':
-          return HOME;
+          return state.unlocking === undefined ? HOME : { screen: 'look', tab: state.tab };
         case 'about':
         case 'gate':
         case 'adults':

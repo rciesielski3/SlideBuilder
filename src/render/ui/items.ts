@@ -10,6 +10,12 @@ const LINE_HEIGHT = 1.35;
 // the mitred outline of a star's side tip reaches about 3 dp past its radius
 const STAR_TIP = 3;
 export const STAR_TEXT_GAP = 6;
+/** The gap between an icon and the text beside it in a dialog row and in the key counter. */
+export const ICON_GAP = 8;
+// how far the drawn key reaches to the left and to the right of its anchor, outline included; keep in step with `drawKey`
+export const KEY_REACH = { left: 19.5, right: 17 } as const;
+/** How far the star of a dialog row reaches to the right of its centre, outline tips included. */
+export const starReach = (radius: number): number => radius + STAR_TIP;
 
 /** Where a counter starts so it keeps `STAR_TEXT_GAP` clear of the star before it. */
 export const afterStar = (x: number, radius: number): number => x + radius + STAR_TIP + STAR_TEXT_GAP;
@@ -48,6 +54,8 @@ export const leftAligned = (text: string, size: number, box: Rect, inset: number
   originX: 0,
   wrapWidth: box.width - 2 * inset,
 });
+
+export const alignedLeft = (spec: TextSpec): TextSpec => ({ ...spec, align: 'left' });
 
 export const buttonItem = (
   id: string,

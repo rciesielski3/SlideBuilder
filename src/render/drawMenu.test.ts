@@ -220,4 +220,19 @@ describe('settings looks', () => {
     expect(iconCalls({ kind: 'gear', at: { x: 0, y: 0 } }).filter(([name]) => name === 'fillPoints')).toHaveLength(8);
     expect(iconCalls({ kind: 'check', at: { x: 0, y: 0 } })[0]).toEqual(['lineStyle', 5, PALETTE.check, 1]);
   });
+
+  it('draws a key as a gold ring and shaft over an ink outline', () => {
+    const calls = iconCalls({ kind: 'key', at: { x: 50, y: 50 } });
+    const colours = calls.filter(([name]) => name === 'lineStyle').map((call) => call[2]);
+    expect(colours).toEqual([PALETTE.ink, PALETTE.star]);
+    expect(calls.filter(([name]) => name === 'strokeCircle')).toHaveLength(2);
+  });
+
+  it('draws a disc item as a yellow circle with an ink rim, centred in its rect', () => {
+    const rect = { x: 10, y: 20, width: 100, height: 100 };
+    const calls = draw({ items: [{ id: 'd', rect, look: 'disc', texts: [], icons: [] }], texts: [], icons: [] });
+    expect(calls).toContainEqual(['fillCircle', 60, 70, 50]);
+    expect(calls).toContainEqual(['strokeCircle', 60, 70, 50]);
+    expect(calls.find(([name]) => name === 'fillStyle')?.[1]).toBe(PALETTE.goalEarned);
+  });
 });

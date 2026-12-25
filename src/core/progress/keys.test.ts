@@ -135,13 +135,23 @@ describe('resetProgress', () => {
     expect(resetProgress(freshProgress())).toEqual(freshProgress());
   });
 
-  it('keeps a key-unlocked item owned and spent after its reward is cleared', () => {
+  it('keeps the returned key available when the reward that returned it is cleared', () => {
     const p = withState({ packs: ['keys_1'], keyUnlocked: ['skin:cap'], rewards: ['skin:cap'] });
     expect(keysAvailable(p)).toBe(1);
     const r = resetProgress(p);
     expect(r.rewards).toEqual([]);
-    expect(keysAvailable(r)).toBe(0);
-    expect(isOwned(r, 'skin:cap', keyable)).toBe(true);
+    expect(keysAvailable(r)).toBe(1);
+    expect(isOwned(r, 'skin:cap', keyable)).toBe(false);
+  });
+
+  it('does not count a key as spent on an item that was earned by a level before the reset', () => {
+    const funded = unlockWithKey(withState({ packs: ['keys_1'] }), 'skin:cap', keyable);
+    const earned = funded && { ...funded, rewards: ['skin:cap'] };
+    const onScarf = earned && unlockWithKey(earned, 'skin:scarf', keyable);
+    const reset = onScarf && resetProgress(onScarf);
+    expect(reset && keysAvailable(addPack(reset, 'keys_3'))).toBe(3);
+    expect(reset && isOwned(reset, 'skin:cap', keyable)).toBe(false);
+    expect(reset && isOwned(reset, 'skin:scarf', keyable)).toBe(true);
   });
 
   it('does not mutate its input', () => {
@@ -149,6 +159,18 @@ describe('resetProgress', () => {
     const copy = JSON.parse(JSON.stringify(p)) as typeof p;
     resetProgress(p);
     expect(p).toEqual(copy);
+  });
+});
+
+describe('a refunded pack with a key-unlocked item', () => {
+  const refunded = withState({ keyUnlocked: ['skin:cap'] });
+
+  it('stops counting the debt once a level earns that same item', () => {
+    expect(keysAvailable(addPack({ ...refunded, rewards: ['skin:cap'] }, 'keys_1'))).toBe(1);
+  });
+
+  it('keeps the debt when a level earns a different item', () => {
+    expect(keysAvailable(addPack({ ...refunded, rewards: ['skin:scarf'] }, 'keys_1'))).toBe(0);
   });
 });
 

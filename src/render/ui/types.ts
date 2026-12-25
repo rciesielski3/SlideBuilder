@@ -12,6 +12,8 @@ export interface TextSpec {
   readonly box: Rect;
   readonly maxLines: number;
   readonly wrapWidth?: number;
+  /** How the lines of a wrapped text stand to each other; centred unless said otherwise. */
+  readonly align?: 'left';
   /** A sticker outline in ink, with a solid drop of `shadow` dp under it. */
   readonly outline?: { readonly width: number; readonly shadow: number };
   readonly angle?: number;
@@ -21,6 +23,7 @@ export type IconSpec =
   | { readonly kind: 'star'; readonly at: Point; readonly filled: boolean; readonly radius: number }
   | { readonly kind: 'gift'; readonly at: Point; readonly size: number }
   | { readonly kind: 'switch'; readonly at: Point; readonly on: boolean }
+  | { readonly kind: 'key'; readonly at: Point }
   | { readonly kind: 'lock'; readonly at: Point; readonly disc?: boolean; readonly scale?: number }
   | {
       readonly kind: 'swatch';
@@ -50,7 +53,8 @@ export type ItemLook =
   | 'segment'
   | 'chosen'
   | 'worn'
-  | 'bare';
+  | 'bare'
+  | 'disc';
 
 /** A baked picture of a world's slide, drawn inside a world card. */
 export interface PreviewSpec {
