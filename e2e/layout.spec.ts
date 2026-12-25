@@ -19,6 +19,7 @@ import { lookLayout } from '../src/render/utils/lookLayout';
 import { unlockDialog } from '../src/render/utils/lookView';
 import { UNLOCK_STAR_RADIUS } from '../src/render/utils/lookLayout';
 import { ICON_GAP, KEY_REACH, starReach } from '../src/render/ui/items';
+import { keyExtent } from '../src/render/ui/keyShape';
 import { KEY_PILL, screenHeader } from '../src/render/ui/screen';
 import { skinSource, visibleSkins } from '../src/core';
 import { CATALOGUE } from '../src/content/skins';
@@ -677,8 +678,6 @@ const keyCases = (): readonly { readonly label: string; readonly state: MenuStat
     ];
   });
 
-const KEY_HALF_HEIGHT = 14;
-
 test.describe('keys screen', () => {
   for (const { name, size, insets } of screenVariants) {
     for (const locale of LOCALES) {
@@ -706,12 +705,15 @@ test.describe('keys screen', () => {
           const height = rows.length * spec.size * LINE_HEIGHT;
           return { x: spec.at.x - width * spec.originX, y: spec.at.y - height / 2, width, height };
         };
-        const keyRect = (at: { x: number; y: number }): Rect => ({
-          x: at.x - KEY_REACH.left,
-          y: at.y - KEY_HALF_HEIGHT,
-          width: KEY_REACH.left + KEY_REACH.right,
-          height: 2 * KEY_HALF_HEIGHT,
-        });
+        const keyRect = ({ at, scale = 1 }: { at: { x: number; y: number }; scale?: number }): Rect => {
+          const extent = keyExtent(scale);
+          return {
+            x: at.x - extent.left,
+            y: at.y - extent.up,
+            width: extent.left + extent.right,
+            height: extent.up + extent.down,
+          };
+        };
         const safeBox = {
           x: Math.max(0, insets.left),
           y: Math.max(0, insets.top),
@@ -745,22 +747,23 @@ test.describe('keys screen', () => {
             expect(inside(card.rect, panel), `${who} ${card.id} inside the panel`).toBe(true);
             const own = card.id.replace('pack:', 'buy:');
             const face = faces.find((f) => f.id === own);
+            const pictures = items.filter((i) => i.id.startsWith(`picture:${card.id.replace('pack:', '')}:`));
             const members: [string, Rect][] = [
               ...card.texts.map((spec): [string, Rect] => [spec.text, textRect(spec)]),
-              ...card.icons.map((icon, i): [string, Rect] => [`key ${String(i)}`, keyRect(icon.at)]),
+              ...card.icons.map((icon, i): [string, Rect] => [`key ${String(i)}`, keyRect(icon)]),
+              ...pictures.map((picture): [string, Rect] => [picture.id, picture.rect]),
               ...(face ? [[face.id, face.rect] as [string, Rect]] : []),
             ];
             for (const [part, rect] of members)
               expect(inside(rect, card.rect), `${who} ${card.id} ${part} inside the card`).toBe(true);
             for (const [i, [a, ra]] of members.entries())
               for (const [b, rb] of members.slice(i + 1))
-                // the keys of a pack are drawn overlapping, as in the mockup
-                if (!(a.startsWith('key ') && b.startsWith('key ')))
-                  expect(overlaps(ra, rb), `${who} ${card.id}: ${a} and ${b} overlap`).toBe(false);
+                expect(overlaps(ra, rb), `${who} ${card.id}: ${a} and ${b} overlap`).toBe(false);
             if (card.icons.length > 0)
-              expect(card.icons.length, `${who} ${card.id} keys`).toBe(
-                card.id === 'pack:keys_1' ? 1 : card.id === 'pack:keys_3' ? 3 : 5,
-              );
+              expect(card.icons.length, `${who} ${card.id} keys`).toBe(card.id === 'pack:keys_1' ? 1 : 3);
+            if (pictures.length > 0) expect(pictures, `${who} ${card.id} pictures`).toHaveLength(3);
+            if (card.id === 'pack:keys_all')
+              expect(card.icons, `${who} no keys on the card of every item`).toHaveLength(0);
           }
           for (const face of faces) {
             expect(face.rect.height, `${who} ${face.id} height`).toBeGreaterThanOrEqual(MIN_TARGET);

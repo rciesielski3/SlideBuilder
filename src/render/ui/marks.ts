@@ -2,6 +2,7 @@ import { rotate, type Point } from '../../core';
 import { vectors, type Gfx } from '../draw';
 import { PALETTE } from '../theme';
 import { mix } from '../utils/colour';
+import { keyParts, KEY } from './keyShape';
 import { starPoints } from '../utils/iconShapes';
 import type { Rect } from '../utils/layout';
 
@@ -9,16 +10,6 @@ const STAR = { line: 2, drop: 2, lineShare: 0.09 } as const;
 const BACK = { reach: 9, lean: 4.5, width: 5 } as const;
 // B4-home: eight teeth around a thick ring
 const GEAR = { teeth: 8, tooth: { half: 3.5, from: 8, to: 17 }, ring: 9, line: 6.5 } as const;
-// B4-keys: a gold ring on a shaft with two teeth, leaning up to the right, outlined in ink
-const KEY = {
-  angle: -Math.PI / 7,
-  ring: 6,
-  shaftFrom: -2,
-  shaftTo: 13,
-  tooth: { at: [8, 12], length: 5 },
-  line: 3.5,
-  rim: 2.5,
-} as const;
 const BAR_LINE = 2;
 const PILL_LINE = 2;
 
@@ -169,23 +160,29 @@ export const drawGift = (gfx: Gfx, { x, y }: Point, size: number): void => {
   }
 };
 
-export const drawKey = (gfx: Gfx, { x, y }: Point): void => {
-  const { angle, ring, shaftFrom, shaftTo, tooth, line, rim } = KEY;
-  const place = (px: number, py: number): Point => {
-    const r = rotate({ x: px, y: py }, angle);
-    return { x: x + r.x, y: y + r.y };
-  };
-  const centre = place(-ring - 4, 0);
-  const stroke = (width: number, colour: number): void => {
-    gfx.lineStyle(width, colour, 1);
-    gfx.strokeCircle(centre.x, centre.y, ring);
-    const [a, b] = [place(shaftFrom, 0), place(shaftTo, 0)];
-    gfx.lineBetween(a.x, a.y, b.x, b.y);
-    for (const at of tooth.at) {
-      const [from, to] = [place(at, 0), place(at, tooth.length)];
-      gfx.lineBetween(from.x, from.y, to.x, to.y);
+// every part is inked `rim` wider and then filled in gold on top, so the outline is one even line around the whole key
+export const drawKey = (gfx: Gfx, at: Point, scale = 1): void => {
+  const { ring, bars } = keyParts(at, scale);
+  const paint = (colour: number, grow: number): void => {
+    gfx.lineStyle(ring.width + 2 * grow, colour, 1).strokeCircle(ring.at.x, ring.at.y, ring.radius);
+    gfx.fillStyle(colour, 1);
+    for (const { from, to, radius, roundStart } of bars) {
+      const r = radius + grow;
+      const length = Math.hypot(to.x - from.x, to.y - from.y);
+      const [nx, ny] = [(-(to.y - from.y) / length) * r, ((to.x - from.x) / length) * r];
+      gfx.fillPoints(
+        vectors([
+          { x: from.x + nx, y: from.y + ny },
+          { x: to.x + nx, y: to.y + ny },
+          { x: to.x - nx, y: to.y - ny },
+          { x: from.x - nx, y: from.y - ny },
+        ]),
+        true,
+      );
+      gfx.fillCircle(to.x, to.y, r);
+      if (roundStart) gfx.fillCircle(from.x, from.y, r);
     }
   };
-  stroke(line + 2 * rim, PALETTE.ink);
-  stroke(line, PALETTE.star);
+  paint(PALETTE.ink, KEY.rim * scale);
+  paint(PALETTE.star, 0);
 };
