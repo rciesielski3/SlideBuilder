@@ -89,7 +89,7 @@ test('keeps OK shut until four digits, erases a digit and closes with the cross'
 });
 
 for (const [id, url] of [
-  ['contact', 'https://rciesielski.dev/contact'],
+  ['contact', 'https://rciesielski.dev/contact?app=slide-builder'],
   ['privacy', 'https://rciesielski.dev/privacy-policy/'],
 ] as const) {
   test(`opens the ${id} address in a new tab and leaves the game where it was`, async ({ page, context }) => {
