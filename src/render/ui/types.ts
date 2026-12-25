@@ -31,7 +31,10 @@ export type IconSpec =
       readonly chosen: boolean;
       readonly faded: boolean;
     }
-  | { readonly kind: 'back' | 'chevron' | 'play' | 'dot' | 'gear' | 'check' | 'shirt' | 'worn'; readonly at: Point };
+  | {
+      readonly kind: 'back' | 'chevron' | 'play' | 'dot' | 'gear' | 'check' | 'shirt' | 'worn' | 'erase' | 'close';
+      readonly at: Point;
+    };
 
 export type ItemLook =
   | 'button'
@@ -43,6 +46,7 @@ export type ItemLook =
   | 'pill'
   | 'danger'
   | 'faded'
+  | 'off'
   | 'segment'
   | 'chosen'
   | 'worn'

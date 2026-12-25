@@ -19,7 +19,7 @@ import { screenHeader } from '../ui/screen';
 import type { IconSpec, MenuItem, MenuLayer, MenuView, TextSpec } from '../ui/types';
 import { gearRect, lookRect } from './settingsLayout';
 import { lookView } from './lookView';
-import { aboutView, pageView, resetDialog, settingsView } from './settingsView';
+import { aboutView, adultsView, gateDialog, pageView, resetDialog, settingsView } from './settingsView';
 import { homeLayout, levelSelectLayout, worldMapLayout, type MenuGridLayout, type Rect } from './layout';
 import type { MenuEvent, MenuState } from './menuFlow';
 import type { Size } from './view';
@@ -374,6 +374,13 @@ export const menuView = (
         ...view(settingsView(screen, safe, version, hasProgressToReset(progress))),
         ...(state.confirmingReset && { dialog: resetDialog(screen, safe, totalStars(progress, worlds)) }),
       };
+    case 'gate':
+      return {
+        ...view(settingsView(screen, safe, version, hasProgressToReset(progress))),
+        dialog: gateDialog(screen, safe, state.digits),
+      };
+    case 'adults':
+      return view(adultsView(screen, safe));
     case 'look':
       return view(lookView(state.tab, screen, safe, progress, worlds));
     case 'about':

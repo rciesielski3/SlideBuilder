@@ -11,8 +11,9 @@ const withStars = (stars: Record<string, 0 | 1 | 2 | 3>): Progress => ({
   levels: Object.fromEntries(Object.entries(stars).map(([id, s]) => [id, { stars: s, bestScore: 0, attempts: 1 }])),
 });
 
+const YEAR = 2026;
 const step = (state: MenuState, event: MenuEvent, progress: Progress = fresh): MenuState =>
-  reduceMenu(state, event, worlds, progress);
+  reduceMenu(state, event, worlds, progress, YEAR);
 
 const worldMap: MenuState = { screen: 'worldMap' };
 const select: MenuState = { screen: 'levelSelect', worldId: 'tw' };
@@ -219,5 +220,68 @@ describe('look screen flow', () => {
       screen: 'settings',
       confirmingReset: false,
     });
+  });
+});
+
+describe('the gate to the grown-ups area', () => {
+  const settings: MenuState = { screen: 'settings', confirmingReset: false };
+  const asking: MenuState = { screen: 'settings', confirmingReset: true };
+  const typed = (digits: string): MenuState => ({ screen: 'gate', digits });
+  const enter = (state: MenuState, digits: string): MenuState =>
+    Array.from(digits).reduce((at, digit) => step(at, { type: 'digit', digit }), state);
+
+  it('opens from the settings with an empty year, and not under the reset question or from elsewhere', () => {
+    expect(step(settings, { type: 'gate' })).toEqual(typed(''));
+    expect(step(asking, { type: 'gate' })).toBe(asking);
+    expect(step(HOME, { type: 'gate' })).toBe(HOME);
+    expect(step({ screen: 'about' }, { type: 'gate' })).toEqual({ screen: 'about' });
+  });
+
+  it('takes at most four digits and ignores anything that is not one', () => {
+    expect(enter(typed(''), '19')).toEqual(typed('19'));
+    expect(enter(typed(''), '19876')).toEqual(typed('1987'));
+    expect(step(typed('1'), { type: 'digit', digit: 'a' })).toEqual(typed('1'));
+    expect(step(typed('1'), { type: 'digit', digit: '12' })).toEqual(typed('1'));
+    expect(step(settings, { type: 'digit', digit: '1' })).toBe(settings);
+  });
+
+  it('erases the last digit and has nothing to erase from an empty year', () => {
+    expect(step(typed('198'), { type: 'erase' })).toEqual(typed('19'));
+    expect(step(typed(''), { type: 'erase' })).toEqual(typed(''));
+  });
+
+  it('waits for the fourth digit before it judges', () => {
+    expect(step(typed('200'), { type: 'submit' })).toEqual(typed('200'));
+  });
+
+  it('lets an adult in and sends the others back to the settings without a trace of the year', () => {
+    expect(step(typed('1987'), { type: 'submit' })).toEqual({ screen: 'adults' });
+    expect(step(typed('2008'), { type: 'submit' })).toEqual({ screen: 'adults' });
+    expect(step(typed('2009'), { type: 'submit' })).toEqual(settings);
+    expect(step(typed('2030'), { type: 'submit' })).toEqual(settings);
+    expect(step(typed('0000'), { type: 'submit' })).toEqual(settings);
+  });
+
+  it('lets nobody in when it is given no year', () => {
+    expect(reduceMenu(typed('1987'), { type: 'submit' }, worlds, fresh)).toEqual(settings);
+  });
+
+  it('does not let a submit from any other screen into the area', () => {
+    expect(step(settings, { type: 'submit' })).toBe(settings);
+    expect(step(HOME, { type: 'submit' })).toBe(HOME);
+  });
+
+  it('closes the gate and the area with Back, one step at a time, and the area stays shut after that', () => {
+    expect(step(typed('19'), { type: 'back' })).toEqual(settings);
+    expect(step({ screen: 'adults' }, { type: 'back' })).toEqual(settings);
+    expect(handlesBack(typed(''))).toBe(true);
+    expect(handlesBack({ screen: 'adults' })).toBe(true);
+  });
+
+  it('leaves the area only through Back, and cannot jump into it from the settings', () => {
+    const adults: MenuState = { screen: 'adults' };
+    for (const event of [{ type: 'settings' }, { type: 'about' }, { type: 'play' }, { type: 'gate' }] as const)
+      expect(step(adults, event)).toBe(adults);
+    expect(step(settings, { type: 'open', link: 'contact' })).toBe(settings);
   });
 });

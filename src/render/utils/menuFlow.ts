@@ -1,4 +1,6 @@
+import type { ExternalLink } from '../../platform/externalLinks';
 import type { Locale } from '../locale';
+import { isAdultYear, YEAR_DIGITS } from './ageGate';
 import type { LookTab } from './lookLayout';
 import {
   hasProgressToReset,
@@ -16,6 +18,8 @@ export type MenuState =
   | { readonly screen: 'level'; readonly ref: LevelRef }
   | { readonly screen: 'settings'; readonly confirmingReset: boolean }
   | { readonly screen: 'look'; readonly tab: LookTab }
+  | { readonly screen: 'gate'; readonly digits: string }
+  | { readonly screen: 'adults' }
   | { readonly screen: 'about' | 'privacy' | 'licences' };
 
 export type MenuEvent =
@@ -29,6 +33,9 @@ export type MenuEvent =
   | { readonly type: 'wear'; readonly id: string }
   | { readonly type: 'wearColour'; readonly colour: string }
   | { readonly type: 'page'; readonly page: 'privacy' | 'licences' }
+  | { readonly type: 'gate' | 'erase' | 'submit' }
+  | { readonly type: 'digit'; readonly digit: string }
+  | { readonly type: 'open'; readonly link: ExternalLink }
   | { readonly type: 'language'; readonly locale: Locale };
 
 export const worldAfter = (worlds: readonly WorldDef[], worldId: string): WorldDef | undefined => {
@@ -44,7 +51,8 @@ const LOOK: MenuState = { screen: 'look', tab: 'head' };
 const inSettings = (state: MenuState): boolean => state.screen === 'settings' && !state.confirmingReset;
 
 /** What an event does besides moving between screens; the navigator carries it out. */
-export const effectOf = (state: MenuState, event: MenuEvent): 'language' | 'reset' | 'wear' | undefined => {
+export const effectOf = (state: MenuState, event: MenuEvent): 'language' | 'reset' | 'wear' | 'open' | undefined => {
+  if (event.type === 'open' && state.screen === 'adults') return 'open';
   if (event.type === 'language' && inSettings(state)) return 'language';
   if (event.type === 'reset' && state.screen === 'settings' && state.confirmingReset) return 'reset';
   if ((event.type === 'wear' || event.type === 'wearColour') && state.screen === 'look') return 'wear';
@@ -59,6 +67,8 @@ export const reduceMenu = (
   event: MenuEvent,
   worlds: readonly WorldDef[],
   progress: Progress,
+  // the current year; without it nobody passes the gate
+  year = Number.NaN,
 ): MenuState => {
   switch (event.type) {
     case 'play':
@@ -94,6 +104,22 @@ export const reduceMenu = (
       return state;
     case 'about':
       return inSettings(state) ? { screen: 'about' } : state;
+    case 'gate':
+      return inSettings(state) ? { screen: 'gate', digits: '' } : state;
+    case 'digit':
+      return state.screen === 'gate' && /^\d$/.test(event.digit) && state.digits.length < YEAR_DIGITS
+        ? { screen: 'gate', digits: state.digits + event.digit }
+        : state;
+    case 'erase':
+      return state.screen === 'gate' && state.digits !== ''
+        ? { screen: 'gate', digits: state.digits.slice(0, -1) }
+        : state;
+    // a wrong or unfinished year shuts the window and says nothing
+    case 'submit':
+      if (state.screen !== 'gate' || state.digits.length < YEAR_DIGITS) return state;
+      return isAdultYear(state.digits, year) ? { screen: 'adults' } : SETTINGS;
+    case 'open':
+      return state;
     case 'page':
       return state.screen === 'about' ? { screen: event.page } : state;
     case 'language':
@@ -113,6 +139,8 @@ export const reduceMenu = (
         case 'look':
           return HOME;
         case 'about':
+        case 'gate':
+        case 'adults':
           return SETTINGS;
         case 'privacy':
         case 'licences':

@@ -1,7 +1,8 @@
+import type { Point } from '../../core';
 import type { Insets } from '../../platform/safeArea';
 import { UI } from '../theme';
-import { panelRows, ROW } from '../ui/panel';
-import { floored, headerLayout, type HeaderLayout, type Rect } from './layout';
+import { panelRows, ROW, type RowSpacing } from '../ui/panel';
+import { floored, headerLayout, MIN_TARGET, type HeaderLayout, type Rect } from './layout';
 import type { Size } from './view';
 
 export const APP_ICON_SIZE = 92;
@@ -14,6 +15,8 @@ const PAD = { roomy: ROW.inset, tight: 10 } as const;
 const GAP = { roomy: ROW.pitch - ROW.height, tight: 5 } as const;
 const RESET = { height: 48, above: 16, below: 20 } as const;
 const ABOUT_ROWS = 4;
+const ADULTS_ROWS = 2;
+const ADULTS_WIDTH = 560;
 const PAGE_INSET = 6;
 
 export const gearRect = (screen: Size, safeArea: Insets): Rect => ({
@@ -51,25 +54,41 @@ export interface SettingsLayout {
   readonly panel: Rect;
   readonly language: Rect;
   readonly about: Rect;
+  readonly adults: Rect;
   readonly reset: Rect;
   readonly version: Rect;
 }
 
+const SETTINGS_ROWS = 3;
+interface ResetSpacing {
+  readonly above: number;
+  readonly below: number;
+}
+// a short screen takes the tight spacing the About rows use, so the third row and the reset still fit
+const TIGHT_ROWS: RowSpacing = { inset: 6, pitch: MIN_TARGET + 4, height: MIN_TARGET };
+const TIGHT_RESET: ResetSpacing = { above: 8, below: 8 };
+
 export const settingsLayout = (screen: Size, safeArea: Insets): SettingsLayout => {
   const { header, panel, narrow } = panelLayout(screen, safeArea);
-  const [language = panel, about = panel] = panelRows(panel, 2, narrow ? 1 : 2);
-  // right column: the dialog's deleting button is on the left, so a double tap on Reset cannot reach it
-  const [versionColumn = panel, resetColumn = panel] = panelRows(panel, 2);
-  const line = { y: about.y + ROW.height + RESET.above, height: RESET.height };
-  const reset = { ...resetColumn, ...line };
-  return {
-    header,
-    panel: { ...panel, height: reset.y + RESET.height + RESET.below - panel.y },
-    language,
-    about,
-    reset,
-    version: { ...versionColumn, ...line },
+  const columns = narrow ? 1 : 2;
+  const build = (spacing: RowSpacing, reset: ResetSpacing): SettingsLayout => {
+    const [language = panel, about = panel, adults = panel] = panelRows(panel, SETTINGS_ROWS, columns, spacing);
+    // right column: the dialog's deleting button is on the left, so a double tap on Reset cannot reach it
+    const [versionColumn = panel, resetColumn = panel] = panelRows(panel, 2);
+    const line = { y: adults.y + adults.height + reset.above, height: RESET.height };
+    const resetRect = { ...resetColumn, ...line };
+    return {
+      header,
+      panel: { ...panel, height: resetRect.y + RESET.height + reset.below - panel.y },
+      language,
+      about,
+      adults,
+      reset: resetRect,
+      version: { ...versionColumn, ...line },
+    };
   };
+  const roomy = build({ inset: PAD.roomy, pitch: ROW.pitch, height: ROW.height }, RESET);
+  return roomy.panel.height <= panel.height ? roomy : build(TIGHT_ROWS, TIGHT_RESET);
 };
 
 export interface AboutLayout {
@@ -123,5 +142,98 @@ export const pageLayout = (screen: Size, safeArea: Insets): PageLayout => {
       width: panel.width - 2 * PAGE_INSET,
       height: panel.height - 2 * PAGE_INSET,
     },
+  };
+};
+
+export interface AdultsLayout {
+  readonly header: HeaderLayout;
+  readonly panel: Rect;
+  readonly rows: readonly Rect[];
+}
+
+export const adultsLayout = (screen: Size, safeArea: Insets): AdultsLayout => {
+  const { header, panel } = panelLayout(screen, safeArea);
+  const width = Math.min(panel.width, ADULTS_WIDTH);
+  const inner = { ...panel, x: panel.x + (panel.width - width) / 2, width };
+  const rows = panelRows(inner, ADULTS_ROWS, 1);
+  return {
+    header,
+    panel: {
+      ...inner,
+      height: 2 * ROW.inset + ADULTS_ROWS * ROW.height + (ADULTS_ROWS - 1) * (ROW.pitch - ROW.height),
+    },
+    rows,
+  };
+};
+
+export interface GateKey {
+  readonly id: string;
+  readonly rect: Rect;
+}
+
+export interface GateLayout {
+  readonly card: Rect;
+  readonly lock: Point;
+  readonly title: Point;
+  readonly close: Rect;
+  readonly prompt: Point;
+  readonly fields: readonly Rect[];
+  readonly keys: readonly GateKey[];
+}
+
+// a short screen takes the tight column of numbers, which keeps every key as tall as a touch target
+const GATE = {
+  width: 460,
+  padding: 16,
+  gap: 8,
+  field: { size: 50, pitch: 56, count: 4 },
+  key: { height: 48, columns: 6 },
+  close: 48,
+  roomy: { height: 300, title: 34, prompt: 72, fields: 90, keys: 156, pitch: 64 },
+  tight: { height: 258, title: 30, prompt: 62, fields: 76, keys: 138, pitch: 56 },
+} as const;
+export const GATE_KEYS: readonly string[] = ['1', '2', '3', '4', '5', 'erase', '6', '7', '8', '9', '0', 'ok'];
+
+export const gateLayout = (screen: Size, safeArea: Insets): GateLayout => {
+  const safe = floored(safeArea);
+  const usable = { width: screen.width - safe.left - safe.right, height: screen.height - safe.top - safe.bottom };
+  const spec = usable.height >= GATE.roomy.height ? GATE.roomy : GATE.tight;
+  const width = Math.min(GATE.width, usable.width);
+  const card = {
+    x: safe.left + (usable.width - width) / 2,
+    y: safe.top + Math.max(0, (usable.height - spec.height) / 2),
+    width,
+    height: spec.height,
+  };
+  const middle = card.x + width / 2;
+  const { field } = GATE;
+  const fieldsWidth = field.count * field.size + (field.count - 1) * (field.pitch - field.size);
+  const keyWidth = (width - 2 * GATE.padding - (GATE.key.columns - 1) * GATE.gap) / GATE.key.columns;
+  return {
+    card,
+    lock: { x: card.x + 34, y: card.y + spec.title + 2 },
+    title: { x: middle, y: card.y + spec.title },
+    close: {
+      x: card.x + width - GATE.close - GATE.gap,
+      y: card.y + GATE.gap,
+      width: GATE.close,
+      height: GATE.close,
+    },
+    prompt: { x: middle, y: card.y + spec.prompt },
+    fields: Array.from({ length: field.count }, (_, i) => ({
+      x: middle - fieldsWidth / 2 + i * field.pitch,
+      y: card.y + spec.fields,
+      width: field.size,
+      height: field.size,
+    })),
+    keys: GATE_KEYS.map((id, i) => ({
+      id,
+      rect: {
+        x: card.x + GATE.padding + (i % GATE.key.columns) * (keyWidth + GATE.gap),
+        y: card.y + spec.keys + Math.floor(i / GATE.key.columns) * spec.pitch,
+        width: keyWidth,
+        height: GATE.key.height,
+      },
+    })),
   };
 };

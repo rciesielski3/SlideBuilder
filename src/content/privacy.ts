@@ -17,6 +17,10 @@ export const PRIVACY: Readonly<Record<Locale, readonly TextSection[]>> = {
       body: 'Kont, reklam, analityki ani śledzenia. Gra nie wysyła nam żadnych danych o graczu.',
     },
     {
+      heading: 'Odnośniki',
+      body: 'W części „Dla dorosłych” są odnośniki do naszej strony: kontakt i polityka prywatności. Otwiera je przeglądarka telefonu.',
+    },
+    {
       heading: 'Zakupy',
       body: 'W tej wersji gry nie ma nic do kupienia. Gra zawiera bibliotekę Google Play Billing na potrzeby przyszłych, opcjonalnych pakietów.',
     },
@@ -36,6 +40,10 @@ export const PRIVACY: Readonly<Record<Locale, readonly TextSection[]>> = {
     {
       heading: 'What the game does not have',
       body: 'Accounts, ads, analytics or tracking. The game sends us no data about the player.',
+    },
+    {
+      heading: 'Links',
+      body: "The For Grown-Ups area has links to our website: contact and the privacy policy. They open in your phone's browser.",
     },
     {
       heading: 'Purchases',

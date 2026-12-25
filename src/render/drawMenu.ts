@@ -32,6 +32,8 @@ const MENU = {
   segment: { radius: 12, line: 2.5, margin: 4 },
   appIcon: { radius: 22, line: 3 },
   worn: { radius: 13, line: 4 },
+  close: { reach: 7 },
+  erase: { half: 10, tip: 16, cross: 4 },
 } as const;
 
 const drawLock = (gfx: Gfx, { x, y }: Point, scale = 1): void => {
@@ -60,6 +62,26 @@ const drawChevron = (gfx: Gfx, { x, y }: Point): void => {
   gfx
     .lineBetween(x - chevron / 2, y - chevron, x + chevron / 2, y)
     .lineBetween(x + chevron / 2, y, x - chevron / 2, y + chevron);
+};
+
+const drawErase = (gfx: Gfx, { x, y }: Point): void => {
+  const { half, tip, cross } = MENU.erase;
+  gfx.lineStyle(UI.outline + 0.5, PALETTE.ink, 1);
+  gfx
+    .lineBetween(x + half, y - half, x - half / 2, y - half)
+    .lineBetween(x - half / 2, y - half, x - tip, y)
+    .lineBetween(x - tip, y, x - half / 2, y + half)
+    .lineBetween(x - half / 2, y + half, x + half, y + half)
+    .lineBetween(x + half, y + half, x + half, y - half);
+  gfx
+    .lineBetween(x - cross + 3, y - cross, x + cross + 3, y + cross)
+    .lineBetween(x + cross + 3, y - cross, x - cross + 3, y + cross);
+};
+
+const drawClose = (gfx: Gfx, { x, y }: Point): void => {
+  const { reach } = MENU.close;
+  gfx.lineStyle(UI.outline + 1.5, PALETTE.ink, 1);
+  gfx.lineBetween(x - reach, y - reach, x + reach, y + reach).lineBetween(x + reach, y - reach, x - reach, y + reach);
 };
 
 const drawSwitch = (gfx: Gfx, { x, y }: Point, on: boolean): void => {
@@ -110,6 +132,12 @@ const drawMenuIcon = (gfx: Gfx, icon: IconSpec): void => {
       return;
     case 'worn':
       drawWornBadge(gfx, icon.at);
+      return;
+    case 'erase':
+      drawErase(gfx, icon.at);
+      return;
+    case 'close':
+      drawClose(gfx, icon.at);
       return;
     case 'swatch':
       drawSwatch(gfx, icon.at, icon.colour, icon);
@@ -171,6 +199,9 @@ const drawItem = (gfx: Gfx, { rect, look, preview }: MenuItem, pressed: boolean)
     case 'segment':
     case 'chosen':
       drawSegment(gfx, rect, look === 'chosen' ? PALETTE.ink : PALETTE.surface, pressed);
+      return;
+    case 'off':
+      drawFace(gfx, rect, PALETTE.lockedLevel, 'active');
       return;
     case 'faded':
       drawFace(gfx, rect, FACE_FILLS.danger ?? PALETTE.surface, 'disabled');
