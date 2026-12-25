@@ -1,4 +1,12 @@
-import { equipHairColour, equipSkin, resetProgress, type LevelRef, type Progress, type WorldDef } from '../../core';
+import {
+  equipHairColour,
+  equipSkin,
+  resetProgress,
+  unlockSkin,
+  type LevelRef,
+  type Progress,
+  type WorldDef,
+} from '../../core';
 import { CATALOGUE } from '../../content/skins';
 import type { ExternalLink } from '../../platform/externalLinks';
 import type { Locale } from '../locale';
@@ -70,6 +78,13 @@ export const createNavigator = ({
               : undefined;
         if (worn && worn !== progress) {
           progress = worn;
+          saveProgress(progress);
+        }
+      }
+      if (effect === 'useKey' && state.screen === 'look' && state.unlocking !== undefined) {
+        const opened = unlockSkin(progress, CATALOGUE, worlds, state.unlocking);
+        if (opened) {
+          progress = opened;
           saveProgress(progress);
         }
       }

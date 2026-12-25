@@ -9,7 +9,7 @@ export const HEADER_STAR = { x: 20, radius: 11 } as const;
 
 const pill = (id: string, rect: Rect): MenuItem => ({ id, rect, look: 'pill', texts: [], icons: [] });
 
-const totalItem = (total: Rect, counter: string): MenuItem => {
+const totalItem = (total: Rect, counter: string, icon: 'star' | 'key'): MenuItem => {
   const middle = total.y + total.height / 2;
   return {
     ...pill('total', total),
@@ -24,12 +24,21 @@ const totalItem = (total: Rect, counter: string): MenuItem => {
         maxLines: 1,
       },
     ],
-    icons: [{ kind: 'star', filled: true, radius: HEADER_STAR.radius, at: { x: total.x + HEADER_STAR.x, y: middle } }],
+    icons: [
+      icon === 'key'
+        ? { kind: 'key', at: { x: total.x + HEADER_STAR.x, y: middle } }
+        : { kind: 'star', filled: true, radius: HEADER_STAR.radius, at: { x: total.x + HEADER_STAR.x, y: middle } },
+    ],
   };
 };
 
-// every menu screen starts with a back button, the title and an optional counter with a star
-export const screenHeader = (layout: HeaderLayout, title: string, counter?: string): MenuLayer => {
+// every menu screen starts with a back button, the title and an optional counter with a star or a key
+export const screenHeader = (
+  layout: HeaderLayout,
+  title: string,
+  counter?: string,
+  icon: 'star' | 'key' = 'star',
+): MenuLayer => {
   const { total, back } = layout;
   const titleRect = {
     ...layout.title,
@@ -39,7 +48,7 @@ export const screenHeader = (layout: HeaderLayout, title: string, counter?: stri
     items: [
       buttonItem('back', back, { type: 'back' }, [], [{ kind: 'back', at: centre(back) }]),
       { ...pill('title', titleRect), texts: [withinCentre(title, TEXT_SIZE.label, titleRect)] },
-      ...(counter === undefined ? [] : [totalItem(total, counter)]),
+      ...(counter === undefined ? [] : [totalItem(total, counter, icon)]),
     ],
     texts: [],
     icons: [],

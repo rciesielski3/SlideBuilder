@@ -69,14 +69,14 @@ describe('look screen contents', () => {
     expect(find(view, 'skin:explorer-hat').look).toBe('locked');
   });
 
-  it('puts on an owned thing with a tap and does nothing for the worn or a locked one', () => {
+  it('puts on an owned thing with a tap, opens the key window for a locked one and does nothing for the worn', () => {
     const view = viewOf('head', earned('cap'));
     expect(find(view, 'skin:cap').event).toEqual({ type: 'wear', id: 'cap' });
     expect(find(view, 'skin:none').event).toEqual({ type: 'wear', id: 'none' });
     expect(find(view, 'skin:helmet').event).toBeUndefined();
-    expect(find(view, 'skin:crown').event).toBeUndefined();
     const locked = find(view, 'skin:crown');
-    expect(tapEvent(view, centre(locked.rect))).toBeUndefined();
+    expect(locked.event).toEqual({ type: 'locked', id: 'crown' });
+    expect(tapEvent(view, centre(locked.rect))).toEqual({ type: 'locked', id: 'crown' });
   });
 
   it('names where a locked thing comes from and marks a trophy with three stars', () => {
@@ -106,7 +106,7 @@ describe('look screen contents', () => {
     expect(ids('top')).not.toContain('skin:ski-jacket');
   });
 
-  it('has no prices, keys or prompts to buy anything', () => {
+  it('has no prices, keys or prompts to buy anything while there are no keys', () => {
     for (const tab of LOOK_TABS) {
       const view = viewOf(tab);
       expect(view.base.items.flatMap((i) => i.icons).every((i) => i.kind !== 'chevron')).toBe(true);
@@ -333,6 +333,149 @@ describe('the hair cards on a wide screen', () => {
       expect(art.width * scale, card.id).toBeGreaterThanOrEqual(0.7 * card.rect.width);
       expect(picture.rect.width, card.id).toBeGreaterThan(card.rect.width - 12);
       for (const icon of card.icons) expect(icon.at.y, `${card.id} ${icon.kind}`).toBeLessThan(picture.rect.y);
+    }
+  });
+});
+
+const funded = (keys: 'keys_1' | 'keys_3' | 'keys_all' = 'keys_1', patch: Partial<Progress> = {}): Progress => ({
+  ...freshProgress(),
+  packs: [keys],
+  ...patch,
+});
+
+const dialogOf = (
+  id: string,
+  progress: Progress,
+  { size, safe }: { readonly size: Size; readonly safe: typeof none } = SCREENS[1],
+): MenuView =>
+  menuView({ screen: 'look', tab: 'head', unlocking: id }, WORLDS, progress, size, safe, undefined, '1.1.0');
+
+const dialogItems = (view: MenuView): MenuItem[] => [...(view.dialog?.items ?? [])];
+const dialogTexts = (view: MenuView): string[] => (view.dialog ? layerTexts(view.dialog).map((t) => t.text) : []);
+
+describe('key counter', () => {
+  const counter = (progress: Progress): MenuItem | undefined =>
+    viewOf('head', progress).base.items.find((i) => i.id === 'total');
+
+  it.each(SCREENS)('shows the keys left in the top corner on $name', (screen) => {
+    const item = menuView(LOOK_STATE('head'), WORLDS, funded('keys_3'), screen.size, screen.safe).base.items.find(
+      (i) => i.id === 'total',
+    );
+    expect(item?.texts.map((t) => t.text)).toEqual(['3']);
+    expect(item?.icons.map((i) => i.kind)).toEqual(['key']);
+    expect((item?.rect.x ?? 0) + (item?.rect.width ?? 0)).toBeLessThanOrEqual(screen.size.width - screen.safe.right);
+  });
+
+  it('counts down as keys are spent', () => {
+    expect(counter(funded('keys_3', { keyUnlocked: ['skin:cap'] }))?.texts.map((t) => t.text)).toEqual(['2']);
+  });
+
+  it('is not there without keys, with every key spent or with the pack for everything', () => {
+    expect(counter(freshProgress())).toBeUndefined();
+    expect(counter(funded('keys_1', { keyUnlocked: ['skin:cap'] }))).toBeUndefined();
+    expect(counter({ ...funded('keys_3'), packs: ['keys_3', 'keys_all'] })).toBeUndefined();
+  });
+});
+
+describe('key window', () => {
+  it('offers a key for a thing keys open: level line, key line, Later and Use with the count', () => {
+    const view = dialogOf('explorer-hat', funded('keys_3'));
+    expect(dialogTexts(view)).toEqual([
+      'Kapelusz odkrywcy',
+      'Ukończ poziom Park 5',
+      'albo użyj klucza',
+      'Później',
+      'Użyj (masz 3)',
+    ]);
+    const byId = (id: string): MenuItem | undefined => dialogItems(view).find((i) => i.id === id);
+    const [later, use] = [byId('unlock:later'), byId('unlock:use')];
+    expect(later?.event).toEqual({ type: 'back' });
+    expect(use?.event).toEqual({ type: 'useKey' });
+    expect(use?.icons.map((i) => i.kind)).toEqual(['key']);
+    expect(view.dialog?.icons.map((i) => i.kind)).toEqual(['star', 'key']);
+  });
+
+  it('shows the thing alone in a disc, in colour, on the rest of the look', () => {
+    const view = dialogOf('explorer-hat', funded());
+    const disc = dialogItems(view).find((i) => i.id === 'unlock:disc');
+    expect(disc?.look).toBe('disc');
+    expect(disc?.picture).toMatchObject({ kind: 'head', muted: false, look: { head: 'explorer-hat' } });
+  });
+
+  it('names only the level, with one OK button, when there is no key', () => {
+    const view = dialogOf('explorer-hat', freshProgress());
+    expect(dialogTexts(view)).toEqual(['Kapelusz odkrywcy', 'Ukończ poziom Park 5', 'OK']);
+    expect(dialogItems(view).map((i) => i.id)).toEqual(['unlock:disc', 'unlock:ok']);
+    expect(dialogItems(view).at(-1)?.event).toEqual({ type: 'back' });
+    expect(view.dialog?.icons.map((i) => i.kind)).toEqual(['star']);
+  });
+
+  it('asks for three stars on a trophy and mentions no key even with keys in hand', () => {
+    const view = dialogOf('crown', funded('keys_3'));
+    expect(dialogTexts(view)).toEqual(['Korona', 'Zdobądź 3 gwiazdki na poziomie Plac zabaw 10', 'OK']);
+    expect(dialogItems(view).some((i) => i.event?.type === 'useKey')).toBe(false);
+    expect(view.dialog?.icons.map((i) => i.kind)).toEqual(['star']);
+  });
+
+  it('gives the owner of the pack for everything only the trophy line and OK', () => {
+    const view = dialogOf('crown', { ...freshProgress(), packs: ['keys_all'] });
+    expect(dialogTexts(view)).toEqual(['Korona', 'Zdobądź 3 gwiazdki na poziomie Plac zabaw 10', 'OK']);
+    expect(dialogItems(view).some((i) => i.event?.type === 'useKey')).toBe(false);
+  });
+
+  it('has no window for a thing the pack for everything already opened', () => {
+    expect(dialogOf('explorer-hat', { ...freshProgress(), packs: ['keys_all'] }).dialog).toBeUndefined();
+  });
+
+  it('speaks English', () => {
+    setLocale('en');
+    expect(dialogTexts(dialogOf('explorer-hat', funded()))).toEqual([
+      'Explorer Hat',
+      'Finish level Park 5',
+      'or use a key',
+      'Later',
+      'Use (you have 1)',
+    ]);
+    expect(dialogTexts(dialogOf('crown', funded()))[1]).toBe('Get 3 stars on level Playground 10');
+  });
+
+  it('takes every tap itself and has no window for a thing that is owned or unknown', () => {
+    const view = dialogOf('explorer-hat', funded());
+    const [, later] = dialogItems(view);
+    expect(
+      tapEvent(view, centre(later?.rect ?? view.base.items[0]?.rect ?? { x: 0, y: 0, width: 0, height: 0 })),
+    ).toEqual({
+      type: 'back',
+    });
+    expect(tapEvent(view, centre(find(view, 'tab:top').rect))).toBeUndefined();
+    expect(dialogOf('explorer-hat', earned('explorer-hat')).dialog).toBeUndefined();
+    expect(dialogOf('nope', funded()).dialog).toBeUndefined();
+  });
+
+  it.each(SCREENS)('stays inside the screen with touchable buttons on $name', ({ size, safe }) => {
+    for (const progress of [funded(), freshProgress()]) {
+      const view = dialogOf('explorer-hat', progress, { size, safe });
+      const card = view.dialog?.dialog;
+      expect(card).toBeDefined();
+      if (!card) return;
+      expect(card.x).toBeGreaterThanOrEqual(safe.left);
+      expect(card.x + card.width).toBeLessThanOrEqual(size.width - safe.right);
+      expect(card.y).toBeGreaterThanOrEqual(safe.top);
+      expect(card.y + card.height).toBeLessThanOrEqual(size.height - safe.bottom);
+      const inside = (r: Rect): boolean =>
+        r.x >= card.x &&
+        r.y >= card.y &&
+        r.x + r.width <= card.x + card.width &&
+        r.y + r.height <= card.y + card.height;
+      for (const item of dialogItems(view)) expect(inside(item.rect)).toBe(true);
+      for (const item of dialogItems(view).filter((i) => i.event)) {
+        expect(item.rect.height).toBeGreaterThanOrEqual(MIN_TARGET);
+        expect(item.rect.width).toBeGreaterThanOrEqual(MIN_TARGET);
+      }
+      for (const spec of layerTexts(view.dialog ?? { items: [], texts: [], icons: [] })) {
+        expect(spec.box.y).toBeGreaterThanOrEqual(card.y);
+        expect(spec.box.y + spec.box.height).toBeLessThanOrEqual(card.y + card.height);
+      }
     }
   });
 });

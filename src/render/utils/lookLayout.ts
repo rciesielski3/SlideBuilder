@@ -174,3 +174,62 @@ export const lookLayout = (screen: Size, safeArea: Insets, tab: LookTab, colours
     swatchRing: colourCard ? Math.min(SWATCH.ring, colourCard.width / 4 - 3, colourCard.height / 4 - 3) : SWATCH.ring,
   };
 };
+
+// B4-unlock: the thing in a disc on the left, what it takes on the right, one or two buttons under them;
+// a short screen scales the card down
+const UNLOCK = {
+  width: 440,
+  height: 286,
+  title: 31,
+  disc: { x: 93, y: 119, radius: 57, pictureShare: 1.16 },
+  lines: { icon: 188, text: 206, level: 95, key: 142, alone: 119 },
+  button: 60,
+  padding: 16,
+  bottom: 27,
+} as const;
+
+export interface UnlockLayout {
+  readonly card: Rect;
+  readonly title: Point;
+  readonly disc: Rect;
+  readonly picture: Rect;
+  /** Where each line stands: its text starts at `at`, its icon at `icon`, and the text is wrapped to `width`. */
+  readonly level: { readonly at: Point; readonly icon: Point; readonly width: number };
+  readonly key: { readonly at: Point; readonly icon: Point; readonly width: number };
+  /** The button that closes the window, then, with a key, the one that spends it. */
+  readonly buttons: readonly Rect[];
+}
+
+export const unlockLayout = (screen: Size, safeArea: Insets, withKey: boolean): UnlockLayout => {
+  const safe = floored(safeArea);
+  const usable = { width: screen.width - safe.left - safe.right, height: screen.height - safe.top - safe.bottom };
+  const k = Math.min(1, usable.height / UNLOCK.height);
+  const width = Math.min(UNLOCK.width, usable.width);
+  const height = UNLOCK.height * k;
+  const card = { x: safe.left + (usable.width - width) / 2, y: safe.top + (usable.height - height) / 2, width, height };
+  const radius = UNLOCK.disc.radius * k;
+  const centre = { x: card.x + UNLOCK.disc.x * k, y: card.y + UNLOCK.disc.y * k };
+  const side = 2 * radius * UNLOCK.disc.pictureShare;
+  const line = (y: number): UnlockLayout['level'] => ({
+    at: { x: card.x + UNLOCK.lines.text * k, y: card.y + y * k },
+    icon: { x: card.x + UNLOCK.lines.icon * k, y: card.y + y * k },
+    width: card.x + width - UNLOCK.padding - (card.x + UNLOCK.lines.text * k),
+  });
+  const buttonHeight = UNLOCK.button * k;
+  const y = card.y + height - UNLOCK.bottom * k - buttonHeight;
+  const half = (width - 3 * UNLOCK.padding) / 2;
+  return {
+    card,
+    title: { x: card.x + width / 2, y: card.y + UNLOCK.title * k },
+    disc: { x: centre.x - radius, y: centre.y - radius, width: 2 * radius, height: 2 * radius },
+    picture: { x: centre.x - side / 2, y: centre.y - side / 2, width: side, height: side },
+    level: line(withKey ? UNLOCK.lines.level : UNLOCK.lines.alone),
+    key: line(UNLOCK.lines.key),
+    buttons: withKey
+      ? [
+          { x: card.x + UNLOCK.padding, y, width: half, height: buttonHeight },
+          { x: card.x + 2 * UNLOCK.padding + half, y, width: half, height: buttonHeight },
+        ]
+      : [{ x: card.x + UNLOCK.padding, y, width: width - 2 * UNLOCK.padding, height: buttonHeight }],
+  };
+};

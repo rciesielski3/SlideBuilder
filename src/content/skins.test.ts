@@ -10,6 +10,7 @@ import {
   resolveLook,
   skinKey,
   skinSource,
+  unlockSkin,
   visibleSkins,
   type Progress,
 } from '../core';
@@ -151,6 +152,25 @@ describe('equipping', () => {
   it('saves the hair colour and refuses an unknown one', () => {
     expect(equipHairColour(p, CATALOGUE, 'red')?.look).toEqual({ hairColor: 'red' });
     expect(equipHairColour(p, CATALOGUE, 'green')).toBeUndefined();
+  });
+});
+
+describe('unlocking with a key', () => {
+  const funded: Progress = { ...freshProgress(), packs: ['keys_1'] };
+
+  it('opens a visible thing that keys open and leaves it unworn', () => {
+    const opened = unlockSkin(funded, CATALOGUE, WORLDS, 'cap');
+    expect(opened && ownsSkin(opened, CATALOGUE, 'cap')).toBe(true);
+    expect(opened?.look).toEqual({});
+  });
+
+  it.each(['crown', 'explorer-jacket', 'pompom-hat', 'helmet', 'nope'])('refuses %s', (id) => {
+    expect(unlockSkin(funded, CATALOGUE, WORLDS, id)).toBeUndefined();
+  });
+
+  it('refuses without a key and for a thing that is already owned', () => {
+    expect(unlockSkin(freshProgress(), CATALOGUE, WORLDS, 'cap')).toBeUndefined();
+    expect(unlockSkin({ ...funded, rewards: [skinKey('cap')] }, CATALOGUE, WORLDS, 'cap')).toBeUndefined();
   });
 });
 

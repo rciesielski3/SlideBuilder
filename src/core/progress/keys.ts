@@ -46,6 +46,6 @@ export const hasProgressToReset = ({ levels, rewards }: Progress): boolean =>
 
 export const resetProgress = (progress: Progress): Progress => ({
   ...freshProgress(),
-  keyUnlocked: progress.keyUnlocked,
+  keyUnlocked: progress.keyUnlocked.filter((id) => !progress.rewards.includes(id)),
   packs: progress.packs,
 });

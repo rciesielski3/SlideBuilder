@@ -44,7 +44,9 @@ const tap = async (page: Page, id: string): Promise<void> => {
   await page.touchscreen.tap(target.x + target.width / 2, target.y + target.height / 2);
 };
 
-const stored = (page: Page): Promise<{ look: Record<string, string>; levels: Record<string, { stars: number }> }> =>
+const stored = (
+  page: Page,
+): Promise<{ look: Record<string, string>; levels: Record<string, { stars: number }>; keyUnlocked: string[] }> =>
   page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? 'null') as never, PROGRESS_KEY);
 
 const seed = async (page: Page, progress: unknown): Promise<void> => {
@@ -64,6 +66,8 @@ const item = async (page: Page, id: string): Promise<MenuDebugState['items'][num
   if (!found) throw new Error(`no ${id}`);
   return found;
 };
+
+const texts = async (page: Page): Promise<string[]> => (await menu(page)).items.flatMap((i) => i.texts);
 
 const stars = (levels: Record<string, { stars: number }>): number =>
   Object.values(levels).reduce((sum, level) => sum + level.stars, 0);
@@ -120,10 +124,12 @@ test('leaves a save from 1.0.0 with its stars and rewards, and a locked thing ca
   expect((await item(page, 'skin:cap')).tappable).toBe(true);
   expect((await item(page, 'skin:explorer-hat')).look).toBe('locked');
   await tap(page, 'skin:explorer-hat');
+  await expect.poll(async () => (await menu(page)).items.some((i) => i.id === 'unlock:ok')).toBe(true);
+  await tap(page, 'unlock:ok');
   await tap(page, 'tab:top');
   await expect.poll(async () => (await item(page, 'skin:hoodie')).tappable).toBe(true);
-  expect((await item(page, 'skin:explorer-jacket')).tappable).toBe(false);
   await tap(page, 'skin:explorer-jacket');
+  await tap(page, 'unlock:ok');
   await tap(page, 'skin:hoodie');
   await expect.poll(async () => (await stored(page)).look).toEqual({ top: 'hoodie' });
   const saved = await stored(page);
@@ -144,4 +150,45 @@ test('chooses a hair colour, turns the colours off for a bald rider and goes bac
   expect((await stored(page)).look).toEqual({ hairColor: 'red', hair: 'bald' });
   await tap(page, 'back');
   await expectScreen(page, 'home');
+});
+
+test('opens a locked thing with a key, which gives it up for the rider without wearing it', async ({ page }) => {
+  await seed(page, { ...SAVE_1_0_0, levels: {}, rewards: [], packs: ['keys_1'] });
+  await tap(page, 'look');
+  await expectScreen(page, 'look');
+  expect((await item(page, 'total')).texts).toEqual(['1']);
+  await tap(page, 'skin:cap');
+  await expect.poll(async () => (await menu(page)).items.some((i) => i.id === 'unlock:use')).toBe(true);
+  const { labels } = await menu(page);
+  expect(labels).toHaveLength(3);
+  expect(labels[0]).toBe('Czapka z daszkiem');
+  expect(labels[1]).toMatch(/^Ukończ poziom Plac zabaw \d+$/);
+  expect(labels[2]).toBe('albo użyj klucza');
+  expect(await texts(page)).toEqual(['Później', 'Użyj (masz 1)']);
+  await tap(page, 'unlock:use');
+  await expect.poll(async () => (await item(page, 'skin:cap')).look).toBe('card');
+  expect((await menu(page)).items.some((i) => i.id === 'total')).toBe(false);
+  const saved = await stored(page);
+  expect(saved.keyUnlocked).toEqual(['skin:cap']);
+  expect(saved.look).toEqual({});
+  await tap(page, 'skin:explorer-hat');
+  expect((await menu(page)).items.some((i) => i.id === 'unlock:use')).toBe(false);
+});
+
+test('tells only what a level takes when there is no key, and closes with OK', async ({ page }) => {
+  await seed(page, { ...SAVE_1_0_0, levels: {}, rewards: [] });
+  await tap(page, 'look');
+  expect((await menu(page)).items.some((i) => i.id === 'total')).toBe(false);
+  await tap(page, 'skin:cap');
+  await expect.poll(async () => (await menu(page)).items.some((i) => i.id === 'unlock:ok')).toBe(true);
+  const { labels } = await menu(page);
+  expect(labels).toHaveLength(2);
+  expect(labels[0]).toBe('Czapka z daszkiem');
+  expect(await texts(page)).toEqual(['OK']);
+  for (const text of [...labels, ...(await texts(page))]) expect(text).not.toMatch(/klucz|key/i);
+  await tap(page, 'unlock:ok');
+  await expect.poll(async () => (await menu(page)).items.some((i) => i.id === 'tab:top')).toBe(true);
+  expect((await item(page, 'skin:cap')).look).toBe('locked');
+  await tap(page, 'skin:crown');
+  await expect.poll(async () => (await menu(page)).labels[1]).toMatch(/^Zdobądź 3 gwiazdki na poziomie /);
 });

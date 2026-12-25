@@ -1,5 +1,5 @@
 import type { WorldDef } from '../levels';
-import { isOwned } from './keys';
+import { isOwned, unlockWithKey } from './keys';
 import type { Progress } from './schema';
 
 export const LOOK_SLOTS = ['head', 'top', 'hair'] as const;
@@ -56,13 +56,27 @@ export const visibleSkins = (catalogue: LookCatalogue, worlds: readonly WorldDef
   return catalogue.skins.filter((s) => s.free === true || granted.has(skinKey(s.id)));
 };
 
+const keyableSkins = (catalogue: LookCatalogue): string[] =>
+  catalogue.skins.filter((s) => s.key === true).map((s) => skinKey(s.id));
+
 export const ownsSkin = (progress: Progress, catalogue: LookCatalogue, id: string): boolean =>
   isOwned(
     progress,
     skinKey(id),
-    catalogue.skins.filter((s) => s.key === true).map((s) => skinKey(s.id)),
+    keyableSkins(catalogue),
     catalogue.skins.filter((s) => s.free === true).map((s) => skinKey(s.id)),
   );
+
+/** Spends a key on a visible thing that keys open; undefined when it cannot be done. */
+export const unlockSkin = (
+  progress: Progress,
+  catalogue: LookCatalogue,
+  worlds: readonly WorldDef[],
+  id: string,
+): Progress | undefined =>
+  visibleSkins(catalogue, worlds).some((s) => s.id === id)
+    ? unlockWithKey(progress, skinKey(id), keyableSkins(catalogue))
+    : undefined;
 
 /** What the rider wears: a saved choice that is hidden, lost or unknown shows as the default, and the save stays as it is. */
 export const resolveLook = (progress: Progress, catalogue: LookCatalogue, worlds: readonly WorldDef[]): Look => {

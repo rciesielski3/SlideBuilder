@@ -33,6 +33,12 @@ describe('screen template', () => {
     expect(count).toMatchObject({ text: '12', originX: 0, at: { x: 560, y: 32 } });
   });
 
+  it('draws a key before the counter when asked to', () => {
+    const total = screenHeader(layout, 'Look', '2', 'key').items.find((i) => i.id === 'total');
+    expect(total?.icons).toEqual([{ kind: 'key', at: { x: 540, y: 32 } }]);
+    expect(total?.texts.map((t) => t.text)).toEqual(['2']);
+  });
+
   it('leaves the counter out on a screen without one', () => {
     expect(screenHeader(layout, 'Settings').items.map((i) => i.id)).toEqual(['back', 'title']);
   });

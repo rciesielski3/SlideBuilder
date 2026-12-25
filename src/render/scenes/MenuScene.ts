@@ -238,9 +238,9 @@ export class MenuScene extends Phaser.Scene {
     return shown;
   }
 
-  private placePictures(items: readonly MenuItem[]): Phaser.GameObjects.Image[] {
+  private placePictures(items: readonly MenuItem[]): Map<string, Phaser.GameObjects.Image> {
     const ratio = ratioOf(this.scale);
-    const shown: Phaser.GameObjects.Image[] = [];
+    const shown = new Map<string, Phaser.GameObjects.Image>();
     const used = new Set<string>();
     const keys = new Set<string>();
     for (const item of items) {
@@ -264,7 +264,7 @@ export class MenuScene extends Phaser.Scene {
         .setTexture(key)
         .setPosition(rect.x, rect.y + shift)
         .setDisplaySize(rect.width, rect.height);
-      shown.push(image);
+      shown.set(item.id, image);
     }
     for (const [id, image] of this.pictures) {
       if (used.has(id)) continue;
@@ -287,7 +287,7 @@ export class MenuScene extends Phaser.Scene {
     return [this.appIcon.setPosition(rect.x, rect.y).setDisplaySize(rect.width, rect.height)];
   }
 
-  private drawDialog(layer: MenuLayer | undefined, screen: Size): void {
+  private drawDialog(layer: MenuLayer | undefined, screen: Size, pictures: readonly Phaser.GameObjects.Image[]): void {
     const { dialogGfx, dialogSheet } = this;
     this.placeTexts(layer ? layerTexts(layer, this.pressed) : [], this.dialogPool, DEPTH.dialogText);
     if (!layer || !dialogGfx) {
@@ -296,7 +296,7 @@ export class MenuScene extends Phaser.Scene {
     }
     dialogGfx.clear();
     drawLayer(dialogGfx, layer, screen, this.pressed);
-    dialogSheet?.bake([dialogGfx]);
+    dialogSheet?.bake([dialogGfx, ...pictures]);
   }
 
   private showTextPage(rect: Rect | undefined): void {
@@ -319,11 +319,14 @@ export class MenuScene extends Phaser.Scene {
     gfx.clear();
     overlay.clear();
     drawItems(gfx, view.base, screen, this.pressed);
-    const previews = [...this.placePreviews(view.base.items), ...this.placePictures(view.base.items)];
+    const pictures = this.placePictures([...view.base.items, ...(view.dialog?.items ?? [])]);
+    const picturesOf = (items: readonly MenuItem[]): Phaser.GameObjects.Image[] =>
+      items.flatMap(({ id }) => pictures.get(id) ?? []);
+    const previews = [...this.placePreviews(view.base.items), ...picturesOf(view.base.items)];
     drawOverlay(overlay, view.base, this.pressed);
     this.sheet?.bake([gfx, ...previews, ...this.placeAppIcon(view.base.items), overlay]);
     this.placeTexts(layerTexts(view.base, this.pressed), this.pool, DEPTH.text);
-    this.drawDialog(view.dialog, screen);
+    this.drawDialog(view.dialog, screen, picturesOf(view.dialog?.items ?? []));
     this.showTextPage(view.page);
     this.hint?.setPosition(screen.width / 2, screen.height - this.safeArea.bottom - HINT_Y_FROM_BOTTOM);
     this.publish(view);
