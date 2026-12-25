@@ -47,6 +47,9 @@ const STATES: readonly MenuState[] = [
   { screen: 'about' },
   { screen: 'privacy' },
   { screen: 'licences' },
+  { screen: 'gate', digits: '19' },
+  { screen: 'gate', digits: '1987' },
+  { screen: 'adults' },
 ];
 
 const starred = (stars: readonly (0 | 1 | 2 | 3)[]): Progress => ({
@@ -79,12 +82,21 @@ describe('settings view', () => {
     expect(texts(viewOf(SETTINGS))).toContain('Wyzeruj postęp');
   });
 
-  it('offers only the language, the about screen and the reset', () => {
+  it('offers only the language, the about screen, the grown-ups gate and the reset', () => {
     const view = viewOf(SETTINGS, SCREENS[0], starred([1]));
     const tappable = view.base.items.filter((i) => i.event).map((i) => i.id);
-    expect(tappable).toEqual(['back', 'language:0', 'language:1', 'about', 'reset']);
+    expect(tappable).toEqual(['back', 'language:0', 'language:1', 'about', 'adults', 'reset']);
     expect(view.base.items.some((i) => i.id === 'total')).toBe(false);
-    expect(texts(view)).toEqual(['Wersja 1.2.3', 'Ustawienia', 'Język', 'PL', 'EN', 'O grze', 'Wyzeruj postęp']);
+    expect(texts(view)).toEqual([
+      'Wersja 1.2.3',
+      'Ustawienia',
+      'Język',
+      'PL',
+      'EN',
+      'O grze',
+      'Dla dorosłych',
+      'Wyzeruj postęp',
+    ]);
     expect(view.dialog).toBeUndefined();
   });
 
@@ -150,6 +162,7 @@ describe('every control on the way to the settings and on their screens', () => 
     ['about', about],
     ['privacy', [...about, { type: 'page', page: 'privacy' }]],
     ['licences', [...about, { type: 'page', page: 'licences' }]],
+    ['gate', [...settings, { type: 'gate' }, { type: 'digit', digit: '1' }]],
   ];
 
   const navigatorAt = (path: readonly MenuEvent[]): Navigator => {
@@ -159,6 +172,8 @@ describe('every control on the way to the settings and on their screens', () => 
       show: vi.fn(),
       pickLanguage: vi.fn(),
       saveProgress: vi.fn(),
+      openLink: vi.fn(),
+      year: () => 2026,
     });
     for (const event of path) nav.dispatch(event);
     return nav;
@@ -227,5 +242,102 @@ describe.each(SCREENS)('settings screens on $name', (screen) => {
       expect(at.y - half).toBeGreaterThanOrEqual(bottom);
       bottom = at.y + half;
     }
+  });
+});
+
+describe('gate view', () => {
+  const gate = (digits: string, screen = SCREENS[0]): MenuView => viewOf({ screen: 'gate', digits }, screen);
+  const keyEvents = (view: MenuView): (MenuEvent | undefined)[] =>
+    activeLayer(view)
+      .items.filter((i) => i.id.startsWith('key:'))
+      .map((i) => i.event);
+
+  it('stands over the settings and answers to its own keys, the close button and nothing else', () => {
+    const view = gate('');
+    expect(view.dialog).toBeDefined();
+    expect(
+      activeLayer(view)
+        .items.filter((i) => i.event)
+        .map((i) => i.id),
+    ).toEqual(['close', ...['1', '2', '3', '4', '5', 'erase', '6', '7', '8', '9', '0'].map((id) => `key:${id}`)]);
+    const behind = view.base.items.find((i) => i.id === 'adults');
+    expect(behind && tapEvent(view, centre(behind.rect))).toBeUndefined();
+  });
+
+  it('asks for the year in the language of the game and shows what was typed', () => {
+    expect(texts(gate('19'))).toEqual(expect.arrayContaining(['Dla dorosłych', 'Wpisz swój rok urodzenia', '1', '9']));
+    setLocale('en');
+    expect(texts(gate(''))).toEqual(expect.arrayContaining(['For Grown-Ups', 'Enter your year of birth']));
+  });
+
+  it('marks the field the next digit goes into', () => {
+    const looks = (digits: string): string[] =>
+      activeLayer(gate(digits))
+        .items.filter((i) => i.id.startsWith('year:'))
+        .map((i) => i.look);
+    expect(looks('')).toEqual(['worn', 'segment', 'segment', 'segment']);
+    expect(looks('19')).toEqual(['segment', 'segment', 'worn', 'segment']);
+    expect(looks('1987')).toEqual(['segment', 'segment', 'segment', 'segment']);
+  });
+
+  it('keeps OK faded and untappable until there are four digits', () => {
+    const ok = (digits: string): MenuItem => find(gate(digits), 'key:ok');
+    expect(ok('198').look).toBe('faded');
+    expect(ok('198').event).toBeUndefined();
+    expect(ok('1987').look).toBe('selected');
+    expect(ok('1987').event).toEqual({ type: 'submit' });
+  });
+
+  it('types the digit a key shows', () => {
+    expect(keyEvents(gate('')).slice(0, 5)).toEqual(
+      ['1', '2', '3', '4', '5'].map((digit) => ({ type: 'digit', digit })),
+    );
+  });
+
+  it('says nothing about a wrong year: the flow closes the window and no text names it', () => {
+    const nav = createNavigator({
+      worlds: [TEST_WORLD],
+      progress: freshProgress(),
+      show: vi.fn(),
+      pickLanguage: vi.fn(),
+      saveProgress: vi.fn(),
+      openLink: vi.fn(),
+      year: () => 2026,
+    });
+    for (const event of [{ type: 'settings' }, { type: 'gate' }] as const) nav.dispatch(event);
+    for (const digit of '2020') nav.dispatch({ type: 'digit', digit });
+    nav.dispatch({ type: 'submit' });
+    const view = viewOf(nav.state());
+    expect(view.dialog).toBeUndefined();
+    expect(texts(view).join(' ')).not.toMatch(/rok|year|błęd|wrong|spróbuj|try/i);
+  });
+});
+
+describe('grown-ups view', () => {
+  it('has two rows, each with the address written out, and opens only those two addresses', () => {
+    const view = viewOf({ screen: 'adults' });
+    expect(view.base.items.filter((i) => i.event).map((i) => [i.id, i.event])).toEqual([
+      ['back', { type: 'back' }],
+      ['contact', { type: 'open', link: 'contact' }],
+      ['privacy', { type: 'open', link: 'privacy' }],
+    ]);
+    expect(texts(view)).toEqual([
+      'Dla dorosłych',
+      'Napisz do nas',
+      'rciesielski.dev/contact',
+      'Polityka prywatności w internecie',
+      'rciesielski.dev/privacy-policy',
+    ]);
+  });
+
+  it('has no keys, prices or rating row yet', () => {
+    expect(texts(viewOf({ screen: 'adults' })).join(' ')).not.toMatch(/klucz|key|zł|oceń|rate/i);
+  });
+
+  it('is in English when the game is', () => {
+    setLocale('en');
+    expect(texts(viewOf({ screen: 'adults' }))).toEqual(
+      expect.arrayContaining(['For Grown-Ups', 'Contact us', 'Privacy policy online']),
+    );
   });
 });

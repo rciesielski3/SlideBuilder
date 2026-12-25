@@ -1,7 +1,10 @@
 import { describe, expect, it, vi, type Mock } from 'vitest';
 import { freshProgress, recordResult, type Progress, type WorldDef } from '../../core';
 import { TEST_WORLD } from '../testFixtures';
+import type { ExternalLink } from '../../platform/externalLinks';
 import { createNavigator, type Navigator } from './navigator';
+
+const YEAR = 2026;
 
 type Show = Mock<(next: string, previous: string) => void>;
 
@@ -9,11 +12,18 @@ interface Setup {
   readonly show: Show;
   readonly pickLanguage: Mock<(locale: string) => void>;
   readonly saveProgress: Mock<(progress: Progress) => void>;
+  readonly openLink: Mock<(link: ExternalLink) => void>;
   readonly nav: Navigator;
 }
 
 const setup = (progress: Progress = freshProgress()): Setup => {
-  const deps = { show: vi.fn(), pickLanguage: vi.fn(), saveProgress: vi.fn() };
+  const deps = {
+    show: vi.fn(),
+    pickLanguage: vi.fn(),
+    saveProgress: vi.fn(),
+    openLink: vi.fn(),
+    year: (): number => YEAR,
+  };
   return { ...deps, nav: createNavigator({ worlds: [TEST_WORLD], progress, ...deps }) };
 };
 
@@ -140,6 +150,8 @@ describe('wearing things', () => {
       show: vi.fn(),
       pickLanguage: vi.fn(),
       saveProgress: (next) => saved.push(next),
+      openLink: vi.fn(),
+      year: () => YEAR,
     });
     return { nav, saved };
   };
@@ -216,5 +228,51 @@ describe('wearing things', () => {
     nav.dispatch({ type: 'world', worldId: 'tw' });
     nav.dispatch({ type: 'level', index: 0 });
     expect(nav.launch()?.progress.look).toEqual({ head: 'cap' });
+  });
+
+  describe('the grown-ups area', () => {
+    const intoGate = (): ReturnType<typeof setup> => {
+      const made = setup();
+      made.nav.dispatch({ type: 'settings' });
+      made.nav.dispatch({ type: 'gate' });
+      return made;
+    };
+    const type = (nav: Navigator, digits: string): void => {
+      for (const digit of digits) nav.dispatch({ type: 'digit', digit });
+      nav.dispatch({ type: 'submit' });
+    };
+
+    it('opens a link only from inside the area', () => {
+      const made = setup();
+      for (const event of [{ type: 'settings' }, { type: 'gate' }] as const) made.nav.dispatch(event);
+      expect(made.nav.dispatch({ type: 'open', link: 'privacy' })).toBe(false);
+      expect(made.openLink).not.toHaveBeenCalled();
+      type(made.nav, '1990');
+      expect(made.nav.state()).toEqual({ screen: 'adults' });
+      expect(made.nav.dispatch({ type: 'open', link: 'contact' })).toBe(true);
+      expect(made.openLink.mock.calls).toEqual([['contact']]);
+    });
+
+    it('opens nothing when the gate turned the player down, and nothing after Back out of the area', () => {
+      const child = intoGate();
+      type(child.nav, '2018');
+      expect(child.nav.state()).toEqual({ screen: 'settings', confirmingReset: false });
+      child.nav.dispatch({ type: 'open', link: 'contact' });
+      const adult = intoGate();
+      type(adult.nav, '1990');
+      adult.nav.dispatch({ type: 'back' });
+      adult.nav.dispatch({ type: 'open', link: 'privacy' });
+      expect(child.openLink).not.toHaveBeenCalled();
+      expect(adult.openLink).not.toHaveBeenCalled();
+    });
+
+    it('needs a new year for every visit and keeps the year out of the progress it saves', () => {
+      const made = intoGate();
+      type(made.nav, '1990');
+      made.nav.dispatch({ type: 'back' });
+      made.nav.dispatch({ type: 'gate' });
+      expect(made.nav.state()).toEqual({ screen: 'gate', digits: '' });
+      expect(made.saveProgress).not.toHaveBeenCalled();
+    });
   });
 });

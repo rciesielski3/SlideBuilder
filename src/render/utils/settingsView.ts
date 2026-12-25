@@ -2,13 +2,15 @@ import type { Insets } from '../../platform/safeArea';
 import { LOCALES } from '../../content/locale';
 import { getLocale } from '../locale';
 import { PALETTE, TEXT_SIZE } from '../theme';
-import { buttonItem, centred, rowBox, withinCentre } from '../ui/items';
-import { rowItems } from '../ui/panel';
+import { buttonItem, centre, centred, leftAligned, rowBox, withinCentre } from '../ui/items';
+import { ROW, rowItems } from '../ui/panel';
 import { screenHeader } from '../ui/screen';
 import type { MenuItem, MenuLayer } from '../ui/types';
 import { t } from '../uiStrings';
 import { confirmLayout, type HeaderLayout, type Rect } from './layout';
-import { aboutLayout, APP_ICON_SIZE, pageLayout, settingsLayout } from './settingsLayout';
+import { EXTERNAL_LINKS, type ExternalLink } from '../../platform/externalLinks';
+import { YEAR_DIGITS } from './ageGate';
+import { aboutLayout, adultsLayout, APP_ICON_SIZE, gateLayout, pageLayout, settingsLayout } from './settingsLayout';
 import type { Size } from './view';
 
 const RESET_SIZE = 17;
@@ -80,6 +82,7 @@ export const settingsView = (screen: Size, safe: Insets, version: string, canRes
     panelItem(layout.panel),
     ...rowItems('language', layout.language, t('language'), languages),
     ...rowItems('about', layout.about, t('about'), { kind: 'link' }, { type: 'about' }),
+    ...rowItems('adults', layout.adults, t('adults'), { kind: 'gate' }, { type: 'gate' }),
     resetItem(layout.reset, canReset),
   ]);
   return { ...layer, texts: [withinCentre(versionText(version), VERSION_SIZE, layout.version, PALETTE.muted)] };
@@ -146,4 +149,83 @@ export const pageView = (
 ): { readonly layer: MenuLayer; readonly page: Rect } => {
   const { header, panel, page } = pageLayout(screen, safe);
   return { layer: screenLayer(header, t(title), [panelItem(panel)]), page };
+};
+
+const ADDRESS_SIZE = 13;
+const LABEL_LIFT = 9;
+const ADDRESS_DROP = 12;
+
+// a row with the address it opens written under the label, so it can be read when no browser answers
+const linkRow = (link: ExternalLink, rect: Rect, label: string): MenuItem[] => {
+  const [row] = rowItems(link, rect, label, { kind: 'link' }, { type: 'open', link });
+  const [name] = row?.texts ?? [];
+  if (!row || !name) return [];
+  const address = leftAligned(
+    EXTERNAL_LINKS[link].label,
+    ADDRESS_SIZE,
+    { ...rect, width: rect.width - ROW.control - 2 * ROW.chevron },
+    ROW.inset + 2,
+    PALETTE.muted,
+  );
+  return [
+    {
+      ...row,
+      texts: [
+        { ...name, at: { x: name.at.x, y: name.at.y - LABEL_LIFT } },
+        { ...address, at: { x: address.at.x, y: address.at.y + ADDRESS_DROP } },
+      ],
+    },
+  ];
+};
+
+export const adultsView = (screen: Size, safe: Insets): MenuLayer => {
+  const { header, panel, rows } = adultsLayout(screen, safe);
+  const [contact = panel, privacy = panel] = rows;
+  return screenLayer(header, t('adults'), [
+    panelItem(panel),
+    ...linkRow('contact', contact, t('contact')),
+    ...linkRow('privacy', privacy, t('privacyOnline')),
+  ]);
+};
+
+const GATE_TEXT = { title: TEXT_SIZE.heading, prompt: TEXT_SIZE.note, digit: 26, key: 20 } as const;
+
+export const gateDialog = (screen: Size, safe: Insets, digits: string): MenuLayer => {
+  const { card, lock, title, close, prompt, fields, keys } = gateLayout(screen, safe);
+  const complete = digits.length === YEAR_DIGITS;
+  const fieldItems = fields.map((rect, i): MenuItem => {
+    const digit = digits[i];
+    return {
+      id: `year:${String(i)}`,
+      rect,
+      look: i === digits.length ? 'worn' : 'segment',
+      texts: digit === undefined ? [] : [withinCentre(digit, GATE_TEXT.digit, rect)],
+      icons: [],
+    };
+  });
+  const keyItems = keys.map(({ id, rect }): MenuItem => {
+    if (id === 'erase') {
+      return buttonItem(`key:${id}`, rect, { type: 'erase' }, [], [{ kind: 'erase', at: centre(rect) }]);
+    }
+    if (id === 'ok') {
+      const text = withinCentre('OK', GATE_TEXT.key, rect, complete ? PALETTE.goIcon : PALETTE.muted);
+      return complete
+        ? { ...buttonItem('key:ok', rect, { type: 'submit' }, [text]), look: 'selected' }
+        : { id: 'key:ok', rect, look: 'faded', texts: [text], icons: [] };
+    }
+    return buttonItem(`key:${id}`, rect, { type: 'digit', digit: id }, [withinCentre(id, GATE_TEXT.key, rect)]);
+  });
+  return {
+    dialog: card,
+    items: [
+      buttonItem('close', close, { type: 'back' }, [], [{ kind: 'close', at: centre(close) }]),
+      ...fieldItems,
+      ...keyItems,
+    ],
+    texts: [
+      centred(t('adults'), GATE_TEXT.title, card, title),
+      centred(t('gatePrompt'), GATE_TEXT.prompt, card, prompt, PALETTE.muted),
+    ],
+    icons: [{ kind: 'lock', at: lock, scale: 1 }],
+  };
 };

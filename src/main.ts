@@ -3,6 +3,7 @@ import './fonts.css';
 import { lockLandscape } from './platform/orientation';
 import { registerBackToExit } from './platform/backButton';
 import { createProgressStore } from './platform/progressStore';
+import { openExternal } from './platform/externalLinks';
 import { createSettingsStore } from './platform/settingsStore';
 import { TEASER } from './content/teaser';
 import { WORLDS } from './content/worlds';
@@ -38,6 +39,10 @@ const boot = async (): Promise<void> => {
       void settings.saveLocale(next);
     },
     saveProgress: (next) => void store.save(next),
+    openLink: (link) => {
+      openExternal(link);
+    },
+    year: () => new Date().getFullYear(),
   });
   const host = document.getElementById('game');
   if (!host) throw new Error('#game is missing');

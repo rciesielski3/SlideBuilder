@@ -74,7 +74,15 @@ const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
 const setup = (): { scene: MenuScene; nav: Navigator; show: ReturnType<typeof vi.fn> } => {
   const show = vi.fn();
   const progress: Progress = freshProgress();
-  const nav = createNavigator({ worlds: [TEST_WORLD], progress, show, pickLanguage: vi.fn(), saveProgress: vi.fn() });
+  const nav = createNavigator({
+    worlds: [TEST_WORLD],
+    progress,
+    show,
+    pickLanguage: vi.fn(),
+    saveProgress: vi.fn(),
+    openLink: vi.fn(),
+    year: () => 2026,
+  });
   return { scene: new MenuScene({ worlds: [TEST_WORLD], nav }), nav, show };
 };
 
@@ -250,6 +258,8 @@ describe('menu scene density', () => {
         show: vi.fn(),
         pickLanguage: vi.fn(),
         saveProgress: vi.fn(),
+        openLink: vi.fn(),
+        year: () => 2026,
       });
       const scene = new MenuScene({ worlds: worldsOf, nav, teaser: { id: 'w3', theme: 'winter' } });
       create(1, scene);

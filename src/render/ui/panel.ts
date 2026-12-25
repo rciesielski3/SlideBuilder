@@ -28,13 +28,21 @@ export type RowControl =
   | { readonly kind: 'check' }
   | { readonly kind: 'gate' };
 
-export const panelRows = (panel: Rect, count: number, columns = 2): Rect[] => {
+export interface RowSpacing {
+  readonly inset: number;
+  readonly pitch: number;
+  readonly height: number;
+}
+
+const ROOMY_ROWS: RowSpacing = { inset: ROW.inset, pitch: ROW.pitch, height: ROW.height };
+
+export const panelRows = (panel: Rect, count: number, columns = 2, spacing: RowSpacing = ROOMY_ROWS): Rect[] => {
   const width = (panel.width - 2 * ROW.inset - (columns - 1) * ROW.gap) / columns;
   return Array.from({ length: count }, (_, i) => ({
     x: panel.x + ROW.inset + (i % columns) * (width + ROW.gap),
-    y: panel.y + ROW.inset + Math.floor(i / columns) * ROW.pitch,
+    y: panel.y + spacing.inset + Math.floor(i / columns) * spacing.pitch,
     width,
-    height: ROW.height,
+    height: spacing.height,
   }));
 };
 
