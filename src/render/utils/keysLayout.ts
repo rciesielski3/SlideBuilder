@@ -1,6 +1,7 @@
 import type { Point } from '../../core';
 import type { Insets } from '../../platform/safeArea';
 import { MIN_TARGET, type HeaderLayout, type Rect } from './layout';
+import { keyExtent } from '../ui/keyShape';
 import { panelLayout } from './settingsLayout';
 import { UI } from '../theme';
 import type { Size } from './view';
@@ -195,11 +196,40 @@ export const keysLayout = (screen: Size, safeArea: Insets, withRetry: boolean): 
   };
 };
 
-export const keyArtAt = (art: Rect, count: number): Point[] => {
-  const middle = { x: art.x + art.width / 2, y: art.y + art.height / 2 };
-  const pitch = count === 1 ? 0 : count === 3 ? 18 : 15;
+export interface KeyArt {
+  readonly at: Point;
+  readonly scale: number;
+}
+
+const KEY_GAP = 6;
+const ART_MARGIN = 4;
+
+/** Whole keys side by side, nothing overlapped; they shrink when the room is short. */
+export const keyArtAt = (art: Rect, count: number): KeyArt[] => {
+  const full = keyExtent();
+  const scale = Math.min(
+    1,
+    (art.height - 2 * ART_MARGIN) / (full.up + full.down),
+    (art.width - 2 * ART_MARGIN - (count - 1) * KEY_GAP) / (count * (full.left + full.right)),
+  );
+  const { left, right, up, down } = keyExtent(scale);
+  const pitch = left + right + KEY_GAP;
+  const start = art.x + (art.width - (count * (left + right) + (count - 1) * KEY_GAP)) / 2 + left;
+  const y = art.y + (art.height - up - down) / 2 + up;
+  return Array.from({ length: count }, (_, i) => ({ at: { x: start + i * pitch, y }, scale }));
+};
+
+const PICTURE_GAP = 6;
+const PICTURE_MARGIN = 2;
+
+/** Square room for `count` pictures of things to wear, side by side inside the art. */
+export const pictureArtAt = (art: Rect, count: number): Rect[] => {
+  const side = Math.min(art.height - 2 * PICTURE_MARGIN, (art.width - (count - 1) * PICTURE_GAP) / count);
+  const left = art.x + (art.width - (count * side + (count - 1) * PICTURE_GAP)) / 2;
   return Array.from({ length: count }, (_, i) => ({
-    x: middle.x + (i - (count - 1) / 2) * pitch,
-    y: middle.y + (i % 2 === 0 ? 3 : -3),
+    x: left + i * (side + PICTURE_GAP),
+    y: art.y + (art.height - side) / 2,
+    width: side,
+    height: side,
   }));
 };

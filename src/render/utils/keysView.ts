@@ -1,6 +1,7 @@
 import { CATALOGUE } from '../../content/skins';
 import {
   ALL_KEYS_PACK,
+  DEFAULT_LOOK,
   keysAvailable,
   packOffers,
   type OfferedPackId,
@@ -15,7 +16,8 @@ import { screenHeader } from '../ui/screen';
 import type { IconSpec, MenuItem, MenuLayer, TextSpec } from '../ui/types';
 import { t, type UiKey } from '../uiStrings';
 import type { Rect } from './layout';
-import { keyArtAt, keysLayout, type KeyCardLayout } from './keysLayout';
+import { pictureLook } from './lookView';
+import { keyArtAt, keysLayout, pictureArtAt, type KeyCardLayout } from './keysLayout';
 import type { MenuState } from './menuFlow';
 import type { Size } from './view';
 
@@ -24,8 +26,14 @@ type KeysState = Extract<MenuState, { screen: 'keys' }>;
 const PACKS: readonly (readonly [OfferedPackId, number])[] = [
   ['keys_1', 1],
   ['keys_3', 3],
-  [ALL_KEYS_PACK, 5],
+  [ALL_KEYS_PACK, 0],
 ];
+// the card of every item shows one thing of each kind from the Look screen
+const SAMPLES = [
+  ['head', 'cap'],
+  ['top', 'hoodie'],
+  ['hair', 'ponytail'],
+] as const;
 // a long price from Play (a currency with large amounts) takes a smaller size instead of a wider button
 const PRICE = { em: 0.56, room: 20 } as const;
 
@@ -64,8 +72,29 @@ const card = (
     rect,
     look: blocked ? 'locked' : 'card',
     texts: [title],
-    icons: art && !blocked ? keyArtAt(art, keys).map((at): IconSpec => ({ kind: 'key', at })) : [],
+    icons:
+      art && !blocked && keys > 0
+        ? keyArtAt(art, keys).map(({ at, scale }): IconSpec => ({ kind: 'key', at, scale }))
+        : [],
   };
+  const samples: MenuItem[] =
+    art && !blocked && keys === 0
+      ? pictureArtAt(art, SAMPLES.length).flatMap((rect, i) => {
+          const sample = SAMPLES[i];
+          if (!sample) return [];
+          const [kind, skin] = sample;
+          return [
+            {
+              id: `picture:${id}:${skin}`,
+              rect,
+              look: 'bare',
+              picture: { rect, kind, look: pictureLook(DEFAULT_LOOK, kind, skin), muted: false },
+              texts: [],
+              icons: [],
+            },
+          ];
+        })
+      : [];
   if (offer.state === 'blocked') {
     const middle = { x: lower.x + lower.width / 2, y: lower.y + lower.height / 2 };
     const reason = centred(
@@ -88,22 +117,32 @@ const card = (
   if (offer.state === 'owned') {
     return [
       face,
+      ...samples,
       { id: `buy:${id}`, rect: button, look: 'off', texts: [label(t('keys.owned'), PALETTE.muted)], icons: [] },
     ];
   }
   const price = state.prices.status === 'ready' ? state.prices.prices[id] : undefined;
   if (price === undefined) {
     const missing = t(state.prices.status === 'loading' ? 'keys.priceLoading' : 'keys.noPrice');
-    return [face, { id: `buy:${id}`, rect: button, look: 'off', texts: [label(missing, PALETTE.muted)], icons: [] }];
+    return [
+      face,
+      ...samples,
+      { id: `buy:${id}`, rect: button, look: 'off', texts: [label(missing, PALETTE.muted)], icons: [] },
+    ];
   }
   const text = label(price, PALETTE.goIcon);
   if (state.busy) {
     return [
       face,
+      ...samples,
       { id: `buy:${id}`, rect: button, look: 'off', texts: [{ ...text, colour: PALETTE.muted }], icons: [] },
     ];
   }
-  return [face, { ...buttonItem(`buy:${id}`, button, { type: 'buy', packId: id }, [text]), look: 'selected' }];
+  return [
+    face,
+    ...samples,
+    { ...buttonItem(`buy:${id}`, button, { type: 'buy', packId: id }, [text]), look: 'selected' },
+  ];
 };
 
 const textButton = (

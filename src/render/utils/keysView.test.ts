@@ -255,3 +255,37 @@ describe('prices outside the keys screen', () => {
     expect(shown.filter((text) => MONEY.test(text)).sort()).toEqual(Object.values(PRICES).sort());
   });
 });
+
+describe('keys view art', () => {
+  it('draws one key on the first card and three whole keys on the second, none on the card of every item', () => {
+    const view = viewOf(keysState());
+    expect(item(view, 'pack:keys_1').icons).toHaveLength(1);
+    expect(item(view, 'pack:keys_3').icons).toHaveLength(3);
+    expect(item(view, 'pack:keys_3').icons.every((icon) => icon.kind === 'key')).toBe(true);
+    expect(item(view, 'pack:keys_all').icons).toHaveLength(0);
+  });
+
+  it('shows a cap, a hoodie and a ponytail on the card of every item, none of them tappable', () => {
+    const view = viewOf(keysState());
+    const samples = view.base.items.filter((i) => i.id.startsWith('picture:keys_all:'));
+    expect(samples.map((i) => i.picture?.kind)).toEqual(['head', 'top', 'hair']);
+    expect(samples.map((i) => [i.picture?.look.head, i.picture?.look.top, i.picture?.look.hair])).toEqual([
+      ['cap', 'tshirt', 'short'],
+      ['helmet', 'hoodie', 'short'],
+      ['none', 'tshirt', 'ponytail'],
+    ]);
+    expect(samples.every((i) => i.event === undefined && i.picture?.muted === false)).toBe(true);
+    expect(new Set(view.base.items.map((i) => i.id)).size).toBe(view.base.items.length);
+  });
+
+  it('drops the pictures together with the keys on a screen too short for art', () => {
+    for (const screen of SCREENS) {
+      const view = viewOf(keysState(), freshProgress(), screen);
+      const art = item(view, 'pack:keys_1').icons.length > 0;
+      expect(
+        view.base.items.some((i) => i.id.startsWith('picture:')),
+        screen.size.width.toString(),
+      ).toBe(art);
+    }
+  });
+});

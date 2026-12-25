@@ -1,4 +1,5 @@
 import type { Point } from '../../core';
+import { keyExtent } from './keyShape';
 import { PALETTE } from '../theme';
 import type { Rect } from '../utils/layout';
 import type { MenuEvent } from '../utils/menuFlow';
@@ -12,8 +13,8 @@ const STAR_TIP = 3;
 export const STAR_TEXT_GAP = 6;
 /** The gap between an icon and the text beside it in a dialog row and in the key counter. */
 export const ICON_GAP = 8;
-// how far the drawn key reaches to the left and to the right of its anchor, outline included; keep in step with `drawKey`
-export const KEY_REACH = { left: 19.5, right: 17 } as const;
+/** How far the drawn key reaches around its anchor, outline included. */
+export const KEY_REACH = keyExtent();
 /** How far the star of a dialog row reaches to the right of its centre, outline tips included. */
 export const starReach = (radius: number): number => radius + STAR_TIP;
 

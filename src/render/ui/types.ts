@@ -23,7 +23,7 @@ export type IconSpec =
   | { readonly kind: 'star'; readonly at: Point; readonly filled: boolean; readonly radius: number }
   | { readonly kind: 'gift'; readonly at: Point; readonly size: number }
   | { readonly kind: 'switch'; readonly at: Point; readonly on: boolean }
-  | { readonly kind: 'key'; readonly at: Point }
+  | { readonly kind: 'key'; readonly at: Point; readonly scale?: number }
   | { readonly kind: 'lock'; readonly at: Point; readonly disc?: boolean; readonly scale?: number }
   | {
       readonly kind: 'swatch';

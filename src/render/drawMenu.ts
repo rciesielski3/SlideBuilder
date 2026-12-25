@@ -108,7 +108,7 @@ const drawMenuIcon = (gfx: Gfx, icon: IconSpec): void => {
       else drawLock(gfx, icon.at, icon.scale);
       return;
     case 'key':
-      drawKey(gfx, icon.at);
+      drawKey(gfx, icon.at, icon.scale);
       return;
     case 'gift':
       drawGift(gfx, icon.at, icon.size);
