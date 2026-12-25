@@ -16,7 +16,7 @@ import type { Insets } from '../../platform/safeArea';
 import { getLocale } from '../locale';
 import { STRINGS } from '../strings';
 import { PALETTE, TEXT_SIZE } from '../theme';
-import { buttonItem, centred, leftAligned, rowBox, withinCentre } from '../ui/items';
+import { alignedLeft, buttonItem, centred, leftAligned, rowBox, withinCentre } from '../ui/items';
 import { screenHeader } from '../ui/screen';
 import type { IconSpec, MenuItem, MenuLayer, PictureSpec, TextSpec } from '../ui/types';
 import { t, type UiKey } from '../uiStrings';
@@ -24,6 +24,7 @@ import {
   lookLayout,
   LOOK_TABS,
   unlockLayout,
+  UNLOCK_STAR_RADIUS,
   type CardLayout,
   type LookLayout,
   type LookTab,
@@ -206,7 +207,7 @@ export const lookView = (
 
 const LINE_SIZE = TEXT_SIZE.label;
 const KEY_LABEL_CHAR = 10;
-const LINE_STAR = 14;
+const NBSP = '\u00a0';
 
 export const unlockDialog = (
   id: string,
@@ -221,9 +222,10 @@ export const unlockDialog = (
   const layout = unlockLayout(screen, safe, withKey);
   const { card, level, key } = layout;
   const source = skinSource(worlds, id);
-  const where = whereOf(source, worlds) ?? '';
+  // Phaser breaks only at plain spaces, so the world name and the number never part
+  const where = (whereOf(source, worlds) ?? '').replaceAll(' ', NBSP);
   const line = (text: string, { at, width }: UnlockLayout['level']): TextSpec => ({
-    ...leftAligned(text, LINE_SIZE, rowBox(at.x, width, at.y, LINE_SIZE, 2), 0),
+    ...alignedLeft(leftAligned(text, LINE_SIZE, rowBox(at.x, width, at.y, LINE_SIZE, 2), 0)),
     maxLines: 2,
   });
   const [close = card, use = card] = layout.buttons;
@@ -264,7 +266,7 @@ export const unlockDialog = (
       ...(withKey ? [line(t('unlock.orKey'), key)] : []),
     ],
     icons: [
-      { kind: 'star', filled: true, radius: LINE_STAR, at: level.icon },
+      { kind: 'star', filled: true, radius: UNLOCK_STAR_RADIUS, at: level.icon },
       ...(withKey ? [{ kind: 'key' as const, at: key.icon }] : []),
     ],
   };

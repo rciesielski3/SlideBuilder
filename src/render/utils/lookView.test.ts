@@ -366,6 +366,14 @@ describe('key counter', () => {
     expect((item?.rect.x ?? 0) + (item?.rect.width ?? 0)).toBeLessThanOrEqual(screen.size.width - screen.safe.right);
   });
 
+  it.each(SCREENS)('ends flush with the panel and leaves the title pill clear on $name', (screen) => {
+    const view = menuView(LOOK_STATE('head'), WORLDS, funded('keys_3'), screen.size, screen.safe).base;
+    const item = (id: string): MenuItem | undefined => view.items.find((i) => i.id === id);
+    const [total, panel, title] = [item('total')?.rect, item('panel')?.rect, item('title')?.rect];
+    expect((total?.x ?? 0) + (total?.width ?? 0)).toBeCloseTo((panel?.x ?? 0) + (panel?.width ?? 0));
+    expect((title?.x ?? 0) + (title?.width ?? 0)).toBeLessThan(total?.x ?? 0);
+  });
+
   it('counts down as keys are spent', () => {
     expect(counter(funded('keys_3', { keyUnlocked: ['skin:cap'] }))?.texts.map((t) => t.text)).toEqual(['2']);
   });
@@ -382,7 +390,7 @@ describe('key window', () => {
     const view = dialogOf('explorer-hat', funded('keys_3'));
     expect(dialogTexts(view)).toEqual([
       'Kapelusz odkrywcy',
-      'Ukończ poziom Park 5',
+      'Ukończ poziom Park\u00a05',
       'albo użyj klucza',
       'Później',
       'Użyj (masz 3)',
@@ -404,7 +412,7 @@ describe('key window', () => {
 
   it('names only the level, with one OK button, when there is no key', () => {
     const view = dialogOf('explorer-hat', freshProgress());
-    expect(dialogTexts(view)).toEqual(['Kapelusz odkrywcy', 'Ukończ poziom Park 5', 'OK']);
+    expect(dialogTexts(view)).toEqual(['Kapelusz odkrywcy', 'Ukończ poziom Park\u00a05', 'OK']);
     expect(dialogItems(view).map((i) => i.id)).toEqual(['unlock:disc', 'unlock:ok']);
     expect(dialogItems(view).at(-1)?.event).toEqual({ type: 'back' });
     expect(view.dialog?.icons.map((i) => i.kind)).toEqual(['star']);
@@ -412,14 +420,14 @@ describe('key window', () => {
 
   it('asks for three stars on a trophy and mentions no key even with keys in hand', () => {
     const view = dialogOf('crown', funded('keys_3'));
-    expect(dialogTexts(view)).toEqual(['Korona', 'Zdobądź 3 gwiazdki na poziomie Plac zabaw 10', 'OK']);
+    expect(dialogTexts(view)).toEqual(['Korona', 'Zdobądź 3 gwiazdki na poziomie Plac\u00a0zabaw\u00a010', 'OK']);
     expect(dialogItems(view).some((i) => i.event?.type === 'useKey')).toBe(false);
     expect(view.dialog?.icons.map((i) => i.kind)).toEqual(['star']);
   });
 
   it('gives the owner of the pack for everything only the trophy line and OK', () => {
     const view = dialogOf('crown', { ...freshProgress(), packs: ['keys_all'] });
-    expect(dialogTexts(view)).toEqual(['Korona', 'Zdobądź 3 gwiazdki na poziomie Plac zabaw 10', 'OK']);
+    expect(dialogTexts(view)).toEqual(['Korona', 'Zdobądź 3 gwiazdki na poziomie Plac\u00a0zabaw\u00a010', 'OK']);
     expect(dialogItems(view).some((i) => i.event?.type === 'useKey')).toBe(false);
   });
 
@@ -431,12 +439,12 @@ describe('key window', () => {
     setLocale('en');
     expect(dialogTexts(dialogOf('explorer-hat', funded()))).toEqual([
       'Explorer Hat',
-      'Finish level Park 5',
+      'Finish level Park\u00a05',
       'or use a key',
       'Later',
       'Use (you have 1)',
     ]);
-    expect(dialogTexts(dialogOf('crown', funded()))[1]).toBe('Get 3 stars on level Playground 10');
+    expect(dialogTexts(dialogOf('crown', funded()))[1]).toBe('Get 3 stars on level Playground\u00a010');
   });
 
   it('takes every tap itself and has no window for a thing that is owned or unknown', () => {

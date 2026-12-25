@@ -1,16 +1,27 @@
 import { PALETTE, TEXT_SIZE } from '../theme';
 import type { HeaderLayout, Rect } from '../utils/layout';
-import { afterStar, buttonItem, centre, withinCentre } from './items';
+import { afterStar, buttonItem, centre, ICON_GAP, KEY_REACH, withinCentre } from './items';
 import type { MenuItem, MenuLayer } from './types';
 
 // a pill grows with its title the way the mockups size it; the text check in e2e keeps the estimate honest
 const PILL = { charWidth: 11, padding: 40 } as const;
+// the key counter hugs its content: this much between the outline and the key, and between the number and the outline
+export const KEY_PILL = { margin: 10, digitWidth: 11 } as const;
 export const HEADER_STAR = { x: 20, radius: 11 } as const;
 
 const pill = (id: string, rect: Rect): MenuItem => ({ id, rect, look: 'pill', texts: [], icons: [] });
 
-const totalItem = (total: Rect, counter: string, icon: 'star' | 'key'): MenuItem => {
+// the key counter shrinks to its content and keeps the right edge of the room it was given
+const keyPill = (room: Rect, counter: string): Rect => {
+  const width =
+    2 * KEY_PILL.margin + KEY_REACH.left + KEY_REACH.right + ICON_GAP + counter.length * KEY_PILL.digitWidth;
+  return { ...room, x: room.x + room.width - width, width };
+};
+
+const totalItem = (room: Rect, counter: string, icon: 'star' | 'key'): MenuItem => {
+  const total = icon === 'key' ? keyPill(room, counter) : room;
   const middle = total.y + total.height / 2;
+  const keyX = total.x + KEY_PILL.margin + KEY_REACH.left;
   return {
     ...pill('total', total),
     texts: [
@@ -18,7 +29,11 @@ const totalItem = (total: Rect, counter: string, icon: 'star' | 'key'): MenuItem
         text: counter,
         size: TEXT_SIZE.label,
         colour: PALETTE.ink,
-        at: { x: afterStar(total.x + HEADER_STAR.x, HEADER_STAR.radius), y: middle },
+        at: {
+          x:
+            icon === 'key' ? keyX + KEY_REACH.right + ICON_GAP : afterStar(total.x + HEADER_STAR.x, HEADER_STAR.radius),
+          y: middle,
+        },
         originX: 0,
         box: total,
         maxLines: 1,
@@ -26,7 +41,7 @@ const totalItem = (total: Rect, counter: string, icon: 'star' | 'key'): MenuItem
     ],
     icons: [
       icon === 'key'
-        ? { kind: 'key', at: { x: total.x + HEADER_STAR.x, y: middle } }
+        ? { kind: 'key', at: { x: keyX, y: middle } }
         : { kind: 'star', filled: true, radius: HEADER_STAR.radius, at: { x: total.x + HEADER_STAR.x, y: middle } },
     ],
   };

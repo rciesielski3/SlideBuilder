@@ -52,7 +52,7 @@ const styleOf = (spec: TextSpec, resolution: number): Phaser.Types.GameObjects.T
   return {
     ...textStyle(spec.size, spec.colour, resolution),
     padding: { top: padding, bottom: padding },
-    align: 'center',
+    align: spec.align ?? 'center',
     stroke: css(PALETTE.ink),
     strokeThickness: spec.outline?.width ?? 0,
     shadow: { offsetX: 0, offsetY: shadow, color: css(PALETTE.ink), blur: 0, stroke: shadow > 0, fill: shadow > 0 },

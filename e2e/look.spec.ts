@@ -162,7 +162,7 @@ test('opens a locked thing with a key, which gives it up for the rider without w
   const { labels } = await menu(page);
   expect(labels).toHaveLength(3);
   expect(labels[0]).toBe('Czapka z daszkiem');
-  expect(labels[1]).toMatch(/^Ukończ poziom Plac zabaw \d+$/);
+  expect(labels[1]).toMatch(/^Ukończ poziom Plac\u00a0zabaw\u00a0\d+$/);
   expect(labels[2]).toBe('albo użyj klucza');
   expect(await texts(page)).toEqual(['Później', 'Użyj (masz 1)']);
   await tap(page, 'unlock:use');

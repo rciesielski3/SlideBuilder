@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { screenHeader } from './screen';
+import { ICON_GAP, KEY_REACH } from './items';
+import { KEY_PILL, screenHeader } from './screen';
 
 const layout = {
   back: { x: 8, y: 8, width: 48, height: 48 },
@@ -33,10 +34,21 @@ describe('screen template', () => {
     expect(count).toMatchObject({ text: '12', originX: 0, at: { x: 560, y: 32 } });
   });
 
-  it('draws a key before the counter when asked to', () => {
+  it('draws a key before the counter in a pill that hugs them and keeps the right edge', () => {
     const total = screenHeader(layout, 'Look', '2', 'key').items.find((i) => i.id === 'total');
-    expect(total?.icons).toEqual([{ kind: 'key', at: { x: 540, y: 32 } }]);
+    const room = layout.total;
+    const rect = total?.rect;
+    expect(total?.icons).toEqual([
+      { kind: 'key', at: { x: (rect?.x ?? 0) + KEY_PILL.margin + KEY_REACH.left, y: 32 } },
+    ]);
     expect(total?.texts.map((t) => t.text)).toEqual(['2']);
+    expect((rect?.x ?? 0) + (rect?.width ?? 0)).toBe(room.x + room.width);
+    expect(rect?.width).toBeLessThan(room.width);
+    const [key] = total?.icons ?? [];
+    const [count] = total?.texts ?? [];
+    expect((key?.at.x ?? 0) - KEY_REACH.left - (rect?.x ?? 0)).toBe(KEY_PILL.margin);
+    expect((count?.at.x ?? 0) - ((key?.at.x ?? 0) + KEY_REACH.right)).toBe(ICON_GAP);
+    expect((rect?.x ?? 0) + (rect?.width ?? 0) - ((count?.at.x ?? 0) + KEY_PILL.digitWidth)).toBe(KEY_PILL.margin);
   });
 
   it('leaves the counter out on a screen without one', () => {

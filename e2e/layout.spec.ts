@@ -15,8 +15,13 @@ import type { TextSpec } from '../src/render/ui/types';
 import { GAUGE } from '../src/render/utils/gauge';
 import { NEAR_SCORE } from '../src/render/utils/hud';
 import { menuView, layerTexts } from '../src/render/utils/menuView';
+import { lookLayout } from '../src/render/utils/lookLayout';
 import { unlockDialog } from '../src/render/utils/lookView';
-import { SKINS } from '../src/content/skins';
+import { UNLOCK_STAR_RADIUS } from '../src/render/utils/lookLayout';
+import { ICON_GAP, KEY_REACH, starReach } from '../src/render/ui/items';
+import { KEY_PILL, screenHeader } from '../src/render/ui/screen';
+import { skinSource, visibleSkins } from '../src/core';
+import { CATALOGUE } from '../src/content/skins';
 import {
   cardLayout,
   confirmLayout,
@@ -52,6 +57,8 @@ const allWorlds = [parseWorld(w1Json), parseWorld(w2Json)];
 const levels = allWorlds.flatMap((world) => world.levels);
 const goals = levels.flatMap((level) => level.stars);
 const LINE_HEIGHT = 1.35;
+// the digits are sized by a fixed estimate, so the two margins of the counter may differ by this much
+const MARGIN_TOLERANCE = 2;
 const OUTCOMES: readonly Outcome[] = ['finished', 'flew-off', 'stalled', 'timeout'];
 const LOCALES: readonly Locale[] = ['pl', 'en'];
 
@@ -63,7 +70,7 @@ type WrapRequest = readonly [text: string, size: number, wrapWidth: number];
 
 interface Metrics {
   readonly width: (text: string, size: number) => number;
-  /** The lines of a text wrapped greedily by word, as Phaser wraps with advanced wrap on; each line is measured too. */
+  /** The lines of a text wrapped as Phaser wraps with advanced wrap on; each line is measured too. */
   readonly lines: (text: string, size: number, wrapWidth: number) => readonly string[];
 }
 
@@ -91,12 +98,27 @@ const measureAll = async (
       for (const [text, size] of widthRequests) measure(text, size);
       const linesOf: Record<string, string[]> = {};
       for (const [text, size, wrapWidth] of wrapRequests) {
+        // Phaser's advanced wrap: a line that fits whole stays; otherwise each word spends its width plus a trailing
+        // space and the first that does not fit starts the next line. It splits at U+0020 only, so U+00A0 never breaks
         const lines: string[] = [];
-        for (const word of text.split(' ')) {
-          const last = lines[lines.length - 1];
-          if (last !== undefined && measure(`${last} ${word}`, size) <= wrapWidth)
-            lines[lines.length - 1] = `${last} ${word}`;
-          else lines.push(word);
+        let rest = text.replace(/ +/g, ' ').trim();
+        while (rest.length > 0) {
+          if (measure(rest, size) < wrapWidth) {
+            lines.push(rest);
+            break;
+          }
+          const words = rest.split(' ');
+          let room = wrapWidth;
+          let taken = 0;
+          while (taken < words.length) {
+            const spent = measure(`${words[taken] ?? ''} `, size);
+            if (spent > room) break;
+            room -= spent;
+            taken++;
+          }
+          taken = Math.max(1, taken);
+          lines.push(words.slice(0, taken).join(' '));
+          rest = words.slice(taken).join(' ');
         }
         for (const line of lines) measure(line, size);
         linesOf[`${String(size)}|${String(wrapWidth)}|${text}`] = lines;
@@ -384,7 +406,7 @@ const unlockProgresses = [
   ['1 key', { ...freshProgress(), packs: ['keys_1'] }],
   ['4 keys', { ...freshProgress(), packs: ['keys_1', 'keys_3'] }],
 ] as const;
-const shownSkins = SKINS.filter((skin) => skin.free !== true);
+const shownSkins = visibleSkins(CATALOGUE, allWorlds).filter((skin) => skin.free !== true);
 
 test.describe('unlock dialog', () => {
   for (const { name, size, insets } of screenVariants) {
@@ -425,6 +447,27 @@ test.describe('unlock dialog', () => {
           const who = `${skin} ${label}`;
           const card = layer.dialog;
           if (!card) throw new Error('no dialog');
+          const source = skinSource(allWorlds, skin);
+          const world = allWorlds.find((w) => w.id === source?.worldId);
+          if (!source || !world) throw new Error(`${skin} has no source`);
+          const where = `${STRINGS.worldName(world)} ${String(source.levelIndex + 1)}`.replaceAll(' ', '\u00a0');
+          const [levelText, keyText] = layer.texts.slice(1);
+          if (!levelText) throw new Error('no level line');
+          expect(
+            metrics.lines(levelText.text, levelText.size, levelText.wrapWidth ?? 0).some((row) => row.endsWith(where)),
+            `${who} ${where} on one line`,
+          ).toBe(true);
+          const rows = [
+            [levelText, layer.icons.find((icon) => icon.kind === 'star'), starReach(UNLOCK_STAR_RADIUS)],
+            ...(keyText ? [[keyText, layer.icons.find((icon) => icon.kind === 'key'), KEY_REACH.right] as const] : []),
+          ] as const;
+          expect(levelText.at.x, `${who} one text column`).toBe(keyText?.at.x ?? levelText.at.x);
+          for (const [text, icon, reach] of rows) {
+            expect(text.originX, `${who} ${text.text} starts at its column`).toBe(0);
+            expect(text.align, `${who} ${text.text} lines align left`).toBe('left');
+            expect(icon, `${who} icon of ${text.text}`).toBeDefined();
+            expect(text.at.x - ((icon?.at.x ?? 0) + reach), `${who} gap before ${text.text}`).toBeCloseTo(ICON_GAP, 6);
+          }
           const buttons = layer.items.filter((item) => item.event !== undefined);
           const useButton = buttons.find((item) => item.id === 'unlock:use');
           if (useButton)
@@ -459,6 +502,69 @@ test.describe('unlock dialog', () => {
             if (button.icons.length > 0)
               expect(overlaps(own[0] ?? button.rect, own[1] ?? button.rect), `${who} label and key`).toBe(false);
           }
+        }
+      });
+    }
+  }
+});
+
+test.describe('key counter', () => {
+  for (const { name, size, insets } of screenVariants) {
+    for (const locale of LOCALES) {
+      test(`holds its key and number inside a pill flush with the panel in ${locale} on ${name}`, async ({ page }) => {
+        setLocale(locale);
+        const counted: readonly (readonly [string, readonly string[]])[] = [
+          ['1', ['keys_1']],
+          ['3', ['keys_3']],
+          ['4', ['keys_1', 'keys_3']],
+        ];
+        const views = counted.map(([counter, packs]) => ({
+          counter,
+          base: menuView(
+            { screen: 'look', tab: 'head' },
+            allWorlds,
+            { ...freshProgress(), packs: [...packs] },
+            size,
+            insets,
+          ).base,
+        }));
+        const spent = menuView(
+          { screen: 'look', tab: 'head' },
+          allWorlds,
+          { ...freshProgress(), packs: ['keys_3'], keyUnlocked: ['skin:cap'] },
+          size,
+          insets,
+        ).base;
+        const tenHeader = lookLayout(size, insets, 'head', 5).header;
+        const ten = { items: screenHeader(tenHeader, 'Look', '10', 'key').items };
+        const cases = [
+          ...views.map(({ counter, base }) => ({ counter, items: base.items })),
+          { counter: '2', items: spent.items },
+          { counter: '10', items: ten.items },
+        ];
+        const metrics = await measureAll(
+          page,
+          cases.map(({ counter }): WidthRequest => [counter, TEXT_SIZE.label]),
+        );
+        const panel = views[0]?.base.items.find((i) => i.id === 'panel')?.rect;
+        if (!panel) throw new Error('no panel');
+        const panelRight = panel.x + panel.width;
+        for (const { counter, items } of cases) {
+          const total = items.find((i) => i.id === 'total');
+          const key = total?.icons[0];
+          const text = total?.texts[0];
+          if (!total || !key || !text) throw new Error(`no counter ${counter}`);
+          const right = text.at.x + metrics.width(text.text, text.size);
+          const before = key.at.x - KEY_REACH.left - total.rect.x;
+          const after = total.rect.x + total.rect.width - right;
+          expect(before, `${counter} margin before the key`).toBeGreaterThanOrEqual(KEY_PILL.margin);
+          expect(after, `${counter} margin after the number`).toBeGreaterThanOrEqual(KEY_PILL.margin);
+          expect(Math.abs(before - after), `${counter} equal margins`).toBeLessThanOrEqual(MARGIN_TOLERANCE);
+          expect(text.at.x - (key.at.x + KEY_REACH.right), `${counter} gap`).toBeCloseTo(ICON_GAP, 6);
+          expect(total.rect.x + total.rect.width, `${counter} flush with the panel`).toBeCloseTo(panelRight, 6);
+          expect(total.rect.x + total.rect.width, `${counter} not past the panel`).toBeLessThanOrEqual(
+            panelRight + 0.01,
+          );
         }
       });
     }

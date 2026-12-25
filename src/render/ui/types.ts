@@ -12,6 +12,8 @@ export interface TextSpec {
   readonly box: Rect;
   readonly maxLines: number;
   readonly wrapWidth?: number;
+  /** How the lines of a wrapped text stand to each other; centred unless said otherwise. */
+  readonly align?: 'left';
   /** A sticker outline in ink, with a solid drop of `shadow` dp under it. */
   readonly outline?: { readonly width: number; readonly shadow: number };
   readonly angle?: number;
