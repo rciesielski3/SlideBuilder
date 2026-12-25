@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { freshProgress, type Progress, type WorldDef } from '../../core';
 import { TEST_WORLD } from '../testFixtures';
-import { effectOf, handlesBack, HOME, reduceMenu, worldAfter, type MenuEvent, type MenuState } from './menuFlow';
+import {
+  effectOf,
+  handlesBack,
+  HOME,
+  reduceMenu,
+  shopEffect,
+  worldAfter,
+  type MenuEvent,
+  type MenuState,
+} from './menuFlow';
 
 const world2: WorldDef = { ...TEST_WORLD, id: 'w2', order: 2, unlock: { minStars: 2 } };
 const worlds = [TEST_WORLD, world2];
@@ -337,5 +346,141 @@ describe('key window flow', () => {
     expect(closed).toEqual(look);
     expect(effectOf(closed, { type: 'useKey' })).toBeUndefined();
     expect(run(closed, { type: 'useKey' })).toBe(closed);
+  });
+});
+
+describe('keys screen flow', () => {
+  const [first, ...rest] = TEST_WORLD.levels;
+  if (!first) throw new Error('no level');
+  const rewarded: WorldDef = {
+    ...TEST_WORLD,
+    levels: [{ ...first, reward: { kind: 'skin', id: 'cap', when: 'complete' } }, ...rest],
+  };
+  // one thing is left to unlock, so a pack of one is on offer and a pack of three is not
+  const step = (state: MenuState, event: MenuEvent, progress: Progress = fresh): MenuState =>
+    reduceMenu(state, event, [rewarded], progress, YEAR);
+  const adults: MenuState = { screen: 'adults' };
+  const settings: MenuState = { screen: 'settings', confirmingReset: false };
+  const loading: MenuState = { screen: 'keys', prices: { status: 'loading' }, busy: false };
+  const ready: MenuState = {
+    screen: 'keys',
+    prices: { status: 'ready', prices: { keys_1: '4,99 zł', keys_3: '9,99 zł', keys_all: '19,99 zł' } },
+    busy: false,
+  };
+  const busy: MenuState = { ...ready, busy: true };
+  const everyEvent: MenuEvent[] = [
+    { type: 'keys' },
+    { type: 'retryPrices' },
+    { type: 'restore' },
+    { type: 'buy', packId: 'keys_1' },
+  ];
+
+  it('opens only from the grown-ups area, with the prices still loading', () => {
+    expect(step(adults, { type: 'keys' })).toEqual(loading);
+    for (const state of [
+      HOME,
+      worldMap,
+      select,
+      settings,
+      { screen: 'gate', digits: '' } as MenuState,
+      { screen: 'about' } as MenuState,
+    ])
+      expect(step(state, { type: 'keys' })).toBe(state);
+  });
+
+  it('goes back to the area, then to the settings, with the arrow and the hardware key alike', () => {
+    expect(step(ready, { type: 'back' })).toEqual(adults);
+    expect(step(step(ready, { type: 'back' }), { type: 'back' })).toEqual(settings);
+    expect(handlesBack(ready)).toBe(true);
+    expect(handlesBack(loading)).toBe(true);
+  });
+
+  it('buys, restores and retries nowhere else', () => {
+    for (const state of [HOME, adults, settings, { screen: 'look', tab: 'head' } as MenuState])
+      for (const event of everyEvent.slice(1)) expect(step(state, event)).toBe(state);
+  });
+
+  it('does not switch the language or reset from the keys screen', () => {
+    for (const state of [loading, ready, busy]) {
+      expect(step(state, { type: 'language', locale: 'en' })).toBe(state);
+      expect(step(state, { type: 'askReset' })).toBe(state);
+      expect(effectOf(state, { type: 'language', locale: 'en' })).toBeUndefined();
+    }
+  });
+
+  it('starts a purchase only for an offered pack with a price, and only one at a time', () => {
+    expect(step(ready, { type: 'buy', packId: 'keys_1' })).toEqual({ ...ready, busy: true });
+    expect(step(busy, { type: 'buy', packId: 'keys_3' })).toBe(busy);
+    expect(step(busy, { type: 'restore' })).toBe(busy);
+    expect(step(loading, { type: 'buy', packId: 'keys_1' })).toBe(loading);
+    expect(step(ready, { type: 'buy', packId: 'keys_99' })).toBe(ready);
+    expect(step(ready, { type: 'buy', packId: 'toString' })).toBe(ready);
+  });
+
+  it('does not sell a pack that is owned or blocked, and one without a price', () => {
+    const owned = { ...fresh, packs: ['keys_1'] };
+    expect(step(ready, { type: 'buy', packId: 'keys_1' }, owned)).toBe(ready);
+    const noPrice: MenuState = { ...ready, prices: { status: 'ready', prices: { keys_3: '9,99 zł' } } };
+    expect(step(noPrice, { type: 'buy', packId: 'keys_1' })).toBe(noPrice);
+  });
+
+  it('keeps the prices when a purchase or a restore ends and shows what it has to say', () => {
+    expect(step(busy, { type: 'bought', outcome: { status: 'pending' } })).toEqual({
+      ...ready,
+      message: 'keys.pending',
+    });
+    expect(step(busy, { type: 'bought', outcome: { status: 'cancelled' } })).toEqual(ready);
+    expect(step(busy, { type: 'restored', outcome: { status: 'synced', packs: [] } })).toEqual({
+      ...ready,
+      message: 'keys.notFound',
+    });
+    expect(step(busy, { type: 'restored', outcome: { status: 'unavailable' } })).toEqual({
+      ...ready,
+      message: 'keys.offline',
+    });
+  });
+
+  it('clears the old message when the next purchase starts', () => {
+    const said: MenuState = { ...ready, message: 'keys.failed' };
+    expect(step(said, { type: 'restore' })).toEqual({ ...ready, busy: true });
+  });
+
+  it('takes the prices that arrive, and asks again only after they were unavailable', () => {
+    expect(step(loading, { type: 'pricesLoaded', outcome: { status: 'priced', prices: { keys_1: '$4.99' } } })).toEqual(
+      {
+        screen: 'keys',
+        busy: false,
+        prices: { status: 'ready', prices: { keys_1: '$4.99' } },
+      },
+    );
+    const off = step(loading, { type: 'pricesLoaded', outcome: { status: 'unavailable' } });
+    expect(off).toEqual({ ...loading, prices: { status: 'unavailable' } });
+    expect(step(off, { type: 'retryPrices' })).toEqual(loading);
+    expect(step(ready, { type: 'retryPrices' })).toBe(ready);
+    expect(step({ ...off, busy: true } as MenuState, { type: 'retryPrices' })).toEqual({ ...off, busy: true });
+  });
+
+  it('ignores a result that arrives after the player left the screen', () => {
+    for (const event of [
+      { type: 'pricesLoaded', outcome: { status: 'unavailable' } },
+      { type: 'bought', outcome: { status: 'pending' } },
+      { type: 'restored', outcome: { status: 'unavailable' } },
+    ] as const)
+      expect(step(adults, event)).toBe(adults);
+  });
+
+  it('asks for work exactly when a step begins it', () => {
+    const effect = (before: MenuState, event: MenuEvent, progress: Progress = fresh): ReturnType<typeof shopEffect> =>
+      shopEffect(before, step(before, event, progress), event);
+    expect(effect(adults, { type: 'keys' })).toBe('prices');
+    expect(effect(ready, { type: 'buy', packId: 'keys_1' })).toBe('buy');
+    expect(effect(ready, { type: 'restore' })).toBe('restore');
+    expect(effect(busy, { type: 'restore' })).toBeUndefined();
+    expect(effect(busy, { type: 'buy', packId: 'keys_1' })).toBeUndefined();
+    expect(effect(ready, { type: 'buy', packId: 'keys_99' })).toBeUndefined();
+    const off = step(loading, { type: 'pricesLoaded', outcome: { status: 'unavailable' } });
+    expect(effect(off, { type: 'retryPrices' })).toBe('prices');
+    expect(effect(ready, { type: 'retryPrices' })).toBeUndefined();
+    expect(effect(settings, { type: 'keys' })).toBeUndefined();
   });
 });

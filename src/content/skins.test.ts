@@ -7,6 +7,7 @@ import {
   LOOK_SLOTS,
   loadProgress,
   ownsSkin,
+  replaceKnownPacks,
   resolveLook,
   skinKey,
   skinSource,
@@ -189,6 +190,26 @@ describe('a saved look that cannot be shown', () => {
 
   it('shows the default hair colour for an unknown one', () => {
     expect(resolveLook({ ...loaded(), look: { hairColor: 'green' } }, CATALOGUE, WORLDS).hairColor).toBe('brown');
+  });
+
+  it('falls back to the default when keys_all is refunded and keeps the worn thing in the save for a rebuy', () => {
+    const worn: Progress = { ...loaded(), rewards: [], keyUnlocked: [], packs: ['keys_all'], look: { hair: 'emo' } };
+    expect(resolveLook(worn, CATALOGUE, WORLDS).hair).toBe('emo');
+    const refunded = replaceKnownPacks(worn, []);
+    expect(refunded.look).toEqual({ hair: 'emo' });
+    expect(resolveLook(refunded, CATALOGUE, WORLDS).hair).toBe(DEFAULT_LOOK.hair);
+    expect(resolveLook(replaceKnownPacks(refunded, ['keys_all']), CATALOGUE, WORLDS).hair).toBe('emo');
+  });
+
+  it('keeps a thing unlocked with a key worn after keys_all is refunded', () => {
+    const worn: Progress = {
+      ...loaded(),
+      rewards: [],
+      packs: ['keys_all'],
+      keyUnlocked: [skinKey('emo')],
+      look: { hair: 'emo' },
+    };
+    expect(resolveLook(replaceKnownPacks(worn, []), CATALOGUE, WORLDS).hair).toBe('emo');
   });
 
   it('shows a thing again when it is owned again', () => {

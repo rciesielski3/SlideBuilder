@@ -180,9 +180,10 @@ const linkRow = (link: ExternalLink, rect: Rect, label: string): MenuItem[] => {
 
 export const adultsView = (screen: Size, safe: Insets): MenuLayer => {
   const { header, panel, rows } = adultsLayout(screen, safe);
-  const [contact = panel, privacy = panel] = rows;
+  const [keys = panel, contact = panel, privacy = panel] = rows;
   return screenLayer(header, t('adults'), [
     panelItem(panel),
+    ...rowItems('keys', keys, t('keys'), { kind: 'link' }, { type: 'keys' }),
     ...linkRow('contact', contact, t('contact')),
     ...linkRow('privacy', privacy, t('privacyOnline')),
   ]);

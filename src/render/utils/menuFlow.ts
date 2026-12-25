@@ -1,13 +1,17 @@
 import type { ExternalLink } from '../../platform/externalLinks';
+import type { BuyOutcome, PricesOutcome, SyncOutcome } from '../../platform/purchases';
 import type { Locale } from '../locale';
 import { isAdultYear, YEAR_DIGITS } from './ageGate';
+import type { UiKey } from '../uiStrings';
 import type { LookTab } from './lookLayout';
+import { buyMessage, priceState, restoreMessage, type PriceState } from './shop';
 import { CATALOGUE } from '../../content/skins';
 import {
   hasProgressToReset,
   isLevelUnlocked,
   isWorldUnlocked,
   ownsSkin,
+  packOffers,
   visibleSkins,
   type LevelRef,
   type Progress,
@@ -23,6 +27,13 @@ export type MenuState =
   | { readonly screen: 'look'; readonly tab: LookTab; readonly unlocking?: string }
   | { readonly screen: 'gate'; readonly digits: string }
   | { readonly screen: 'adults' }
+  | {
+      readonly screen: 'keys';
+      readonly prices: PriceState;
+      /** A purchase or a restore is under way, so none can start. */
+      readonly busy: boolean;
+      readonly message?: UiKey;
+    }
   | { readonly screen: 'about' | 'privacy' | 'licences' };
 
 export type MenuEvent =
@@ -32,6 +43,11 @@ export type MenuEvent =
   | { readonly type: 'nextWorld' }
   | { readonly type: 'back' }
   | { readonly type: 'settings' | 'askReset' | 'reset' | 'about' | 'look' }
+  | { readonly type: 'keys' | 'retryPrices' | 'restore' | 'working' }
+  | { readonly type: 'buy'; readonly packId: string }
+  | { readonly type: 'pricesLoaded'; readonly outcome: PricesOutcome }
+  | { readonly type: 'bought'; readonly outcome: BuyOutcome }
+  | { readonly type: 'restored'; readonly outcome: SyncOutcome }
   | { readonly type: 'lookTab'; readonly tab: LookTab }
   | { readonly type: 'wear' | 'locked'; readonly id: string }
   | { readonly type: 'useKey' }
@@ -58,6 +74,19 @@ const inSettings = (state: MenuState): boolean => state.screen === 'settings' &&
 const lookOpen = (state: MenuState): state is Extract<MenuState, { screen: 'look' }> =>
   state.screen === 'look' && state.unlocking === undefined;
 
+const KEYS_OPEN: MenuState = { screen: 'keys', prices: { status: 'loading' }, busy: false };
+
+const canBuy = (
+  state: Extract<MenuState, { screen: 'keys' }>,
+  packId: string,
+  worlds: readonly WorldDef[],
+  progress: Progress,
+): boolean => {
+  if (state.busy || state.prices.status !== 'ready' || state.prices.prices[packId] === undefined) return false;
+  const { offers } = packOffers(progress, CATALOGUE, worlds);
+  return Object.hasOwn(offers, packId) && offers[packId as keyof typeof offers].state === 'available';
+};
+
 /** What an event does besides moving between screens; the navigator carries it out. */
 export const effectOf = (
   state: MenuState,
@@ -68,6 +97,19 @@ export const effectOf = (
   if (event.type === 'language' && inSettings(state)) return 'language';
   if (event.type === 'reset' && state.screen === 'settings' && state.confirmingReset) return 'reset';
   if ((event.type === 'wear' || event.type === 'wearColour') && lookOpen(state)) return 'wear';
+  return undefined;
+};
+
+export type ShopEffect = 'prices' | 'buy' | 'restore';
+
+/** The asynchronous work a step into or inside the keys screen asks for; the navigator carries it out. */
+export const shopEffect = (before: MenuState, after: MenuState, event: MenuEvent): ShopEffect | undefined => {
+  if (after.screen !== 'keys') return undefined;
+  if (event.type === 'keys' && before.screen === 'adults') return 'prices';
+  if (before.screen !== 'keys' || before.busy) return undefined;
+  if (event.type === 'retryPrices' && before.prices.status === 'unavailable') return 'prices';
+  if (event.type === 'buy' && after.busy) return 'buy';
+  if (event.type === 'restore' && after.busy) return 'restore';
   return undefined;
 };
 
@@ -142,6 +184,28 @@ export const reduceMenu = (
       return isAdultYear(state.digits, year) ? { screen: 'adults' } : SETTINGS;
     case 'open':
       return state;
+    case 'keys':
+      return state.screen === 'adults' ? KEYS_OPEN : state;
+    case 'retryPrices':
+      return state.screen === 'keys' && !state.busy && state.prices.status === 'unavailable'
+        ? { ...state, prices: { status: 'loading' } }
+        : state;
+    case 'buy':
+      return state.screen === 'keys' && canBuy(state, event.packId, worlds, progress)
+        ? { screen: 'keys', prices: state.prices, busy: true }
+        : state;
+    case 'restore':
+      return state.screen === 'keys' && !state.busy ? { screen: 'keys', prices: state.prices, busy: true } : state;
+    case 'working':
+      return state.screen === 'keys' && !state.busy ? { ...state, busy: true } : state;
+    case 'pricesLoaded':
+      return state.screen === 'keys' ? { ...state, prices: priceState(event.outcome) } : state;
+    case 'bought':
+    case 'restored': {
+      if (state.screen !== 'keys') return state;
+      const message = event.type === 'bought' ? buyMessage(event.outcome) : restoreMessage(event.outcome);
+      return { screen: 'keys', prices: state.prices, busy: false, ...(message && { message }) };
+    }
     case 'page':
       return state.screen === 'about' ? { screen: event.page } : state;
     case 'language':
@@ -160,6 +224,8 @@ export const reduceMenu = (
           return state.confirmingReset ? SETTINGS : HOME;
         case 'look':
           return state.unlocking === undefined ? HOME : { screen: 'look', tab: state.tab };
+        case 'keys':
+          return { screen: 'adults' };
         case 'about':
         case 'gate':
         case 'adults':
