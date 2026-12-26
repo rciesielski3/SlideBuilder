@@ -30,6 +30,8 @@ export interface Purchases {
 }
 
 export const DEFAULT_TIMEOUT_MS = 20_000;
+// How long a purchase may stay unanswered once the game is back in front before the queue moves on.
+export const BUY_GRACE_MS = 30_000;
 
 // Java sends Purchase.PurchaseState: the typings are right that "1" is purchased, but pending is "2", not "0".
 const PURCHASED = '1';
@@ -72,15 +74,25 @@ export const createPurchases = (
   plugin: PurchasesPluginLike = NativePurchases,
   // The web stub of the plugin reports an empty purchase list, which would wipe bought packs.
   isAvailable: () => boolean = () => Capacitor.getPlatform() === 'android',
-  // The plugin sometimes never answers; buy() has no timeout because the Play sheet may stay open.
+  // The plugin sometimes never answers; buy() has no timeout while the Play sheet is open; see the release below.
   timeoutMs: number = DEFAULT_TIMEOUT_MS,
+  buyGraceMs: number = BUY_GRACE_MS,
 ): Purchases => {
-  // Closing the Play sheet can trigger a sync while buy() is pending, so calls run one at a time.
+  // Nothing may query Play while its sheet is open, so calls run one at a time behind a pending buy().
   let tail: Promise<unknown> = Promise.resolve();
   const enqueue = <T>(task: () => Promise<T>): Promise<T> => {
     const result = tail.then(task);
     tail = result.catch(() => undefined);
     return result;
+  };
+
+  // A sync or prices call only runs once the game is back in front, which means the sheet is closed.
+  // If the purchase still has no answer then, it is let go: a later sync finds and confirms it in Play.
+  let release: (() => void) | undefined;
+  let releaseTimer: ReturnType<typeof setTimeout> | undefined;
+  const enqueueBehindBuy = <T>(task: () => Promise<T>): Promise<T> => {
+    if (release && releaseTimer === undefined) releaseTimer = setTimeout(release, buyGraceMs);
+    return enqueue(task);
   };
 
   // Not awaited: an unanswered acknowledge must not hold back packs Play has confirmed.
@@ -152,18 +164,36 @@ export const createPurchases = (
   return {
     sync: () =>
       isAvailable()
-        ? enqueue(() => withTimeout(runSync(), timeoutMs, { status: 'unavailable' }))
+        ? enqueueBehindBuy(() => withTimeout(runSync(), timeoutMs, { status: 'unavailable' }))
         : Promise.resolve({ status: 'unavailable' }),
 
     prices: () =>
       isAvailable()
-        ? enqueue(() => withTimeout(runPrices(), timeoutMs, { status: 'unavailable' }))
+        ? enqueueBehindBuy(() => withTimeout(runPrices(), timeoutMs, { status: 'unavailable' }))
         : Promise.resolve({ status: 'unavailable' }),
 
     buy: (productId: string): Promise<BuyOutcome> => {
       if (!isAvailable()) return Promise.resolve({ status: 'unavailable' });
       if (!PACK_IDS.includes(productId)) return Promise.resolve({ status: 'failed' });
-      return enqueue(() => runBuy(productId));
+      let abandoned = false;
+      const released = new Promise<BuyOutcome>((resolve) => {
+        release = (): void => {
+          abandoned = true;
+          resolve({ status: 'pending' });
+        };
+      });
+      const mine = release;
+      // a late answer of a released purchase is dropped: the sync that follows grants the pack;
+      // the outer race also frees a buy that never reached the head of the queue
+      return Promise.race([
+        enqueue(() => (abandoned ? Promise.resolve(released) : Promise.race([runBuy(productId), released]))),
+        released,
+      ]).finally(() => {
+        if (release !== mine) return;
+        clearTimeout(releaseTimer);
+        release = undefined;
+        releaseTimer = undefined;
+      });
     },
   };
 };

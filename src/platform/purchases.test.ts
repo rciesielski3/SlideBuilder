@@ -55,7 +55,8 @@ const rejectingBuy = (code: string): FakePlugin => {
 };
 
 const TIMEOUT = 1000;
-const onAndroid = (plugin: PurchasesPluginLike): Purchases => createPurchases(plugin, () => true, TIMEOUT);
+const GRACE = 5000;
+const onAndroid = (plugin: PurchasesPluginLike): Purchases => createPurchases(plugin, () => true, TIMEOUT, GRACE);
 
 const apply = (progress: Progress, outcome: BuyOutcome | SyncOutcome | PricesOutcome): Progress => {
   if (outcome.status === 'purchased') return addPack(progress, outcome.packId);
@@ -352,6 +353,116 @@ describe('queue', () => {
         await vi.advanceTimersByTimeAsync(TIMEOUT);
         expect(await hung).toEqual({ status: 'unavailable' });
         expect(await next).toEqual({ status: 'synced', packs: ['keys_1'] });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    const hungBuy = (): {
+      plugin: FakePlugin;
+      purchases: Purchases;
+      sheet: ReturnType<typeof deferred<PurchaseRecord>>;
+    } => {
+      const sheet = deferred<PurchaseRecord>();
+      const plugin = owning(record('keys_1', { isAcknowledged: false }));
+      plugin.purchaseProduct.mockReturnValueOnce(sheet.promise);
+      return { plugin, purchases: onAndroid(plugin), sheet };
+    };
+
+    it('lets a buy go once a sync has waited for it for the grace period, then syncs and finds the pack', async () => {
+      vi.useFakeTimers();
+      try {
+        const { plugin, purchases } = hungBuy();
+        const buying = purchases.buy('keys_1');
+        const syncing = purchases.sync();
+        await vi.advanceTimersByTimeAsync(GRACE - 1);
+        expect(plugin.getPurchases).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+        expect(await buying).toEqual({ status: 'pending' });
+        expect(await syncing).toEqual({ status: 'synced', packs: ['keys_1'] });
+        expect(plugin.acknowledgePurchase).toHaveBeenCalledExactlyOnceWith({ purchaseToken: 'token-keys_1' });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('lets a buy go for waiting prices as well, and runs the next buy afterwards', async () => {
+      vi.useFakeTimers();
+      try {
+        const { plugin, purchases } = hungBuy();
+        const first = purchases.buy('keys_1');
+        const priced = purchases.prices();
+        await vi.advanceTimersByTimeAsync(GRACE);
+        expect(await first).toEqual({ status: 'pending' });
+        expect(await priced).toEqual({ status: 'unavailable' });
+        expect(plugin.getProducts).toHaveBeenCalledTimes(1);
+        expect(await purchases.buy('keys_3')).toEqual({ status: 'purchased', packId: 'keys_3' });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('starts the grace period at the first waiting call and not again for later ones', async () => {
+      vi.useFakeTimers();
+      try {
+        const { plugin, purchases } = hungBuy();
+        const buying = purchases.buy('keys_1');
+        void purchases.sync();
+        await vi.advanceTimersByTimeAsync(GRACE - 1);
+        void purchases.sync();
+        await vi.advanceTimersByTimeAsync(1);
+        expect(await buying).toEqual({ status: 'pending' });
+        expect(plugin.getPurchases).toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('keeps waiting for as long as the sheet is open and nothing asks', async () => {
+      vi.useFakeTimers();
+      try {
+        const { plugin, purchases, sheet } = hungBuy();
+        const buying = purchases.buy('keys_1');
+        await vi.advanceTimersByTimeAsync(GRACE * 100);
+        sheet.resolve(record('keys_1'));
+        expect(await buying).toEqual({ status: 'purchased', packId: 'keys_1' });
+        expect(plugin.getPurchases).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('does not let a buy go that answers within the grace period', async () => {
+      vi.useFakeTimers();
+      try {
+        const { plugin, purchases, sheet } = hungBuy();
+        const buying = purchases.buy('keys_1');
+        const syncing = purchases.sync();
+        await vi.advanceTimersByTimeAsync(GRACE - 1);
+        sheet.resolve(record('keys_1'));
+        expect(await buying).toEqual({ status: 'purchased', packId: 'keys_1' });
+        expect(await syncing).toEqual({ status: 'synced', packs: ['keys_1'] });
+        await vi.advanceTimersByTimeAsync(GRACE * 10);
+        expect(plugin.getPurchases).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('drops the late answer of a buy that was let go and grants nothing from it', async () => {
+      vi.useFakeTimers();
+      try {
+        const { plugin, purchases, sheet } = hungBuy();
+        const buying = purchases.buy('keys_1');
+        const syncing = purchases.sync();
+        await vi.advanceTimersByTimeAsync(GRACE);
+        expect(await buying).toEqual({ status: 'pending' });
+        await syncing;
+        sheet.resolve(record('keys_1', { isAcknowledged: false }));
+        await vi.advanceTimersByTimeAsync(0);
+        expect(await buying).toEqual({ status: 'pending' });
+        expect(await purchases.sync()).toEqual({ status: 'synced', packs: ['keys_1'] });
+        expect(plugin.purchaseProduct).toHaveBeenCalledTimes(1);
       } finally {
         vi.useRealTimers();
       }
