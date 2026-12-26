@@ -50,15 +50,19 @@
     "slide": "#e0392f",
     "post": "#46588a",
     "sun": "#fff1c9",
-    "pit": "#dfe8fb",
+    "pit": "#c9d8f5",
     "clouds": "puffy",
-    "horizon": "hills",
-    "barrier": "picket",
+    "horizon": "mountains",
+    "barrier": "snowfence",
     "trees": [
-      { "kind": "pine", "at": 0.2, "scale": 1, "foliage": "#46588a" },
-      { "kind": "pine", "at": 0.7, "scale": 0.8, "foliage": "#46588a" }
+      { "kind": "pine", "at": 0.08, "scale": 1, "foliage": "#46588a" },
+      { "kind": "pine", "at": 0.15, "scale": 0.78, "foliage": "#46588a" },
+      { "kind": "pine", "at": 0.3, "scale": 0.88, "foliage": "#46588a" }
     ],
-    "props": [],
+    "props": [
+      { "kind": "sled", "at": 0.4 },
+      { "kind": "snowman", "at": 0.62 }
+    ],
     "sunAt": { "anchor": "top", "offset": 100, "size": 80 },
     "snow": true
   }

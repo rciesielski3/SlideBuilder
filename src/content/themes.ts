@@ -1,10 +1,10 @@
 import themesJson from './themes.json';
 
 const CLOUD_KINDS = ['puffy', 'flat'] as const;
-const HORIZON_KINDS = ['hills', 'lake'] as const;
-const BARRIER_KINDS = ['picket', 'hedge'] as const;
+const HORIZON_KINDS = ['hills', 'lake', 'mountains'] as const;
+const BARRIER_KINDS = ['picket', 'hedge', 'snowfence'] as const;
 const TREE_KINDS = ['round', 'pine', 'poplar'] as const;
-const PROP_KINDS = ['lamp', 'bench'] as const;
+const PROP_KINDS = ['lamp', 'bench', 'snowman', 'sled'] as const;
 const SUN_ANCHORS = ['top', 'horizon'] as const;
 
 export type CloudKind = (typeof CLOUD_KINDS)[number];
