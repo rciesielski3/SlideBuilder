@@ -137,11 +137,16 @@ test('goes back from the keys screen to the grown-ups area and the settings', as
   await expectScreen(page, 'settings');
 });
 
-test('takes a refund away at the start and blocks the packs whose keys were already used', async ({ page }) => {
+test('takes a refund away at the second empty answer and blocks the packs whose keys were already used', async ({
+  page,
+}) => {
   await start(page, { owned: [] }, { ...SAVE, packs: ['keys_1'], keyUnlocked: ['skin:cap'] });
-  await expect.poll(async () => (await stored(page)).packs).toEqual([]);
   await intoKeys(page);
   await pricesShown(page);
+  expect((await stored(page)).packs).toEqual(['keys_1']);
+  await tap(page, 'restore');
+  await expect.poll(async () => (await stored(page)).packs).toEqual([]);
+  await expect.poll(async () => (await item(page, 'restore')).tappable).toBe(true);
   const texts = await allTexts(page);
   expect(texts.filter((text) => text === 'Niedostępne po zwrocie: klucze zostały już użyte.')).toHaveLength(2);
   expect((await menu(page)).items.some((i) => i.id === 'buy:keys_1')).toBe(false);

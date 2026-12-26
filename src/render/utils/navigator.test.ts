@@ -2,6 +2,7 @@ import { describe, expect, it, vi, type Mock } from 'vitest';
 import { freshProgress, keysAvailable, recordResult, type Progress, type WorldDef } from '../../core';
 import { fakePurchases, TEST_WORLD, type FakePurchases } from '../testFixtures';
 import type { ExternalLink } from '../../platform/externalLinks';
+import type { SyncOutcome } from '../../platform/purchases';
 import { createNavigator, type Navigator } from './navigator';
 
 const YEAR = 2026;
@@ -540,7 +541,7 @@ describe('navigator purchases', () => {
     none.nav.dispatch({ type: 'restore' });
     none.fake.sync[0]?.resolve({ status: 'synced', packs: [] });
     await settle();
-    expect(none.nav.progress().packs).toEqual([]);
+    expect(none.nav.progress().packs).toEqual(['keys_1']);
     expect(none.nav.state()).toMatchObject({ message: 'keys.notFound' });
 
     const off = shop({ ...freshProgress(), packs: ['keys_1'] });
@@ -563,17 +564,55 @@ describe('navigator purchases', () => {
     expect(setup.nav.state()).toEqual({ screen: 'home' });
   });
 
-  it('takes a refund away at the next sync and saves nothing when nothing changed', async () => {
+  const syncWith = async (setup: Shop, answer: SyncOutcome): Promise<void> => {
+    const done = setup.nav.sync();
+    setup.fake.sync[setup.fake.sync.length - 1]?.resolve(answer);
+    await done;
+  };
+
+  it('saves nothing when a sync lists what the progress already has', async () => {
     const setup = shop({ ...freshProgress(), packs: ['keys_3'] });
-    const same = setup.nav.sync();
-    setup.fake.sync[0]?.resolve({ status: 'synced', packs: ['keys_3'] });
-    await same;
+    await syncWith(setup, { status: 'synced', packs: ['keys_3'] });
     expect(setup.saved).toEqual([]);
-    const refunded = setup.nav.sync();
-    setup.fake.sync[1]?.resolve({ status: 'synced', packs: [] });
-    await refunded;
+  });
+
+  it('takes a refund away only after two synced answers in a row without the pack', async () => {
+    const setup = shop({ ...freshProgress(), packs: ['keys_3'] });
+    await syncWith(setup, { status: 'synced', packs: [] });
+    expect(setup.nav.progress().packs).toEqual(['keys_3']);
+    expect(setup.saved).toEqual([]);
+    await syncWith(setup, { status: 'synced', packs: [] });
     expect(setup.nav.progress().packs).toEqual([]);
     expect(setup.saved).toHaveLength(1);
+  });
+
+  it('counts an empty answer afresh when the pack was listed in between', async () => {
+    const setup = shop({ ...freshProgress(), packs: ['keys_3'] });
+    await syncWith(setup, { status: 'synced', packs: [] });
+    await syncWith(setup, { status: 'synced', packs: ['keys_3'] });
+    await syncWith(setup, { status: 'synced', packs: [] });
+    expect(setup.nav.progress().packs).toEqual(['keys_3']);
+  });
+
+  it('does not count an answer that never came as an empty one', async () => {
+    const setup = shop({ ...freshProgress(), packs: ['keys_3'] });
+    await syncWith(setup, { status: 'synced', packs: [] });
+    await syncWith(setup, { status: 'unavailable' });
+    expect(setup.nav.progress().packs).toEqual(['keys_3']);
+    await syncWith(setup, { status: 'synced', packs: [] });
+    expect(setup.nav.progress().packs).toEqual([]);
+  });
+
+  it('keeps a pack bought in this session through any number of empty answers', async () => {
+    const setup = shop();
+    await intoKeys(setup);
+    setup.nav.dispatch({ type: 'buy', packId: 'keys_1' });
+    setup.fake.buy[0]?.resolve({ status: 'purchased', packId: 'keys_1' });
+    await settle();
+    await syncWith(setup, { status: 'synced', packs: [] });
+    await syncWith(setup, { status: 'synced', packs: [] });
+    await syncWith(setup, { status: 'synced', packs: [] });
+    expect(setup.nav.progress().packs).toEqual(['keys_1']);
   });
 
   it('changes nothing when Play cannot be reached, and applies a sync to the progress of the moment', async () => {

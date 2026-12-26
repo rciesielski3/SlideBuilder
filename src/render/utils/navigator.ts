@@ -1,5 +1,6 @@
 import {
   addPack,
+  PACK_IDS,
   equipHairColour,
   equipSkin,
   replaceKnownPacks,
@@ -75,10 +76,18 @@ export const createNavigator = ({
     for (const listener of listeners) listener();
   };
 
+  // Play may answer with a stale empty list, so a pack goes only after two synced answers in a row without it,
+  // and a pack bought in this session stays until the next start.
+  const boughtHere = new Set<string>();
+  let missedOnce = new Set<string>();
+
   // a result may arrive after the player left the keys screen, so it is applied to the progress as it is by then
   const takePacks = (outcome: SyncOutcome): void => {
     if (outcome.status !== 'synced') return;
-    const next = replaceKnownPacks(progress, outcome.packs);
+    const absent = progress.packs.filter((id) => PACK_IDS.includes(id) && !outcome.packs.includes(id));
+    const kept = absent.filter((id) => boughtHere.has(id) || !missedOnce.has(id));
+    missedOnce = new Set(kept.filter((id) => !boughtHere.has(id)));
+    const next = replaceKnownPacks(progress, [...kept, ...outcome.packs]);
     if (samePacks(next, progress)) return;
     progress = next;
     saveProgress(progress);
@@ -117,6 +126,7 @@ export const createNavigator = ({
       // no sheet was shown, so no resume is coming for this purchase
       if (outcome.status === 'unavailable' || outcome.status === 'failed') purchaseSinceResume = false;
       if (outcome.status === 'purchased') {
+        boughtHere.add(outcome.packId);
         progress = addPack(progress, outcome.packId);
         saveProgress(progress);
       }
