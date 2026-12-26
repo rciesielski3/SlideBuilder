@@ -137,7 +137,7 @@ const paintPeaks =
     });
   };
 
-const FOREST = { ridge: 0.49, swell: 3, spacing: 14, lowest: 16, taller: 12 } as const;
+const FOREST = { ridge: 0.43, swell: 3, spacing: 14, lowest: 16, taller: 12 } as const;
 
 const paintForest =
   (theme: Theme, width: number, height: number): Paint =>
@@ -267,7 +267,7 @@ export const TREES: Readonly<Record<TreeKind, Tree>> = {
 
 const PICKET_SPACING = 24;
 // few and wide slats between posts, so that the fence does not shimmer while the camera moves
-const SNOWFENCE = { pitch: 60, post: 5, slats: [17, 37], slat: 12, rise: 36 } as const;
+const SNOWFENCE = { pitch: 48, board: 6, boards: [0, 12, 24, 36], rise: 40, postRise: 44 } as const;
 const HEDGE = { spacing: 16, radius: 10, lift: 24 } as const;
 
 type Barrier = (ctx: CanvasRenderingContext2D, theme: Theme, width: number, height: number) => void;
@@ -293,17 +293,18 @@ export const BARRIERS: Readonly<Record<BarrierKind, Barrier>> = {
     for (let x = 0; x <= width; x += HEDGE.spacing) disc(ctx, x, top, HEDGE.radius);
   },
   snowfence: (ctx, theme, width, height) => {
-    const wood = mix(theme.post, theme.hills, 0.55);
-    fill(ctx, mix(theme.post, theme.hills, 0.4));
+    const rail = mix(theme.post, theme.hills, 0.55);
+    fill(ctx, rail);
     ctx.fillRect(0, height - 30, width, 3);
     ctx.fillRect(0, height - 20, width, 3);
-    fill(ctx, wood);
     for (let x = 0; x < width; x += SNOWFENCE.pitch) {
-      for (const at of SNOWFENCE.slats) ctx.fillRect(x + at, height - SNOWFENCE.rise, SNOWFENCE.slat, SNOWFENCE.rise);
+      SNOWFENCE.boards.forEach((at, i) => {
+        // the first board of each span is a post: a little taller and darker
+        fill(ctx, i === 0 ? rail : mix(theme.post, theme.hills, 0.7));
+        const rise = i === 0 ? SNOWFENCE.postRise : SNOWFENCE.rise;
+        ctx.fillRect(x + at, height - rise, SNOWFENCE.board, rise);
+      });
     }
-    fill(ctx, mix(theme.post, theme.hills, 0.4));
-    for (let x = 0; x < width; x += SNOWFENCE.pitch)
-      ctx.fillRect(x + 2, height - SNOWFENCE.rise - 4, SNOWFENCE.post, SNOWFENCE.rise + 4);
     fill(ctx, theme.ground);
     ctx.beginPath();
     ctx.moveTo(0, height);
@@ -399,20 +400,19 @@ export const PROPS: Readonly<Record<PropKind, Prop>> = {
     inFront: true,
     paint: (ctx, theme, x, height) => {
       const foot = height - COVERED_DP + 1;
+      const wood = mix(PALETTE.wood, theme.sky, 0.35);
       fill(ctx, mix(PALETTE.wood, PALETTE.muted, 0.45));
-      ctx.fillRect(x - 28, foot - 5, 60, 4);
-      polygon(ctx, [
-        [x - 28, foot - 1],
-        [x - 38, foot - 2],
-        [x - 40, foot - 12],
-        [x - 36, foot - 12],
-        [x - 34, foot - 6],
-        [x - 28, foot - 5],
-      ]);
-      ctx.fillRect(x - 22, foot - 13, 5, 9);
-      ctx.fillRect(x + 16, foot - 13, 5, 9);
-      fill(ctx, mix(PALETTE.wood, theme.sky, 0.15));
-      ctx.fillRect(x - 32, foot - 21, 66, 9);
+      ctx.fillRect(x - 24, foot - 3, 56, 3);
+      ctx.beginPath();
+      ctx.moveTo(x - 24, foot - 4);
+      ctx.quadraticCurveTo(x - 42, foot - 4, x - 42, foot - 18);
+      ctx.lineTo(x - 37, foot - 18);
+      ctx.quadraticCurveTo(x - 36, foot - 3, x - 24, foot);
+      ctx.fill();
+      ctx.fillRect(x - 20, foot - 12, 3, 9);
+      ctx.fillRect(x + 22, foot - 12, 3, 9);
+      fill(ctx, wood);
+      for (const rise of [12, 16, 20]) ctx.fillRect(x - 30, foot - rise, 62, 3);
     },
   },
 };

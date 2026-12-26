@@ -431,8 +431,9 @@ describe('look of the winter theme', () => {
       .map(([, , y]) => near.height - (y ?? 0));
     const slats = record((ctx) => {
       BARRIERS.snowfence(ctx, theme, fence.width, fence.height);
-    }).filter(([name, , , , , h]) => name === 'fillRect' && h === 36);
+    }).filter(([name, , , , h]) => name === 'fillRect' && h === 44);
     const fenceTop = fence.height - Math.min(...slats.map(([, , y]) => y ?? 0));
+    expect(slats.length).toBeGreaterThan(0);
     expect(Math.min(...feet) - fenceTop).toBeGreaterThanOrEqual(12);
   });
 
@@ -440,12 +441,12 @@ describe('look of the winter theme', () => {
     const { width, height } = plane('fence');
     const slats = record((ctx) => {
       BARRIERS.snowfence(ctx, theme, width, height);
-    }).filter(([name, , , , h]) => name === 'fillRect' && h === 36);
+    }).filter(([name, , , , h]) => name === 'fillRect' && h === 40);
 
-    it('has few, wide slats, so that it does not shimmer when the camera moves', () => {
-      expect(slats).toHaveLength(16);
-      expect(new Set(slats.map(([, , , w]) => w))).toEqual(new Set([12]));
-      expect(slats.map(([, x]) => (x ?? 0) % 60)).toEqual(slats.map((_, i) => [17, 37][i % 2]));
+    it('has narrow, tall slats at equal gaps, so that it does not shimmer when the camera moves', () => {
+      expect(slats).toHaveLength(30);
+      expect(new Set(slats.map(([, , , w]) => w))).toEqual(new Set([6]));
+      expect(slats.map(([, x]) => (x ?? 0) % 48)).toEqual(slats.map((_, i) => [12, 24, 36][i % 3]));
     });
 
     it('joins up across tiles: stays inside the tile and the drift ends where it starts', () => {
@@ -511,10 +512,15 @@ describe('look of the winter theme', () => {
       expect(used).toContain('#b4c2e8');
     });
 
-    it('makes the sled wide and warm wood', () => {
-      const boards = only(bare('sled'), 'fillRect');
-      expect(Math.max(...boards.map(({ args }) => args[2] ?? 0))).toBeGreaterThanOrEqual(60);
-      expect(styles(boards)).toContain('#ca9b73');
+    it('draws the sled low, with three seat slats and a runner curled up at the front', () => {
+      const list = record((ctx) => {
+        PROPS.sled.paint(ctx, theme, 0.5 * width, height);
+      });
+      const seat = list.filter(([name, , , w]) => name === 'fillRect' && (w ?? 0) >= 60);
+      expect(seat).toHaveLength(3);
+      expect(list.some(([name]) => name === 'quadraticCurveTo')).toBe(true);
+      const { top } = extent(list);
+      expect(height - 14 - top).toBeLessThanOrEqual(24);
     });
   });
 
