@@ -518,7 +518,10 @@ describe('look of the winter theme', () => {
       });
       const seat = list.filter(([name, , , w]) => name === 'fillRect' && (w ?? 0) >= 60);
       expect(seat).toHaveLength(3);
-      expect(list.some(([name]) => name === 'quadraticCurveTo')).toBe(true);
+      expect(list.filter(([name]) => name === 'quadraticCurveTo')).toHaveLength(2);
+      const seatLeft = Math.min(...seat.map(([, x = 0]) => x));
+      const curl = list.filter(([name, x = 0, y = 0]) => name === 'lineTo' && x < seatLeft && height - 13 - y >= 12);
+      expect(curl.length).toBeGreaterThan(0);
       const { top } = extent(list);
       expect(height - 14 - top).toBeLessThanOrEqual(24);
     });
