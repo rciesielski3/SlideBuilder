@@ -34,6 +34,8 @@ export interface Navigator {
   readonly dispatch: (event: MenuEvent) => boolean;
   /** Takes over what Google Play says is owned, without a word to the player; never rejects. */
   readonly sync: () => Promise<void>;
+  /** The game came back from the background: the grown-ups area closes unless a purchase is under way, then a sync. */
+  readonly resume: () => void;
   /** Called after work that finished later changed what the menu shows; returns how to stop listening. */
   readonly onChange: (listener: () => void) => () => void;
 }
@@ -65,6 +67,8 @@ export const createNavigator = ({
   let progress = initial;
   // buy and restore calls still unanswered, also those of a keys screen the player has left
   let inFlight = 0;
+  // a purchase started since the last resume: the Play sheet that just closed is what the resume belongs to
+  let purchaseSinceResume = false;
   const listeners = new Set<() => void>();
 
   const changed = (): void => {
@@ -98,6 +102,7 @@ export const createNavigator = ({
       return;
     }
     inFlight++;
+    if (effect === 'buy') purchaseSinceResume = true;
     if (effect === 'restore') {
       void purchases.sync().then((outcome) => {
         inFlight--;
@@ -118,8 +123,16 @@ export const createNavigator = ({
     });
   };
 
+  const resume = (): void => {
+    const afterPurchase = purchaseSinceResume;
+    purchaseSinceResume = false;
+    if (inFlight === 0 && !afterPurchase) settle({ type: 'leaveArea' });
+    void sync();
+  };
+
   return {
     sync,
+    resume,
     onChange: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);

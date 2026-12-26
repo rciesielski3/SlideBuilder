@@ -43,7 +43,7 @@ export type MenuEvent =
   | { readonly type: 'nextWorld' }
   | { readonly type: 'back' }
   | { readonly type: 'settings' | 'askReset' | 'reset' | 'about' | 'look' }
-  | { readonly type: 'keys' | 'retryPrices' | 'restore' | 'working' }
+  | { readonly type: 'keys' | 'retryPrices' | 'restore' | 'working' | 'leaveArea' }
   | { readonly type: 'buy'; readonly packId: string }
   | { readonly type: 'pricesLoaded'; readonly outcome: PricesOutcome }
   | { readonly type: 'bought'; readonly outcome: BuyOutcome }
@@ -166,6 +166,8 @@ export const reduceMenu = (
     case 'wear':
     case 'wearColour':
       return state;
+    case 'leaveArea':
+      return state.screen === 'gate' || state.screen === 'adults' || state.screen === 'keys' ? SETTINGS : state;
     case 'about':
       return inSettings(state) ? { screen: 'about' } : state;
     case 'gate':

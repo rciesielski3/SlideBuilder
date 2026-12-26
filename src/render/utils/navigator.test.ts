@@ -268,6 +268,27 @@ describe('wearing things', () => {
       expect(adult.openLink).not.toHaveBeenCalled();
     });
 
+    it('closes the gate and the area to the settings when the game comes back, also after a link', () => {
+      const gate = intoGate();
+      gate.nav.resume();
+      expect(gate.nav.state()).toEqual({ screen: 'settings', confirmingReset: false });
+      const area = intoGate();
+      type(area.nav, '1990');
+      area.nav.dispatch({ type: 'open', link: 'contact' });
+      area.nav.resume();
+      expect(area.nav.state()).toEqual({ screen: 'settings', confirmingReset: false });
+    });
+
+    it('leaves every other screen where it is when the game comes back', () => {
+      const made = setup();
+      made.nav.dispatch({ type: 'settings' });
+      made.nav.resume();
+      expect(made.nav.state()).toEqual({ screen: 'settings', confirmingReset: false });
+      made.nav.dispatch({ type: 'back' });
+      made.nav.resume();
+      expect(made.nav.state()).toEqual({ screen: 'home' });
+    });
+
     it('needs a new year for every visit and keeps the year out of the progress it saves', () => {
       const made = intoGate();
       type(made.nav, '1990');
@@ -596,6 +617,49 @@ describe('navigator purchases', () => {
     setup.fake.sync[0]?.resolve({ status: 'synced', packs: ['keys_1'] });
     await later;
     expect(setup.nav.progress().packs).toEqual(['keys_1']);
+  });
+
+  it('closes the keys screen to the settings when the game comes back with no purchase under way', async () => {
+    const setup = shop();
+    await intoKeys(setup);
+    setup.nav.resume();
+    expect(setup.nav.state()).toEqual({ screen: 'settings', confirmingReset: false });
+    expect(setup.redraws).toHaveBeenCalled();
+  });
+
+  it('keeps the keys screen when the game comes back from the Play sheet, however fast the answer was', async () => {
+    const slow = shop();
+    await intoKeys(slow);
+    slow.nav.dispatch({ type: 'buy', packId: 'keys_1' });
+    slow.nav.resume();
+    expect(slow.nav.state()).toMatchObject({ screen: 'keys', busy: true });
+    slow.fake.buy[0]?.resolve({ status: 'purchased', packId: 'keys_1' });
+    await settle();
+    expect(slow.nav.state()).toMatchObject({ screen: 'keys', busy: false });
+
+    const quick = shop();
+    await intoKeys(quick);
+    quick.nav.dispatch({ type: 'buy', packId: 'keys_1' });
+    quick.fake.buy[0]?.resolve({ status: 'cancelled' });
+    await settle();
+    quick.nav.resume();
+    expect(quick.nav.state()).toMatchObject({ screen: 'keys', busy: false });
+    quick.nav.resume();
+    expect(quick.nav.state()).toEqual({ screen: 'settings', confirmingReset: false });
+  });
+
+  it('keeps the keys screen while a restore is under way', async () => {
+    const setup = shop();
+    await intoKeys(setup);
+    setup.nav.dispatch({ type: 'restore' });
+    setup.nav.resume();
+    expect(setup.nav.state()).toMatchObject({ screen: 'keys', busy: true });
+  });
+
+  it('syncs when the game comes back', () => {
+    const setup = shop();
+    setup.nav.resume();
+    expect(setup.fake.log).toEqual(['sync']);
   });
 
   it('starts a new restore after the first one has ended with an unknown failure', async () => {

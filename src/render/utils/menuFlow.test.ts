@@ -246,6 +246,16 @@ describe('the gate to the grown-ups area', () => {
     expect(step({ screen: 'about' }, { type: 'gate' })).toEqual({ screen: 'about' });
   });
 
+  it('leaves the gate, the area and the keys screen for the settings, and no other screen', () => {
+    const keys: MenuState = { screen: 'keys', prices: { status: 'loading' }, busy: true };
+    for (const state of [typed('19'), { screen: 'adults' }, keys] as const) {
+      expect(step(state, { type: 'leaveArea' })).toEqual(settings);
+    }
+    for (const state of [HOME, asking, { screen: 'about' }, { screen: 'look', tab: 'head' }] as const) {
+      expect(step(state, { type: 'leaveArea' })).toBe(state);
+    }
+  });
+
   it('takes at most four digits and ignores anything that is not one', () => {
     expect(enter(typed(''), '19')).toEqual(typed('19'));
     expect(enter(typed(''), '19876')).toEqual(typed('1987'));

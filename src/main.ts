@@ -50,7 +50,7 @@ const boot = async (): Promise<void> => {
     purchases: debugPurchases() ?? createPurchases(),
   });
   void nav.sync();
-  onAppResume(() => void nav.sync());
+  onAppResume(nav.resume);
   const host = document.getElementById('game');
   if (!host) throw new Error('#game is missing');
   const ratio = pixelRatio(window.devicePixelRatio, window.screen);
