@@ -114,6 +114,8 @@ export const createNavigator = ({
     if (event.type !== 'buy') return;
     void purchases.buy(event.packId).then((outcome) => {
       inFlight--;
+      // no sheet was shown, so no resume is coming for this purchase
+      if (outcome.status === 'unavailable' || outcome.status === 'failed') purchaseSinceResume = false;
       if (outcome.status === 'purchased') {
         progress = addPack(progress, outcome.packId);
         saveProgress(progress);

@@ -648,6 +648,16 @@ describe('navigator purchases', () => {
     expect(quick.nav.state()).toEqual({ screen: 'settings', confirmingReset: false });
   });
 
+  it('closes the keys screen at the next resume after a purchase that never opened the Play sheet', async () => {
+    const setup = shop();
+    await intoKeys(setup);
+    setup.nav.dispatch({ type: 'buy', packId: 'keys_1' });
+    setup.fake.buy[0]?.resolve({ status: 'unavailable' });
+    await settle();
+    setup.nav.resume();
+    expect(setup.nav.state()).toEqual({ screen: 'settings', confirmingReset: false });
+  });
+
   it('keeps the keys screen while a restore is under way', async () => {
     const setup = shop();
     await intoKeys(setup);
