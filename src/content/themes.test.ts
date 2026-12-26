@@ -76,6 +76,13 @@ describe('themes', () => {
     expect(() => parseTheme('t', { ...valid, ...patch })).toThrow('theme t');
   });
 
+  it.each([{ horizon: 'mountains' }, { barrier: 'snowfence' }, { props: [{ kind: 'snowman', at: 0.8 }] }])(
+    'accepts the winter scenery %j',
+    (patch) => {
+      expect(() => parseTheme('t', { ...valid, ...patch })).not.toThrow();
+    },
+  );
+
   it('accepts a sun centred on its anchor line', () => {
     expect(parseTheme('t', { ...valid, sunAt: { ...valid.sunAt, offset: 0 } }).sunAt.offset).toBe(0);
   });

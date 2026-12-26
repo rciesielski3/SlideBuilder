@@ -10,6 +10,17 @@ const ellipse = (ctx: CanvasRenderingContext2D, x: number, y: number, rx: number
   ctx.fill();
 };
 
+type Point = readonly [number, number];
+
+const polygon = (ctx: CanvasRenderingContext2D, points: readonly Point[]): void => {
+  ctx.beginPath();
+  points.forEach(([x, y], i) => {
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  });
+  ctx.fill();
+};
+
 type Shape = (ctx: CanvasRenderingContext2D, x: number, y: number, s: number) => void;
 
 export const CLOUD_SHAPES: Readonly<Record<CloudKind, Shape>> = {
@@ -88,6 +99,71 @@ const paintLake =
     bank(mix(theme.hills, theme.sky, 0.2), LAKE.shore - 2, 2, 4);
   };
 
+// ridge of one tile as shares of its width and height; both ends meet at the same height so that tiles join
+const RIDGE: readonly Point[] = [
+  [0, 0.63],
+  [0.083, 0.27],
+  [0.16, 0.53],
+  [0.264, 0.15],
+  [0.361, 0.52],
+  [0.472, 0.3],
+  [0.569, 0.61],
+  [0.68, 0.2],
+  [0.778, 0.56],
+  [0.875, 0.35],
+  [0.958, 0.59],
+  [1, 0.63],
+];
+
+const paintPeaks =
+  (theme: Theme, width: number, height: number): Paint =>
+  (ctx) => {
+    const ridge = RIDGE.map(([fx, fy]): Point => [fx * width, fy * height]);
+    const cap = mix(theme.ground, theme.sky, 0.08);
+    fill(ctx, mix(theme.hills, theme.post, 0.22));
+    polygon(ctx, [[0, height], ...ridge, [width, height]]);
+    ridge.forEach(([x, y], i) => {
+      const left = ridge[i - 1];
+      const right = ridge[i + 1];
+      if (!left || !right || left[1] <= y || right[1] <= y) return;
+      const depth = 32 + (i % 3) * 4;
+      const tip = (dx: number, dy: number): Point => [x + dx * depth, y + dy * depth];
+      fill(ctx, mix(theme.hills, theme.post, 0.32));
+      polygon(ctx, [[x, y], right, [right[0], height], [x - 10, height], [x - 6, y + 46]]);
+      fill(ctx, cap);
+      polygon(ctx, [tip(0, 0), tip(0.62, 1), tip(0.3, 0.78), [x + 4, y + depth + 4], tip(-0.2, 0.8), tip(-0.45, 0.9)]);
+      fill(ctx, mix(cap, theme.sky, 0.35));
+      polygon(ctx, [tip(0, 0), tip(0.62, 1), tip(0.3, 0.78), [x + 4, y + depth + 4], tip(0.05, 0.5)]);
+    });
+  };
+
+const FOREST = { ridge: 0.49, swell: 3, spacing: 14, lowest: 16, taller: 12 } as const;
+
+const paintForest =
+  (theme: Theme, width: number, height: number): Paint =>
+  (ctx) => {
+    const ridge = (x: number): number => height * FOREST.ridge + FOREST.swell * Math.sin((TAU * 2 * x) / width + 0.6);
+    const count = Math.round(width / FOREST.spacing);
+    const step = width / count;
+    fill(ctx, mix(theme.hills, theme.post, 0.38));
+    for (let i = 0; i < count; i += 1) {
+      const left = i * step + step * 0.1;
+      const base = ridge(left + step * 0.4) + FOREST.swell;
+      const rise = FOREST.lowest + FOREST.taller * ((i * GOLDEN) % 1);
+      polygon(ctx, [
+        [left, base],
+        [left + step * 0.4, base - rise],
+        [left + step * 0.8, base],
+      ]);
+    }
+    fill(ctx, mix(theme.ground, theme.hills, 0.5));
+    ctx.beginPath();
+    ctx.moveTo(0, height);
+    for (let x = 0; x <= width; x += 8) ctx.lineTo(x, ridge(x));
+    ctx.lineTo(width, height);
+    ctx.fill();
+  };
+
 type Band = (theme: Theme, width: number, height: number) => Paint;
 
 interface Horizon {
@@ -115,6 +191,7 @@ export const HORIZONS: Readonly<Record<HorizonKind, Horizon>> = {
     near: paintLake,
     reflection: { width: 96, height: 16, aboveDp: 50 },
   },
+  mountains: { far: paintPeaks, near: paintForest },
 };
 
 export const paintReflection =
@@ -150,17 +227,31 @@ export const TREES: Readonly<Record<TreeKind, Tree>> = {
   pine: (ctx, theme, { foliage, scale: s }, x, base) => {
     trunk(ctx, theme);
     ctx.fillRect(x - 3 * s, base - 14 * s, 6 * s, 14 * s);
-    fill(ctx, mix(foliage, theme.sky, 0.6));
-    for (const [lift, half] of [
+    const leaves = mix(foliage, theme.sky, 0.6);
+    const tiers = [
       [10, 26],
       [36, 20],
       [60, 14],
-    ] as const) {
-      ctx.beginPath();
-      ctx.moveTo(x - half * s, base - lift * s);
-      ctx.lineTo(x, base - (lift + 36) * s);
-      ctx.lineTo(x + half * s, base - lift * s);
-      ctx.fill();
+    ] as const;
+    fill(ctx, leaves);
+    for (const [lift, half] of tiers) {
+      polygon(ctx, [
+        [x - half * s, base - lift * s],
+        [x, base - (lift + 36) * s],
+        [x + half * s, base - lift * s],
+      ]);
+    }
+    fill(ctx, mix(leaves, PALETTE.surface, 0.85));
+    for (const [lift, half] of tiers) {
+      const [tipY, edge, dip] = [base - (lift + 36) * s, half * 0.55 * s, 20 * s];
+      polygon(ctx, [
+        [x, tipY],
+        [x + edge, tipY + dip],
+        [x + edge * 0.35, tipY + dip - 4 * s],
+        [x, tipY + dip + 3 * s],
+        [x - edge * 0.55, tipY + dip - 3 * s],
+        [x - edge, tipY + dip],
+      ]);
     }
   },
   poplar: (ctx, theme, { foliage, scale: s }, x, base) => {
@@ -175,6 +266,8 @@ export const TREES: Readonly<Record<TreeKind, Tree>> = {
 };
 
 const PICKET_SPACING = 24;
+// few and wide slats between posts, so that the fence does not shimmer while the camera moves
+const SNOWFENCE = { pitch: 60, post: 5, slats: [17, 37], slat: 12, rise: 36 } as const;
 const HEDGE = { spacing: 16, radius: 10, lift: 24 } as const;
 
 type Barrier = (ctx: CanvasRenderingContext2D, theme: Theme, width: number, height: number) => void;
@@ -199,7 +292,32 @@ export const BARRIERS: Readonly<Record<BarrierKind, Barrier>> = {
     // the bumps on both tile edges are halves of one bump
     for (let x = 0; x <= width; x += HEDGE.spacing) disc(ctx, x, top, HEDGE.radius);
   },
+  snowfence: (ctx, theme, width, height) => {
+    const wood = mix(theme.post, theme.hills, 0.55);
+    fill(ctx, mix(theme.post, theme.hills, 0.4));
+    ctx.fillRect(0, height - 30, width, 3);
+    ctx.fillRect(0, height - 20, width, 3);
+    fill(ctx, wood);
+    for (let x = 0; x < width; x += SNOWFENCE.pitch) {
+      for (const at of SNOWFENCE.slats) ctx.fillRect(x + at, height - SNOWFENCE.rise, SNOWFENCE.slat, SNOWFENCE.rise);
+    }
+    fill(ctx, mix(theme.post, theme.hills, 0.4));
+    for (let x = 0; x < width; x += SNOWFENCE.pitch)
+      ctx.fillRect(x + 2, height - SNOWFENCE.rise - 4, SNOWFENCE.post, SNOWFENCE.rise + 4);
+    fill(ctx, theme.ground);
+    ctx.beginPath();
+    ctx.moveTo(0, height);
+    ctx.lineTo(0, height - 16);
+    for (let x = 0, i = 0; x < width; x += 30, i += 1) {
+      ctx.quadraticCurveTo(x + 15, height - 22 - 6 * ((i * GOLDEN) % 1), x + 30, height - 16);
+    }
+    ctx.lineTo(width, height);
+    ctx.fill();
+  },
 };
+
+// the strip of ground drawn over the foot of the plane hides this much of it
+const COVERED_DP = 14;
 
 interface Prop {
   readonly inFront: boolean;
@@ -232,6 +350,69 @@ export const PROPS: Readonly<Record<PropKind, Prop>> = {
       ctx.fillRect(x - 21, height - 35, 42, 5);
       ctx.fillRect(x - 21, height - 28, 42, 4);
       ctx.fillRect(x - 23, height - 21, 46, 5);
+    },
+  },
+  snowman: {
+    inFront: true,
+    paint: (ctx, theme, x, height) => {
+      const foot = height - COVERED_DP + 1;
+      const shade = mix(theme.sky, theme.post, 0.2);
+      const snow = mix(theme.ground, theme.sky, 0.08);
+      for (const [dy, r] of [
+        [14, 15],
+        [37, 11],
+        [55, 8.5],
+      ] as const) {
+        fill(ctx, shade);
+        disc(ctx, x, foot - dy, r);
+        fill(ctx, snow);
+        disc(ctx, x - r * 0.18, foot - dy - r * 0.12, r * 0.8);
+      }
+      fill(ctx, mix(PALETTE.muted, theme.sky, 0.3));
+      disc(ctx, x - 3, foot - 57, 1.2);
+      disc(ctx, x + 3, foot - 57, 1.2);
+      fill(ctx, PALETTE.wood);
+      polygon(ctx, [
+        [x, foot - 55],
+        [x + 11, foot - 53],
+        [x, foot - 51],
+      ]);
+      fill(ctx, mix(PALETTE.danger, PALETTE.muted, 0.3));
+      ctx.fillRect(x - 9, foot - 47, 18, 4);
+      ctx.fillRect(x + 3, foot - 44, 4, 11);
+      fill(ctx, mix(PALETTE.lockedLine, theme.sky, 0.3));
+      polygon(ctx, [
+        [x - 11, foot - 36],
+        [x - 24, foot - 46],
+        [x - 22, foot - 49],
+        [x - 9, foot - 40],
+      ]);
+      polygon(ctx, [
+        [x + 11, foot - 36],
+        [x + 24, foot - 45],
+        [x + 22, foot - 48],
+        [x + 9, foot - 40],
+      ]);
+    },
+  },
+  sled: {
+    inFront: true,
+    paint: (ctx, theme, x, height) => {
+      const foot = height - COVERED_DP + 1;
+      fill(ctx, mix(PALETTE.wood, PALETTE.muted, 0.45));
+      ctx.fillRect(x - 28, foot - 5, 60, 4);
+      polygon(ctx, [
+        [x - 28, foot - 1],
+        [x - 38, foot - 2],
+        [x - 40, foot - 12],
+        [x - 36, foot - 12],
+        [x - 34, foot - 6],
+        [x - 28, foot - 5],
+      ]);
+      ctx.fillRect(x - 22, foot - 13, 5, 9);
+      ctx.fillRect(x + 16, foot - 13, 5, 9);
+      fill(ctx, mix(PALETTE.wood, theme.sky, 0.15));
+      ctx.fillRect(x - 32, foot - 21, 66, 9);
     },
   },
 };

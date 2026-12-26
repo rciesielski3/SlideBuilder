@@ -257,49 +257,27 @@ describe.each([
     id: 'playground',
     flakes: 0,
     ground: '#57b65a',
-    crowns: 'round',
-    colours: { farHills: '#b3e0db', nearHills: '#aadbc0', sun: '#ffd84d', cloud: '#f2faff' },
-    fence: { leaves: '#8bcead', shine: '#aeddc6', trunk: '#8aa4bd', picket: '#e0f1e3' },
+    sun: '#ffd84d',
+    cloud: '#f2faff',
     built: { slide: '#ff7a1a', post: '#3f7fd6', pit: '#f2d28b' },
   },
   {
     id: 'winter',
     flakes: 36,
     ground: '#ffffff',
-    crowns: 'pine',
-    colours: { farHills: '#d9e4fe', nearHills: '#e1eafd', sun: '#fff1c9', cloud: '#f5f8ff' },
-    fence: { leaves: '#98a7d0', trunk: '#929fbd', picket: '#f6f9fe' },
-    built: { slide: '#e0392f', post: '#46588a', pit: '#dfe8fb' },
+    sun: '#fff1c9',
+    cloud: '#f5f8ff',
+    built: { slide: '#e0392f', post: '#46588a', pit: '#c9d8f5' },
   },
-])('look of the $id theme', ({ id, flakes, ground, crowns, colours, fence, built }) => {
+])('look of the $id theme', ({ id, flakes, ground, sun, cloud, built }) => {
   const theme = themeOf(id);
   const plane = (planeId: PlaneId): Ink[] =>
     PLANES.filter((spec) => spec.id === planeId).flatMap((spec) => inked(paintPlane(theme, spec)));
   const only = (calls: readonly Ink[], name: string): Ink[] => calls.filter((call) => call.name === name);
 
-  it('has rolling hills on the horizon, with no tree line, water or reflection', () => {
-    for (const planeId of ['farHills', 'nearHills'] as const) {
-      const calls = plane(planeId);
-      expect(only(calls, 'lineTo').length).toBeGreaterThan(50);
-      expect(only(calls, 'quadraticCurveTo')).toEqual([]);
-      expect(only(calls, 'fillRect')).toEqual([]);
-    }
-    expect(HORIZONS[theme.horizon].reflection).toBeUndefined();
-  });
-
-  it('paints its hills, clouds and sun in its own colours', () => {
-    const styles = (calls: readonly Ink[], name: string): unknown[] => [
-      ...new Set(only(calls, name).map((c) => c.style)),
-    ];
-    expect(styles(plane('farHills'), 'fill')).toEqual([colours.farHills]);
-    expect(styles(plane('nearHills'), 'fill')).toEqual([colours.nearHills]);
-    expect(styles(inked(paintSun(theme, 80)), 'arc')).toEqual([colours.sun]);
-    expect(only(plane('clouds'), 'ellipse').concat(only(plane('clouds'), 'arc'))[0]?.style).toBe(colours.cloud);
-  });
-
-  it('has nothing behind the slide but its trees and the barrier: no lamp or bench', () => {
-    const calls = plane('fence').filter(({ name }) => name === 'fill' || name === 'fillRect');
-    expect(new Set(calls.map((c) => c.style))).toEqual(new Set(Object.values(fence)));
+  it('paints its clouds and sun in its own colours', () => {
+    expect([...new Set(only(inked(paintSun(theme, 80)), 'arc').map((c) => c.style))]).toEqual([sun]);
+    expect(only(plane('clouds'), 'ellipse').concat(only(plane('clouds'), 'arc'))[0]?.style).toBe(cloud);
   });
 
   it('colours the slide, the tower posts and the sand pit', () => {
@@ -313,37 +291,6 @@ describe.each([
     expect(strokes).toContain(built.slide);
     expect(inked(paintTower(theme, box)).map((c) => c.style)).toContain(built.post);
     expect(only(inked(paintProps(theme)), 'fill')[0]?.style).toBe(built.pit);
-  });
-
-  it('has a picket barrier across the whole tile', () => {
-    const posts = only(plane('fence'), 'roundRect');
-    expect(posts.map(({ args }) => args[0])).toEqual(Array.from({ length: 20 }, (_, i) => 4 + 24 * i));
-  });
-
-  it(`has two ${crowns} trees at a fifth and seven tenths of the tile`, () => {
-    const calls = plane('fence');
-    if (crowns === 'round') {
-      const discs = only(calls, 'arc').filter(({ args }) => (args[2] ?? 0) > 0);
-      // a crown, two side puffs and a light patch to a tree, the second tree at 0.8 of the first
-      expect(discs.map(({ args }) => args[0])).toEqual([96, 76, 116, 88, 336, 320, 352, 329.6]);
-      [28, 17, 17, 12, 22.4, 13.6, 13.6, 9.6].forEach((radius, i) => {
-        expect(discs[i]?.args[2]).toBeCloseTo(radius);
-      });
-      expect(only(calls, 'lineTo')).toEqual([]);
-    } else {
-      // three tiers to a pine, each a move to its left foot, its apex and its right foot
-      const apexes = only(calls, 'lineTo').filter((_, i) => i % 2 === 0);
-      expect(apexes.map(({ args }) => args[0])).toEqual([96, 96, 96, 336, 336, 336]);
-      const feet = only(calls, 'moveTo');
-      [26, 20, 14, 20.8, 16, 11.2].forEach((half, i) => {
-        expect((apexes[i]?.args[0] ?? 0) - (feet[i]?.args[0] ?? 0)).toBeCloseTo(half);
-      });
-      [54, 28, 4, 63.2, 42.4, 23.2].forEach((y, i) => {
-        expect(apexes[i]?.args[1]).toBeCloseTo(y);
-      });
-      expect(only(calls, 'arc')).toEqual([]);
-    }
-    expect(only(calls, 'ellipse')).toEqual([]);
   });
 
   it('has puffy clouds', () => {
@@ -367,10 +314,228 @@ describe.each([
   it('keeps an 80 dp sun near the top right, wherever the horizon is', () => {
     const screen = { width: 640, height: 360 };
     for (const horizon of [200, 284, 500]) {
-      const sun = sunCentre(theme.sunAt, screen, horizon);
-      expect(sun.x).toBeCloseTo(499.2);
-      expect(sun.y).toBe(100);
+      const centre = sunCentre(theme.sunAt, screen, horizon);
+      expect(centre.x).toBeCloseTo(499.2);
+      expect(centre.y).toBe(100);
     }
     expect(theme.sunAt.size).toBe(80);
+  });
+});
+
+describe('look of the playground theme', () => {
+  const theme = themeOf('playground');
+  const plane = (planeId: PlaneId): Ink[] =>
+    PLANES.filter((spec) => spec.id === planeId).flatMap((spec) => inked(paintPlane(theme, spec)));
+  const only = (calls: readonly Ink[], name: string): Ink[] => calls.filter((call) => call.name === name);
+
+  it('has rolling hills on the horizon, with no tree line, water or reflection', () => {
+    for (const planeId of ['farHills', 'nearHills'] as const) {
+      const calls = plane(planeId);
+      expect(only(calls, 'lineTo').length).toBeGreaterThan(50);
+      expect(only(calls, 'quadraticCurveTo')).toEqual([]);
+      expect(only(calls, 'fillRect')).toEqual([]);
+    }
+    expect(HORIZONS[theme.horizon].reflection).toBeUndefined();
+    expect([...new Set(only(plane('farHills'), 'fill').map((c) => c.style))]).toEqual(['#b3e0db']);
+    expect([...new Set(only(plane('nearHills'), 'fill').map((c) => c.style))]).toEqual(['#aadbc0']);
+  });
+
+  it('has nothing behind the slide but its trees and the barrier: no lamp or bench', () => {
+    const calls = plane('fence').filter(({ name }) => name === 'fill' || name === 'fillRect');
+    expect(new Set(calls.map((c) => c.style))).toEqual(new Set(['#8bcead', '#aeddc6', '#8aa4bd', '#e0f1e3']));
+  });
+
+  it('has a picket barrier across the whole tile', () => {
+    const posts = only(plane('fence'), 'roundRect');
+    expect(posts.map(({ args }) => args[0])).toEqual(Array.from({ length: 20 }, (_, i) => 4 + 24 * i));
+  });
+
+  it('has two round trees at a fifth and seven tenths of the tile', () => {
+    const calls = plane('fence');
+    const discs = only(calls, 'arc').filter(({ args }) => (args[2] ?? 0) > 0);
+    // a crown, two side puffs and a light patch to a tree, the second tree at 0.8 of the first
+    expect(discs.map(({ args }) => args[0])).toEqual([96, 76, 116, 88, 336, 320, 352, 329.6]);
+    [28, 17, 17, 12, 22.4, 13.6, 13.6, 9.6].forEach((radius, i) => {
+      expect(discs[i]?.args[2]).toBeCloseTo(radius);
+    });
+    expect(only(calls, 'lineTo')).toEqual([]);
+    expect(only(calls, 'ellipse')).toEqual([]);
+  });
+});
+
+describe('look of the winter theme', () => {
+  const theme = themeOf('winter');
+  const specOf = (planeId: PlaneId): { width: number; height: number } => plane(planeId);
+  const calls = (planeId: PlaneId): Ink[] =>
+    PLANES.filter((spec) => spec.id === planeId).flatMap((spec) => inked(paintPlane(theme, spec)));
+  const only = (list: readonly Ink[], name: string): Ink[] => list.filter((call) => call.name === name);
+  const styles = (list: readonly Ink[]): unknown[] => [...new Set(list.map((c) => c.style))];
+
+  it('has its own horizon, barrier and props, picked by data alone', () => {
+    expect([theme.horizon, theme.barrier, theme.props.map((p) => p.kind)]).toEqual([
+      'mountains',
+      'snowfence',
+      ['sled', 'snowman'],
+    ]);
+    expect(HORIZONS[theme.horizon].reflection).toBeUndefined();
+  });
+
+  it('has snowy peaks far off and a pale forest on a snowy slope near, with no water or outline', () => {
+    const far = calls('farHills');
+    expect(styles(only(far, 'fill'))).toEqual(['#c3cce3', '#b3bdd8', '#fbfcff', '#ecf1ff']);
+    const near = calls('nearHills');
+    expect(styles(only(near, 'fill'))).toEqual(['#a9b4d1', '#f3f6fe']);
+    for (const list of [far, near]) {
+      expect(only(list, 'quadraticCurveTo')).toEqual([]);
+      expect(only(list, 'stroke')).toEqual([]);
+    }
+  });
+
+  it('joins the peaks up across tiles: the ridge starts and ends at the same height and stays in the tile', () => {
+    const { width, height } = specOf('farHills');
+    const list = record(HORIZONS.mountains.far(theme, width, height));
+    const body = list.filter(([name]) => name === 'lineTo').slice(0, 12);
+    expect([body[0]?.[1], body[0]?.[2]]).toEqual([0, 0.63 * height]);
+    expect(body.at(-1)?.slice(1)).toEqual([width, 0.63 * height]);
+    const { left, right, top, bottom } = extent(list);
+    expect([left, right]).toEqual([0, width]);
+    expect(top).toBeGreaterThanOrEqual(0);
+    expect(bottom).toBeLessThanOrEqual(height);
+  });
+
+  it('puts a snow cap on every peak, a zigzag of six corners', () => {
+    const { width, height } = specOf('farHills');
+    const caps = inked(HORIZONS.mountains.far(theme, width, height)).filter(
+      (c) => c.name === 'moveTo' && c.style === '#fbfcff',
+    );
+    expect(caps).toHaveLength(5);
+  });
+
+  it('joins the forest up across tiles and keeps the trees inside the tile', () => {
+    const { width, height } = specOf('nearHills');
+    const list = record(HORIZONS.mountains.near(theme, width, height));
+    const ridge = list.filter(([name, , y]) => name === 'lineTo' && (y ?? 0) < height);
+    const slope = ridge.filter(([, x]) => x === 0 || x === width);
+    expect(slope).toHaveLength(2);
+    expect(slope[0]?.[2]).toBeCloseTo(slope[1]?.[2] ?? Number.NaN);
+    const { left, right, top } = extent(list);
+    expect([left, right]).toEqual([0, width]);
+    expect(top).toBeGreaterThanOrEqual(0);
+  });
+
+  it('leaves a clean strip of snow between the forest and the fence', () => {
+    const near = specOf('nearHills');
+    const fence = specOf('fence');
+    const feet = record(HORIZONS.mountains.near(theme, near.width, near.height))
+      .filter(([name, , y]) => name === 'moveTo' && (y ?? 0) < near.height)
+      .map(([, , y]) => near.height - (y ?? 0));
+    const slats = record((ctx) => {
+      BARRIERS.snowfence(ctx, theme, fence.width, fence.height);
+    }).filter(([name, , , , , h]) => name === 'fillRect' && h === 36);
+    const fenceTop = fence.height - Math.min(...slats.map(([, , y]) => y ?? 0));
+    expect(Math.min(...feet) - fenceTop).toBeGreaterThanOrEqual(12);
+  });
+
+  describe('snow fence', () => {
+    const { width, height } = plane('fence');
+    const slats = record((ctx) => {
+      BARRIERS.snowfence(ctx, theme, width, height);
+    }).filter(([name, , , , h]) => name === 'fillRect' && h === 36);
+
+    it('has few, wide slats, so that it does not shimmer when the camera moves', () => {
+      expect(slats).toHaveLength(16);
+      expect(new Set(slats.map(([, , , w]) => w))).toEqual(new Set([12]));
+      expect(slats.map(([, x]) => (x ?? 0) % 60)).toEqual(slats.map((_, i) => [17, 37][i % 2]));
+    });
+
+    it('joins up across tiles: stays inside the tile and the drift ends where it starts', () => {
+      const list = record((ctx) => {
+        BARRIERS.snowfence(ctx, theme, width, height);
+      });
+      const { left, right, top } = extent(list);
+      expect(left).toBeGreaterThanOrEqual(0);
+      expect(right).toBeLessThanOrEqual(width);
+      expect(top).toBeGreaterThanOrEqual(0);
+      const [, , startY] = list.find(([name]) => name === 'lineTo') ?? ['lineTo'];
+      const curves = list.filter(([name]) => name === 'quadraticCurveTo');
+      expect(curves.at(-1)?.slice(3)).toEqual([width, startY]);
+    });
+
+    it('has a snow drift at the foot, no outline and no transparency', () => {
+      const list = inked((ctx) => {
+        BARRIERS.snowfence(ctx, theme, width, height);
+      });
+      expect(only(list, 'stroke')).toEqual([]);
+      expect(styles(only(list, 'fill'))).toContain('#ffffff');
+    });
+  });
+
+  describe('snowy firs', () => {
+    const list = calls('fence').filter((c) => c.name === 'moveTo' || c.name === 'fill');
+    const tiers = only(calls('fence'), 'moveTo').filter((c) => c.style === '#98a7d0');
+    const caps = only(calls('fence'), 'moveTo').filter((c) => c.style === '#f0f2f8');
+
+    it('have three tiers each, with snow on every one', () => {
+      expect(list.length).toBeGreaterThan(0);
+      expect(tiers).toHaveLength(theme.trees.length * 3);
+      expect(caps).toHaveLength(theme.trees.length * 3);
+    });
+  });
+
+  describe('props', () => {
+    const { width, height } = plane('fence');
+    const bare = (kind: 'snowman' | 'sled'): Ink[] =>
+      inked((ctx) => {
+        PROPS[kind].paint(ctx, theme, 0.5 * width, height);
+      });
+
+    it.each(['snowman', 'sled'] as const)(
+      'keeps the %s inside the tile, in front of the barrier, with no outline',
+      (kind) => {
+        expect(PROPS[kind].inFront).toBe(true);
+        const { left, right, top } = extent(
+          record((ctx) => {
+            PROPS[kind].paint(ctx, theme, 0.5 * width, height);
+          }),
+        );
+        expect(left).toBeGreaterThanOrEqual(0);
+        expect(right).toBeLessThanOrEqual(width);
+        expect(top).toBeGreaterThanOrEqual(0);
+        expect(only(bare(kind), 'stroke')).toEqual([]);
+      },
+    );
+
+    it('gives the snowman a muted coral scarf and a bluish shadow that parts it from the snow', () => {
+      const used = styles(bare('snowman'));
+      expect(used).toContain('#c88082');
+      expect(used).toContain('#b4c2e8');
+    });
+
+    it('makes the sled wide and warm wood', () => {
+      const boards = only(bare('sled'), 'fillRect');
+      expect(Math.max(...boards.map(({ args }) => args[2] ?? 0))).toBeGreaterThanOrEqual(60);
+      expect(styles(boards)).toContain('#ca9b73');
+    });
+  });
+
+  it('has a sand pit one tone darker than the snow, so that it shows without its outline', () => {
+    const lum = (c: number): number => (c >> 16) + ((c >> 8) & 255) + (c & 255);
+    expect(lum(theme.ground) - lum(theme.pit)).toBeGreaterThanOrEqual(60);
+  });
+});
+
+describe('the other themes keep their scenery', () => {
+  it.each([
+    ['playground', 'hills', 'picket', ['round', 'round'], []],
+    ['park', 'lake', 'hedge', ['poplar', 'poplar', 'round', 'round', 'poplar'], ['lamp', 'bench']],
+  ] as const)('%s keeps its horizon, barrier, trees and props', (id, horizon, barrier, trees, props) => {
+    const theme = themeOf(id);
+    expect([theme.horizon, theme.barrier, theme.trees.map((t) => t.kind), theme.props.map((p) => p.kind)]).toEqual([
+      horizon,
+      barrier,
+      trees,
+      props,
+    ]);
+    expect(theme.pit).toBe(0xf2d28b);
   });
 });
