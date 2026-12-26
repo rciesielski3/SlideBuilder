@@ -1,6 +1,6 @@
 {
   "name": "slide-builder",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "private": true,
   "description": "Build a playground slide, send a rider down it, score the run. 2D mobile game: Vite + Phaser + Capacitor.",
   "license": "UNLICENSED",
