@@ -21,7 +21,7 @@ const MAX_ATTEMPTS = 500;
 const REPEATS = 5;
 const CPU_RATES = [1, 4, 6];
 const PORT = 4179;
-const APP_ID = 'com.adateo.slidebuilder';
+const APP_ID = 'com.adateo.slidebuilder.dev';
 const TIMEOUT_MS = 60_000;
 
 interface Track {
