@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildTrack,
+  DEFAULT_LOOK,
   DEFAULT_RIDE,
   groundYOf,
   playbackAt,
@@ -13,13 +14,17 @@ import {
   type Ragdoll,
   type RideParams,
   type RideResult,
+  type RideSample,
   type TrackNode,
   type TrackSpec,
 } from '../../core';
+import { SKINS } from '../../content/skins';
 import {
   airAt,
   deckFigure,
   DECK_SPRINGS,
+  PART_BOUNDS,
+  STANDING_UNIT,
   DRAW_ORDER,
   figureAt,
   riderRadius,
@@ -30,6 +35,19 @@ import {
   type Parts,
   type RideFigure,
 } from './riderPose';
+import { paintedSpots, type Spot } from '../lookArt/recordingContext';
+import { riderArt, RIDER_ART } from '../riderArt';
+import { TOWER_OUTLINE_DP } from './tower';
+import { TRACK_WIDTH_PX } from './trackStroke';
+import {
+  buildView,
+  cameraFocusOf,
+  easeIntoPlayback,
+  INTRO_S,
+  MAX_BUILD_SCALE,
+  MIN_PLAYBACK_SCALE,
+  playbackCamera,
+} from './view';
 
 const SCALE = 30;
 const FLY_OFF: readonly PieceKind[] = ['curve-down', 'curve-down', 'curve-down', 'curve-down'];
@@ -70,7 +88,15 @@ const crashOf = (nodes: readonly TrackNode[], ride: RideResult): Ragdoll => {
   return crash;
 };
 
-const figureOf = (ride: RideResult, crash?: Ragdoll): RideFigure => ({ ride, crash, motion: rideMotion(ride) });
+// far below any track, so that a test which is not about the ground sees the pose as it is
+const NO_GROUND = -1000;
+
+const figureOf = (ride: RideResult, crash?: Ragdoll, groundY = NO_GROUND): RideFigure => ({
+  ride,
+  crash,
+  motion: rideMotion(ride),
+  groundY,
+});
 
 const drawn = (input: RideFigure, elapsed: number, held = 0): Figure =>
   figureAt(input, playbackAt(input.ride, input.crash, elapsed), elapsed, held, SCALE);
@@ -127,7 +153,7 @@ describe('rideMotion', () => {
     expect(ride.dismount?.result).toBe('landed');
     const end = rideMotion(ride)(ride.time);
     expect(end.arm).toBeGreaterThan(1.5);
-    expect(end.arm2).toBeLessThan(-1.2);
+    expect(end.arm2).toBeLessThan(-0.9);
   });
 
   it('dips forward briefly on landing from a hop', () => {
@@ -326,5 +352,496 @@ describe('figureAt', () => {
       parts: seatedParts(last, input.motion(ride.time + 0.2), SCALE),
     });
     expect(input.motion(ride.time + 0.2).arm).toBeGreaterThan(input.motion(ride.time).arm);
+  });
+});
+
+const HAND = 56 * STANDING_UNIT;
+// outlined radii, in rider radii
+const HEAD_REACH = 0.197;
+const HAND_REACH = 24.5 * STANDING_UNIT;
+const f = (scale: number): number => riderRadius(scale) / scale;
+
+const handOf = ({ x, y, angle }: Parts['arm'], scale: number): { x: number; y: number } => ({
+  x: x + Math.sin(angle) * HAND * f(scale),
+  y: y - Math.cos(angle) * HAND * f(scale),
+});
+
+describe('the far hand in the air', () => {
+  it('stays clear of the head all through the wave', () => {
+    const { ride } = run(FELL);
+    const airborne: RideResult = {
+      ...ride,
+      hops: [{ takeoffT: 0, landingT: ride.time + 10, airtime: ride.time + 10 }],
+    };
+    const motion = rideMotion(airborne);
+    for (let t = 0.5; t < airborne.time + 2; t += 1 / 120) {
+      const parts = seatedParts(startNode(), motion(t), SCALE);
+      const hand = handOf(parts.arm2, SCALE);
+      const gap = Math.hypot(hand.x - parts.head.x, hand.y - parts.head.y) / f(SCALE);
+      expect(gap, `at ${String(t)}`).toBeGreaterThan(HEAD_REACH + HAND_REACH);
+    }
+  });
+});
+
+interface Simulated {
+  readonly kind: 'landed' | 'fell' | 'flew-off';
+  readonly nodes: readonly TrackNode[];
+  readonly ride: RideResult;
+}
+
+const simulated = (): readonly Simulated[] => {
+  const kinds: readonly PieceKind[] = ['straight', 'curve-down', 'curve-up', 'bump'];
+  const short = kinds.flatMap((a) => [[a], ...kinds.map((b) => [a, b])]);
+  const long = kinds.flatMap((a) =>
+    kinds.flatMap((b) => kinds.map((c): PieceKind[] => ['curve-down', 'straight', a, b, c, 'straight'])),
+  );
+  const found: Record<Simulated['kind'], Simulated[]> = { landed: [], fell: [], 'flew-off': [] };
+  for (const pieces of [...short, ...long, FELL, FLY_OFF]) {
+    const { nodes, ride } = run(pieces);
+    const kind = ride.outcome === 'flew-off' ? 'flew-off' : ride.dismount?.result;
+    // ragdolls are slow to simulate, so a handful of each crashing kind is enough
+    if (kind && (kind === 'landed' || found[kind].length < 8)) found[kind].push({ kind, nodes, ride });
+  }
+  return Object.values(found).flat();
+};
+
+const PARTS = DRAW_ORDER.filter((name) => name !== 'head');
+
+/** How high the lowest painted spot of the body is, from the drawings themselves. */
+const lowestOf = (): ((parts: Parts, scale: number) => number) => {
+  const spots = new Map(PARTS.map((name) => [name, paintedSpots(RIDER_ART[name].paint)] as const));
+  const height = ({ x, y, r }: Spot, angle: number): number =>
+    (x * Math.sin(angle) - y * Math.cos(angle) - r) * STANDING_UNIT;
+  return (parts, scale) =>
+    Math.min(
+      ...PARTS.flatMap((name) =>
+        (spots.get(name) ?? []).map((spot) => parts[name].y + height(spot, parts[name].angle) * f(scale)),
+      ),
+    );
+};
+
+/** The lift the game's bounds ask for: how far the lowest corner of any turned part box is under the ground. */
+const boxNeed = (parts: Parts, groundY: number, scale: number): number => {
+  const corners = DRAW_ORDER.flatMap((name) => {
+    if (name === 'head') return [parts.head.y - 0.185 * f(scale)];
+    const { left, top, right, bottom } = PART_BOUNDS[name];
+    const { y, angle } = parts[name];
+    return [left, right].flatMap((ax) =>
+      [top, bottom].map((ay) => y + (ax * Math.sin(angle) - ay * Math.cos(angle)) * STANDING_UNIT * f(scale)),
+    );
+  });
+  return Math.max(0, groundY - Math.min(...corners));
+};
+
+describe('the ground under the rider', () => {
+  const rides = simulated();
+  const scales = [10, SCALE, 80];
+  const STEP = 1 / 60;
+
+  it('is tried on rides that land, fall and fly off', () => {
+    expect(new Set(rides.map((r) => r.kind))).toEqual(new Set(['landed', 'fell', 'flew-off']));
+  });
+
+  it('knows that the leg reaches further towards its toes', () => {
+    expect(PART_BOUNDS.leg.right * STANDING_UNIT).toBeCloseTo(0.157, 3);
+    expect(-PART_BOUNDS.leg.left * STANDING_UNIT).toBeCloseTo(0.087, 3);
+  });
+
+  it('never has a shoe or any other part under it, at any leg angle', () => {
+    const lowest = lowestOf();
+    const flat = { x: 0, y: 0 };
+    for (let angle = -Math.PI; angle <= Math.PI; angle += Math.PI / 36) {
+      const pose = { ...flat, angle };
+      const simulatedPose = { torso: pose, head: pose, arm: pose, leg: pose };
+      const from = seatedParts(startNode(), DECK_SPRINGS, SCALE);
+      const crash = { frames: [{ t: 0, pose: simulatedPose }], groundY: 5 };
+      const parts = ragdollParts(crash, simulatedPose, Number.POSITIVE_INFINITY, from, SCALE);
+      expect(lowest(parts, SCALE), `at ${String(angle)}`).toBeGreaterThanOrEqual(5 - 1e-9);
+    }
+  });
+
+  it('has nothing under it at any moment of any ride, waiting for the ragdoll included', () => {
+    const lowest = lowestOf();
+    for (const { kind, nodes, ride } of rides) {
+      const groundY = groundYOf(nodes);
+      const crash = kind === 'landed' ? undefined : crashOf(nodes, ride);
+      const withCrash = figureOf(ride, crash, groundY);
+      const waiting = figureOf(ride, undefined, groundY);
+      for (const scale of scales) {
+        const at = (input: RideFigure, elapsed: number, held = 0): void => {
+          const figure = figureAt(input, playbackAt(ride, input.crash, elapsed), elapsed, held, scale);
+          if (figure.kind === 'standing') return;
+          expect(lowest(figure.parts, scale), `${kind} at ${String(elapsed)}`).toBeGreaterThanOrEqual(groundY - 1e-9);
+        };
+        for (let t = 0; t < ride.time + (crash?.crashEnd ?? 0.5) + 0.5; t += STEP) at(withCrash, t);
+        for (let held = 0; held < 1; held += STEP) at(waiting, ride.time, held);
+      }
+    }
+  });
+
+  it('has both hops and plain slides among the landings tried', () => {
+    const hops = rides.filter((r) => r.kind === 'landed').map((r) => r.ride.hops.length > 0);
+    expect(new Set(hops)).toEqual(new Set([true, false]));
+  });
+
+  it('lifts a falling or flying rider no faster than the ground asks for', () => {
+    for (const { kind, nodes, ride } of rides.filter((r) => r.kind !== 'landed')) {
+      const groundY = groundYOf(nodes);
+      const input = figureOf(ride, undefined, groundY);
+      for (const scale of scales) {
+        const at = (t: number): { lift: number; need: number } => {
+          const playback = playbackAt(ride, undefined, t);
+          if (playback.phase !== 'ride') throw new Error('past the ride');
+          const free = seatedParts(playback.rider, input.motion(t), scale);
+          const parts = partsOf(figureAt(input, playback, t, 0, scale));
+          return { lift: parts.torso.y - free.torso.y, need: boxNeed(free, groundY, scale) };
+        };
+        let before = at(0);
+        for (let t = STEP; t < ride.time; t += STEP) {
+          const now = at(t);
+          expect(Math.abs(now.lift - before.lift), `${kind} at ${String(t)}`).toBeLessThanOrEqual(
+            Math.abs(now.need - before.need) + 1e-9,
+          );
+          before = now;
+        }
+      }
+    }
+  });
+
+  it('moves no part faster than a fallen or flown rider flies across the handover', () => {
+    for (const { kind, nodes, ride } of rides.filter((r) => r.kind !== 'landed')) {
+      const input = figureOf(ride, crashOf(nodes, ride), groundYOf(nodes));
+      const speed = Math.hypot(ride.exitVelocity.x, ride.exitVelocity.y);
+      for (const scale of scales) {
+        const at = (t: number): Parts => partsOf(figureAt(input, playbackAt(ride, input.crash, t), t, 0, scale));
+        for (let t = ride.time - STEP; t < ride.time + STEP / 2; t += STEP) {
+          expect(largestJump(at(t), at(t + STEP)), `${kind} at ${String(scale)}`).toBeLessThan(speed * STEP * 2 + 0.15);
+        }
+      }
+    }
+  });
+
+  it('hands a fallen or flown rider to the ragdoll in the pose last shown', () => {
+    for (const { kind, nodes, ride } of rides.filter((r) => r.kind !== 'landed')) {
+      const groundY = groundYOf(nodes);
+      const waiting = figureOf(ride, undefined, groundY);
+      const crashed = figureOf(ride, crashOf(nodes, ride), groundY);
+      for (const scale of scales) {
+        const shown = partsOf(figureAt(waiting, playbackAt(ride, undefined, ride.time), ride.time, 0.3, scale));
+        const first = partsOf(figureAt(crashed, playbackAt(ride, crashed.crash, ride.time), ride.time, 0.3, scale));
+        expect(largestJump(first, shown), kind).toBeLessThan(1e-9);
+      }
+    }
+  });
+});
+
+describe('the hands beside the slide', () => {
+  it('stay wholly above the near wall while the rider slides', () => {
+    const scale = MIN_PLAYBACK_SCALE;
+    const handRadius = 24.5 * STANDING_UNIT * riderRadius(scale);
+    for (const { ride } of simulated()) {
+      const input = figureOf(ride);
+      for (let t = 0; t < ride.time; t += 1 / 60) {
+        const playback = playbackAt(ride, undefined, t);
+        // the jolt of landing from a hop swings the arms low for a moment
+        const jolted = ride.hops.some(({ landingT }) => t >= landingT && t < landingT + 0.3);
+        if (playback.phase !== 'ride' || airAt(ride, t) || jolted) continue;
+        const parts = partsOf(figureAt(input, playback, t, 0, scale));
+        const { x, y, heading } = playback.rider;
+        for (const arm of [parts.arm, parts.arm2]) {
+          const hand = handOf(arm, scale);
+          const above = (hand.y - y) * Math.cos(heading) - (hand.x - x) * Math.sin(heading);
+          // the wall's ink edge rises its outline above the track line
+          expect(above * scale - handRadius, `at ${String(t)}`).toBeGreaterThan(TOWER_OUTLINE_DP);
+        }
+      }
+    }
+  });
+});
+
+const FRAME = 1 / 60;
+// the ends of the playback camera's range, once its intro from the build view is over
+const PLAYBACK_SCALES = [MIN_PLAYBACK_SCALE, MAX_BUILD_SCALE];
+
+const seatedAt = (input: RideFigure, t: number, scale: number): { drawn: Parts; free: Parts; air: boolean } => {
+  const playback = playbackAt(input.ride, undefined, t);
+  if (playback.phase !== 'ride') throw new Error('past the ride');
+  return {
+    drawn: partsOf(figureAt(input, playback, t, 0, scale)),
+    free: seatedParts(playback.rider, input.motion(t), scale),
+    air: airAt(input.ride, t),
+  };
+};
+
+describe('the lift during playback', () => {
+  const rides = simulated();
+
+  it('never raises a rider during the intro, which eases from the view the track was built in', () => {
+    const screen = { width: 640, height: 360 };
+    const insets = { top: 80, right: 24, bottom: 24, left: 24 };
+    for (const { nodes, ride } of rides) {
+      const [start] = nodes;
+      if (!start) throw new Error('no start node');
+      const from = buildView(nodes, screen, insets);
+      const camera = playbackCamera();
+      const input = figureOf(ride, undefined, groundYOf(nodes));
+      for (let t = 0; t < Math.min(INTRO_S, ride.time); t += FRAME) {
+        const playback = playbackAt(ride, undefined, t);
+        const followed = camera({ nodes, ride, crash: undefined }, screen, insets, cameraFocusOf(playback), t);
+        const { scale } = easeIntoPlayback(from, followed, start, t);
+        const { drawn: shown, free } = seatedAt(input, t, scale);
+        expect(shown, `at ${String(t)}`).toEqual(free);
+      }
+    }
+  });
+
+  it('never raises a rider who is still on the track', () => {
+    for (const { nodes, ride } of rides) {
+      const input = figureOf(ride, undefined, groundYOf(nodes));
+      for (const scale of PLAYBACK_SCALES) {
+        for (let t = 0; t < ride.time; t += FRAME) {
+          const { drawn: shown, free, air } = seatedAt(input, t, scale);
+          if (!air) expect(shown, `at ${String(t)}`).toEqual(free);
+        }
+      }
+    }
+  });
+
+  it('never raises a rider who falls or flies off, in the flight or in the held wait', () => {
+    for (const { nodes, ride } of rides.filter((r) => r.kind !== 'landed')) {
+      const input = figureOf(ride, undefined, groundYOf(nodes));
+      const scale = MIN_PLAYBACK_SCALE;
+      for (let t = 0; t < ride.time; t += FRAME) {
+        const { drawn: shown, free } = seatedAt(input, t, scale);
+        expect(shown, `at ${String(t)}`).toEqual(free);
+      }
+      const last = ride.samples.at(-1);
+      if (!last) throw new Error('no samples');
+      for (let held = 0; held < 1; held += FRAME) {
+        const shown = partsOf(figureAt(input, playbackAt(ride, undefined, ride.time), ride.time, held, scale));
+        expect(shown).toEqual(seatedParts(last, input.motion(ride.time + held), scale));
+      }
+    }
+  });
+
+  it('grows by no more than 6 dp a frame and never bounces a landing rider up by more than 3 dp', () => {
+    // without the rise ahead, this one snaps up by 8 dp as it touches down
+    const snapping = run(['straight', 'curve-down', 'straight', 'straight']);
+    for (const { nodes, ride } of [snapping, ...rides.filter((r) => r.kind === 'landed')]) {
+      const input = figureOf(ride, undefined, groundYOf(nodes));
+      for (const scale of PLAYBACK_SCALES) {
+        let before: { lift: number; y: number } | undefined;
+        for (let t = ride.time - (ride.dismount?.airtime ?? 0); t < ride.time; t += FRAME) {
+          const { drawn: shown, free } = seatedAt(input, t, scale);
+          const now = { lift: (shown.torso.y - free.torso.y) * scale, y: shown.torso.y };
+          if (before) {
+            expect(Math.abs(now.lift - before.lift), `at ${String(t)}`).toBeLessThan(6);
+            expect((now.y - before.y) * scale, `at ${String(t)}`).toBeLessThan(3);
+          }
+          before = now;
+        }
+      }
+    }
+  });
+});
+
+describe('the shoes on the slide', () => {
+  const sole = paintedSpots(RIDER_ART.leg.paint).filter(({ y }) => y > 40);
+
+  const heightAbove = (nodes: readonly TrackNode[], x: number, y: number): number => {
+    const i = nodes.findIndex((n) => n.x >= x);
+    const [a, b] = [nodes[i - 1], nodes[i]];
+    if (!a || !b) return Number.POSITIVE_INFINITY;
+    const slope = (b.y - a.y) / (b.x - a.x);
+    return (y - a.y - slope * (x - a.x)) * Math.cos(Math.atan(slope));
+  };
+
+  it('never dip below the near wall that covers the seat', () => {
+    for (const { nodes, ride } of simulated()) {
+      const input = figureOf(ride, undefined, groundYOf(nodes));
+      for (const scale of PLAYBACK_SCALES) {
+        for (let t = 0; t < ride.time; t += FRAME) {
+          const { drawn: shown, air } = seatedAt(input, t, scale);
+          if (air) continue;
+          const { x, y, angle } = shown.leg;
+          const unit = STANDING_UNIT * f(scale);
+          for (const spot of sole) {
+            const height = heightAbove(
+              nodes,
+              x + (spot.x * Math.cos(angle) + spot.y * Math.sin(angle)) * unit,
+              y + (spot.x * Math.sin(angle) - spot.y * Math.cos(angle)) * unit,
+            );
+            expect((height - spot.r * unit) * scale, `at ${String(t)}`).toBeGreaterThan(
+              -(TRACK_WIDTH_PX + TOWER_OUTLINE_DP),
+            );
+          }
+        }
+      }
+    }
+  });
+});
+
+describe('the far hand and the hats', () => {
+  const hats = SKINS.filter((skin) => skin.slot === 'head').map((skin) => skin.id);
+  // the arms still swing over from the seated pose this long after leaving the slide
+  const SWING = 0.1;
+  const poses = (): { x: number; y: number }[] => {
+    const found: { x: number; y: number }[] = [];
+    for (const { ride } of simulated().filter((r) => r.kind === 'landed')) {
+      const motion = rideMotion(ride);
+      const flights = [
+        ...ride.hops.map((h) => [h.takeoffT, h.landingT] as const),
+        [ride.time - (ride.dismount?.airtime ?? 0), ride.time] as const,
+      ];
+      for (const [from, to] of flights) {
+        for (let t = from + SWING; t < to; t += FRAME) {
+          const parts = seatedParts(startNode(), motion(t), SCALE);
+          const hand = handOf(parts.arm2, SCALE);
+          // head-local, in the units of the head art, y down
+          const unit = RIDER_ART.head.unit * f(SCALE);
+          found.push({ x: (hand.x - parts.head.x) / unit, y: (parts.head.y - hand.y) / unit });
+        }
+      }
+    }
+    return found;
+  };
+
+  it.each(hats)('stays clear of the head and of %s in every flight', (head) => {
+    const art = riderArt({ ...DEFAULT_LOOK, head, hair: 'bald' }).head;
+    const spots = paintedSpots(art.paint);
+    const radius = HAND_REACH / art.unit;
+    const all = poses();
+    expect(all.length).toBeGreaterThan(0);
+    const gaps = all.map((p) =>
+      Math.min(Math.hypot(p.x, p.y) - 100, ...spots.map((s) => Math.hypot(p.x - s.x, p.y - s.y) - s.r)),
+    );
+    expect(Math.min(...gaps)).toBeGreaterThan(radius);
+  });
+});
+
+describe('the hands behind the near wall', () => {
+  it('never dip behind it for longer than 0.1 s at a time', () => {
+    const scale = MIN_PLAYBACK_SCALE;
+    const handRadius = HAND_REACH * riderRadius(scale);
+    let longest = 0;
+    for (const { ride } of simulated()) {
+      const input = figureOf(ride);
+      const run = { arm: 0, arm2: 0 };
+      for (let t = 0; t < ride.time; t += FRAME) {
+        const playback = playbackAt(ride, undefined, t);
+        if (playback.phase !== 'ride') continue;
+        const parts = partsOf(figureAt(input, playback, t, 0, scale));
+        const { x, y, heading } = playback.rider;
+        for (const name of ['arm', 'arm2'] as const) {
+          const hand = handOf(parts[name], scale);
+          const above = (hand.y - y) * Math.cos(heading) - (hand.x - x) * Math.sin(heading);
+          const behind = !airAt(ride, t) && above * scale - handRadius < TOWER_OUTLINE_DP;
+          run[name] = behind ? run[name] + 1 : 0;
+          longest = Math.max(longest, run[name]);
+        }
+      }
+    }
+    expect(longest * FRAME).toBeLessThanOrEqual(0.1 + 1e-9);
+  });
+});
+
+describe('the change to the standing figure', () => {
+  const landings = simulated().filter((r) => r.kind === 'landed');
+  const shortest = landings.reduce((a, b) =>
+    (a.ride.dismount?.airtime ?? 0) < (b.ride.dismount?.airtime ?? 0) ? a : b,
+  );
+  const scales = [MIN_PLAYBACK_SCALE, MAX_BUILD_SCALE];
+  // where the standing art has the middle of its body and its head, above its feet
+  const BODY_MIDDLE = (352 - (96 + 246) / 2) * STANDING_UNIT;
+  const HEAD_MIDDLE = 352 * STANDING_UNIT;
+  // the last frame may come anywhere within a sixtieth before touchdown
+  const PHASES = [0.05, 0.25, 0.5, 0.75, 1].map((share) => share * FRAME);
+
+  interface Flight {
+    readonly last: RideSample;
+    readonly airtime: number;
+    readonly groundY: number;
+    readonly input: RideFigure;
+    readonly start: number;
+  }
+  const flightOf = ({ nodes, ride }: Simulated): Flight => {
+    const last = ride.samples.at(-1);
+    if (!last) throw new Error('no samples');
+    const airtime = ride.dismount?.airtime ?? 0;
+    return {
+      last,
+      airtime,
+      groundY: groundYOf(nodes),
+      input: figureOf(ride, undefined, groundYOf(nodes)),
+      start: ride.time - airtime,
+    };
+  };
+
+  it('is tried on a flight shorter than the rise and on longer ones', () => {
+    const airtimes = landings.map((r) => r.ride.dismount?.airtime ?? 0);
+    expect(Math.min(...airtimes)).toBeLessThan(0.2);
+    expect(Math.max(...airtimes)).toBeGreaterThan(0.25);
+    expect(shortest.ride.dismount?.airtime).toBe(Math.min(...airtimes));
+  });
+
+  it('moves the torso by 3 dp at most and never drops the head', () => {
+    for (const landing of landings) {
+      const { input, groundY, last } = flightOf(landing);
+      for (const scale of scales) {
+        for (const before of PHASES) {
+          const t = landing.ride.time - before;
+          const { drawn: shown } = seatedAt(input, t, scale);
+          const playback = playbackAt(landing.ride, undefined, t);
+          if (playback.phase !== 'ride') throw new Error('past the ride');
+          expect(Math.abs(shown.torso.y - groundY - BODY_MIDDLE * f(scale)) * scale).toBeLessThanOrEqual(3);
+          // across, the flight still has to cover the last stretch
+          expect(Math.abs(shown.torso.x - playback.rider.x) * scale).toBeLessThanOrEqual(3);
+          expect((groundY + HEAD_MIDDLE * f(scale) - shown.head.y) * scale).toBeGreaterThanOrEqual(0);
+        }
+        expect(last.y).toBeCloseTo(groundY, 9);
+      }
+    }
+  });
+
+  it('has the shoes on the ground in the last seated frame', () => {
+    const lowest = lowestOf();
+    for (const landing of landings) {
+      const { input, groundY } = flightOf(landing);
+      for (const scale of scales) {
+        for (const before of PHASES) {
+          const { drawn: shown } = seatedAt(input, landing.ride.time - before, scale);
+          expect(Math.abs(lowest(shown, scale) - groundY) * scale).toBeLessThanOrEqual(1);
+        }
+      }
+    }
+  });
+
+  it('keeps everything above the ground all through the flight, at any frame timing', () => {
+    const lowest = lowestOf();
+    for (const landing of landings) {
+      const { input, groundY, start } = flightOf(landing);
+      for (const scale of scales) {
+        for (let t = start; t < landing.ride.time; t += FRAME / 5) {
+          const { drawn: shown } = seatedAt(input, t, scale);
+          expect(lowest(shown, scale), `at ${String(t)}`).toBeGreaterThanOrEqual(groundY - 1e-9);
+        }
+      }
+    }
+  });
+
+  it('swings the legs and lifts the rider a little at a time', () => {
+    for (const landing of landings) {
+      const { input, start } = flightOf(landing);
+      for (const scale of scales) {
+        let before = seatedAt(input, start - FRAME, scale);
+        for (let t = start; t < landing.ride.time; t += FRAME) {
+          const now = seatedAt(input, t, scale);
+          const lift = (p: typeof now): number => (p.drawn.torso.y - p.free.torso.y) * scale;
+          expect(Math.abs(now.drawn.leg.angle - before.drawn.leg.angle), `at ${String(t)}`).toBeLessThan(0.2);
+          expect(Math.abs(lift(now) - lift(before)), `at ${String(t)}`).toBeLessThan(6);
+          before = now;
+        }
+      }
+    }
   });
 });

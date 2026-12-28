@@ -5,6 +5,7 @@ import {
   entryLevel,
   evaluateStars,
   freshProgress,
+  groundYOf,
   levelStars,
   needsRagdoll,
   playbackAt,
@@ -520,7 +521,7 @@ export class RideScene extends Phaser.Scene {
       const easing = startsOnBuild && elapsed < INTRO_S;
       backdrop.draw(themeId, view, nodes, screen, state.draft.pieces, easing ? followed.scale : undefined);
       this.view = view;
-      const figure = { ride, crash, motion: this.motionOf(ride) };
+      const figure = { ride, crash, motion: this.motionOf(ride), groundY: groundYOf(nodes) };
       rider.draw(figureAt(figure, playback, elapsed, this.holdSeconds, view.scale), view);
     }
     this.replaying = state.screen === 'playing' && replaying;

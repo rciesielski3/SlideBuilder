@@ -1,9 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_LOOK, LOOK_SLOTS, type Look } from '../core';
 import { HAIR_COLOURS, SKINS } from '../content/skins';
 import today from './lookArt/todayRider.fixture.json';
-import { recordPaint } from './lookArt/recordingContext';
-import { lookPictures, riderArt, RIDER_ART, type ArtName } from './riderArt';
+import { paintedSpots, recordPaint } from './lookArt/recordingContext';
+import { TOPS } from './lookArt/tops';
+import { lookPictures, paintFigure, riderArt, RIDER_ART, type ArtName } from './riderArt';
+import { deckFigure, PART_BOUNDS, riderRadius, STANDING_UNIT } from './utils/riderPose';
+import { SHOWCASE_NODES } from './utils/showcase';
 
 const NAMES = ['arm2', 'leg', 'torso', 'arm', 'head', 'headSurprised', 'standing'] as const;
 
@@ -16,7 +19,7 @@ const items = (): (readonly [string, 'head' | 'top' | 'hair'])[] => SKINS.map((k
 const SLOT_KEY = { head: 'head', top: 'top', hair: 'hair' } as const;
 
 describe('the rider with the default look', () => {
-  it.each(NAMES)('is drawn exactly as 1.0.0 drew its %s', (name) => {
+  it.each(NAMES)('keeps its recorded drawing of the %s', (name) => {
     const was = today[name];
     const art = RIDER_ART[name];
     expect([art.left, art.top, art.width, art.height, art.unit, art.pivotY]).toEqual(was.box);
@@ -86,9 +89,10 @@ describe('every thing of the look', () => {
     expect(hoodie.torso.width).toBe(base.torso.width);
   });
 
-  it('does not draw the pattern of a top on the seated rider', () => {
-    for (const top of ['striped-tee', 'hoodie', 'explorer-jacket']) {
-      expect(drawn(wearing({ top }), 'torso')).toHaveLength(drawn(DEFAULT_LOOK, 'torso').length);
+  it('draws the pattern of a top on the seated rider', () => {
+    const plain = drawn(wearing({ top: 'tshirt' }), 'torso').length;
+    for (const top of ['striped-tee', 'hoodie', 'explorer-jacket', 'ski-jacket']) {
+      expect(drawn(wearing({ top }), 'torso').length, top).toBeGreaterThan(plain);
     }
   });
 
@@ -238,10 +242,14 @@ describe('the pictures of the Look screen', () => {
     recordPaint(lookPictures(look)[picture].paint).map(([, path]) => path);
 
   it('hang the arms at the sides, where the standing rider has them raised', () => {
-    const raised = recordPaint(RIDER_ART.standing.paint).map(([, path]) => path);
+    const raised = drawn(wearing({ top: 'hoodie' }), 'standing').map(([, path]) => path);
     expect(raised.some((path) => path.includes('Q120 108 134 34'))).toBe(true);
     for (const picture of ['relaxed', 'top'] as const) {
       const hanging = paths(DEFAULT_LOOK, picture);
+      expect(
+        hanging.some((path) => path.includes('Q88 115')),
+        picture,
+      ).toBe(false);
       expect(
         hanging.some((path) => path.includes('M54 124 L98 172')),
         picture,
@@ -293,5 +301,100 @@ describe('the cache of drawings', () => {
       for (const hair of hairs) for (const head of heads) riderArt(wearing({ head, hair, hairColor }));
     expect(riderArt(wearing({ head: 'cap', hair: 'long' }))).not.toBe(first);
     expect(riderArt(DEFAULT_LOOK)).toBe(RIDER_ART);
+  });
+});
+
+describe('the rider on the slide', () => {
+  const tops = SKINS.filter((skin) => skin.slot === 'top').map((skin) => skin.id);
+  const spotsOf = (look: Look, name: ArtName | 'hair'): ReturnType<typeof paintedSpots> => {
+    const art = riderArt(look)[name];
+    if (!art) throw new Error(`no ${name}`);
+    return paintedSpots(art.paint);
+  };
+
+  it.each(tops)('has its own drawing of %s, seen from the side too', (id) => {
+    expect(Object.hasOwn(TOPS, id)).toBe(true);
+    const ops = drawn(wearing({ top: id }), 'torso');
+    const clip = ops.findIndex(([op]) => op === 'clip');
+    const end = ops.findIndex(([op], i) => i > clip && op === 'restore');
+    expect(clip).toBeGreaterThanOrEqual(0);
+    expect(ops.slice(clip + 1, end).filter(([op]) => op === 'fill' || op === 'stroke').length).toBeGreaterThan(0);
+  });
+
+  it.each(tops)('keeps every part of %s inside its picture and inside the bounds the ground test uses', (top) => {
+    for (const name of ['arm2', 'leg', 'torso', 'arm'] as const) {
+      const art = riderArt(wearing({ top }))[name];
+      const bounds = PART_BOUNDS[name];
+      expect(art.unit).toBe(STANDING_UNIT);
+      expect(art.left).toBeLessThan(bounds.left);
+      expect(art.top).toBeLessThan(bounds.top);
+      expect(art.left + art.width).toBeGreaterThan(bounds.right);
+      expect(art.top + art.height).toBeGreaterThan(bounds.bottom);
+      for (const { x, y, r } of spotsOf(wearing({ top }), name)) {
+        expect(x - r, name).toBeGreaterThanOrEqual(bounds.left - 1e-9);
+        expect(x + r, name).toBeLessThanOrEqual(bounds.right + 1e-9);
+        expect(y - r, name).toBeGreaterThanOrEqual(bounds.top - 1e-9);
+        expect(y + r, name).toBeLessThanOrEqual(bounds.bottom + 1e-9);
+      }
+    }
+  });
+
+  it('wears on its feet the shoe of the standing rider, toes towards +x, with the far leg only above and ahead', () => {
+    const shoes = (name: ArtName): string[] =>
+      drawn(DEFAULT_LOOK, name)
+        .filter(([op, path]) => op === 'stroke' && path.includes('q0 -30 32 -30 h10 q32 4 32 30'))
+        .map(([, path, style]) => `${path} ${style}`);
+    expect(shoes('leg')).toHaveLength(2);
+    const style = (shoe: string): string => shoe.slice(shoe.indexOf('stroke'));
+    expect(shoes('leg').map(style)).toEqual(shoes('standing').map(style));
+    expect(shoes('leg').map((shoe) => shoe.split(' q')[0])).toEqual(['M-12 76', 'M-32 89']);
+  });
+
+  it.each(tops)('shows a bare forearm on every arm only under a short sleeve: %s', (top) => {
+    const look = wearing({ top });
+    const skin = (name: ArtName): number =>
+      drawn(look, name).filter(([op, , style]) => op === 'stroke' && style.startsWith('stroke #ffc59b 22')).length;
+    const short = TOPS[top]?.short === true;
+    expect([skin('arm'), skin('arm2'), skin('standing')]).toEqual(short ? [1, 1, 2] : [0, 0, 0]);
+  });
+
+  it.each(tops)('has a hand at the end of both arms in %s, the far arm like the near one', (top) => {
+    const look = wearing({ top });
+    expect(drawn(look, 'arm2')).toEqual(drawn(look, 'arm'));
+    expect(drawn(look, 'arm').some(([, path]) => path.startsWith('E0,56,20,20'))).toBe(true);
+  });
+});
+
+describe('the figure painted on a world card', () => {
+  const ids = (slot: 'head' | 'top'): string[] => SKINS.filter((skin) => skin.slot === slot).map((skin) => skin.id);
+  const looks = ids('head').flatMap((head) =>
+    ids('top').flatMap((top) =>
+      ['long', 'ponytail'].map((hair) => [`${head} ${top} ${hair}`, { ...DEFAULT_LOOK, head, top, hair }] as const),
+    ),
+  );
+
+  it.each(looks)('paints every layer of %s', (_name, look) => {
+    const [start] = SHOWCASE_NODES;
+    if (!start) throw new Error('no start node');
+    const figure = deckFigure(start, 40);
+    if (figure.kind !== 'seated') throw new Error('the deck rider sits');
+    const ctx = { save: vi.fn(), restore: vi.fn(), translate: vi.fn(), rotate: vi.fn(), scale: vi.fn() };
+    const painted: string[] = [];
+    const arts = riderArt(look);
+    const traced = Object.fromEntries(
+      Object.entries(arts).map(([name, art]) => [
+        name,
+        {
+          ...art,
+          paint: (): void => {
+            painted.push(name);
+            expect(recordPaint(art.paint).length).toBeGreaterThan(0);
+          },
+        },
+      ]),
+    ) as unknown as typeof arts;
+    paintFigure(ctx as unknown as CanvasRenderingContext2D, figure.parts, (p) => p, riderRadius(40), traced);
+    expect(painted).toEqual(['hair', 'arm2', 'leg', 'torso', 'arm', 'head']);
+    expect(ctx.save.mock.calls.length).toBe(ctx.restore.mock.calls.length);
   });
 });

@@ -121,6 +121,9 @@ beforeEach(() => {
         translate: vi.fn(),
         fill: vi.fn(),
         stroke: vi.fn(),
+        save: vi.fn(),
+        restore: vi.fn(),
+        clip: vi.fn(),
       }),
     }),
   });
@@ -208,6 +211,20 @@ describe('Rider', () => {
     expect(keys.has('ride:rider:hair')).toBe(false);
     rider.destroy();
     expect(keys.size).toBe(0);
+  });
+
+  it('keeps exactly the textures of the current look, however often the look changes', () => {
+    const { rider, keys } = setup();
+    const expected = (loose: boolean): string[] =>
+      [...DRAW_ORDER, 'headSurprised', 'standing', ...(loose ? ['hair'] : [])].map((n) => `ride:rider:${n}`).sort();
+    const hairs = ['long', 'short', 'ponytail', 'bald', 'long', 'ponytail', 'emo'];
+    for (let round = 0; round < 3; round += 1) {
+      hairs.forEach((hair, i) => {
+        rider.setLook({ ...DEFAULT_LOOK, hair, top: i % 2 === 0 ? 'hoodie' : 'ski-jacket' });
+        rider.draw(seated, view);
+        expect([...keys].sort(), hair).toEqual(expected(hair === 'long' || hair === 'ponytail'));
+      });
+    }
   });
 
   it('bakes the art once and removes it on destroy', () => {

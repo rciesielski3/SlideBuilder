@@ -1,13 +1,12 @@
 import type { Paint } from './paintBackdrop';
 import { PALETTE } from './theme';
-import { mix } from './utils/colour';
 import { DEFAULT_LOOK, type Look, type Point } from '../core';
 import { HAIR_COLOURS } from '../content/skins';
 import { HATS } from './lookArt/hats';
 import { HAIRDOS } from './lookArt/hair';
 import { oval, outlined, paintShape, pill, reach, roundEnds, shape } from './lookArt/paint';
-import { relaxedArm, TOPS } from './lookArt/tops';
-import { DRAW_ORDER, type PartName, type Parts } from './utils/riderPose';
+import { relaxedArm, TOPS, type Top } from './lookArt/tops';
+import { DRAW_ORDER, PART_BOUNDS, STANDING_UNIT, type Bounds, type PartName, type Parts } from './utils/riderPose';
 
 /** A box in art units; the pivot is (0, pivotY) and `unit` is the art unit in rider radii. */
 export interface Art {
@@ -25,24 +24,9 @@ export type ArtName = PartName | 'headSurprised' | 'standing';
 export type RiderArt = Readonly<Record<ArtName, Art>> & { readonly hair?: Art };
 
 const HEAD_UNIT = 0.185 / 100;
-const STANDING_UNIT = 0.15 / 64;
 const FEET_Y = 352;
-const CAPSULE_OUTLINE = 0.047;
-
-const capsule = (width: number, height: number, colour: number): Art => {
-  const pad = CAPSULE_OUTLINE;
-  return {
-    left: -width / 2 - pad,
-    top: -height / 2 - pad,
-    width: width + pad * 2,
-    height: height + pad * 2,
-    unit: 1,
-    pivotY: 0,
-    paint: (ctx): void => {
-      paintShape(ctx, pill(-width / 2, -height / 2, width, height), outlined(colour, CAPSULE_OUTLINE));
-    },
-  };
-};
+// room around the painted part, because baking clears the outer rows of a texture
+const PART_MARGIN = 4;
 
 const face = (ctx: CanvasRenderingContext2D, surprised: boolean): void => {
   const eyeHeight = surprised ? 23 : 18;
@@ -62,6 +46,10 @@ const face = (ctx: CanvasRenderingContext2D, surprised: boolean): void => {
   ctx.globalAlpha = 1;
 };
 
+const shoe = (ctx: CanvasRenderingContext2D, x: number, sole: number): void => {
+  shape(ctx, `M${String(x - 32)} ${String(sole)} q0 -30 32 -30 h10 q32 4 32 30 Z`, outlined(PALETTE.surface, 10));
+};
+
 const legs = (ctx: CanvasRenderingContext2D): void => {
   for (const side of [-1, 1]) {
     const x = 32 * side;
@@ -69,17 +57,71 @@ const legs = (ctx: CanvasRenderingContext2D): void => {
     shape(ctx, `M${String(x)} 246 V328`, { stroke: PALETTE.ink, width: 66 });
     shape(ctx, `M${String(x)} 240 V326`, { stroke: PALETTE.legs, width: 42 });
     roundEnds(ctx);
-    shape(ctx, `M${String(x - 32)} 352 q0 -30 32 -30 h10 q32 4 32 30 Z`, outlined(PALETTE.surface, 10));
+    shoe(ctx, x, FEET_Y);
   }
 };
 
-const raisedArm = (ctx: CanvasRenderingContext2D, side: number, sleeve: number): void => {
+const sideLeg = (ctx: CanvasRenderingContext2D, x: number, y: number): void => {
+  const top = `M${String(x)} ${String(y - 62)}`;
+  ctx.lineCap = 'butt';
+  shape(ctx, `${top} V${String(y + 66)}`, { stroke: PALETTE.ink, width: 66 });
+  roundEnds(ctx);
+  shape(ctx, `${top} V${String(y - 61)}`, { stroke: PALETTE.ink, width: 66 });
+  shape(ctx, `${top} V${String(y + 64)}`, { stroke: PALETTE.legs, width: 42 });
+  shoe(ctx, x, y + 89);
+};
+
+// the far leg is painted first and peeks out above and ahead, never towards the ground side
+const sideLegs = (ctx: CanvasRenderingContext2D): void => {
+  sideLeg(ctx, 20, -13);
+  sideLeg(ctx, 0, 0);
+};
+
+const bareForearm = (ctx: CanvasRenderingContext2D, d: string): void => {
+  shape(ctx, d, { stroke: PALETTE.ink, width: 42 });
+  shape(ctx, d, { stroke: PALETTE.head, width: 22 });
+};
+
+const sideArm = (ctx: CanvasRenderingContext2D, { short, sleeve }: Top): void => {
+  roundEnds(ctx);
+  shape(ctx, short === true ? 'M0 -48 V-20' : 'M0 -48 V34', { stroke: PALETTE.ink, width: 58 });
+  if (short === true) bareForearm(ctx, 'M0 -16 V48');
+  oval(ctx, 0, 56, 20, 20, outlined(PALETTE.head, 9));
+  shape(ctx, short === true ? 'M0 -48 V-20' : 'M0 -48 V24', { stroke: sleeve, width: 37 });
+};
+
+const sideTorso = (ctx: CanvasRenderingContext2D, { body, side }: Top): void => {
+  roundEnds(ctx);
+  const outline = pill(-58, -94, 116, 188);
+  paintShape(ctx, outline, { fill: body });
+  ctx.save();
+  ctx.clip(outline);
+  side(ctx);
+  ctx.restore();
+  paintShape(ctx, outline, { stroke: PALETTE.ink, width: 13 });
+};
+
+const raisedArm = (ctx: CanvasRenderingContext2D, side: number, { short, sleeve }: Top): void => {
   const at = (x: number): string => String(x * side);
-  const limb = `M${at(56)} 122 Q${at(120)} 108 ${at(134)} 34`;
+  const whole = `M${at(56)} 122 Q${at(120)} 108 ${at(134)} 34`;
+  // the two halves of `whole`, split where a short sleeve ends
+  const upper = `M${at(56)} 122 Q${at(88)} 115 ${at(107.5)} 93`;
+  const limb = short === true ? upper : whole;
   shape(ctx, limb, { stroke: PALETTE.ink, width: 58 });
+  if (short === true) bareForearm(ctx, `M${at(107.5)} 93 Q${at(127)} 71 ${at(134)} 34`);
   oval(ctx, 137 * side, 12, 20, 20, outlined(PALETTE.head, 9));
   shape(ctx, limb, { stroke: sleeve, width: 37 });
 };
+
+const partArt = ({ left, top, right, bottom }: Bounds, paint: Paint): Art => ({
+  left: left - PART_MARGIN,
+  top: top - PART_MARGIN,
+  width: right - left + PART_MARGIN * 2,
+  height: bottom - top + PART_MARGIN * 2,
+  unit: STANDING_UNIT,
+  pivotY: 0,
+  paint,
+});
 
 const FACE_BOX = { left: -130, top: -120, right: 130, bottom: 120 };
 const STANDING_BOX = { left: -175, top: -135, right: 175, bottom: FEET_Y + 18 };
@@ -165,19 +207,27 @@ const riderArtFor = (look: Look): RiderArt => {
       roundEnds(ctx);
       hairBehind(ctx);
       legs(ctx);
-      raisedArm(ctx, -1, shirt.sleeve);
-      raisedArm(ctx, 1, shirt.sleeve);
+      raisedArm(ctx, -1, shirt);
+      raisedArm(ctx, 1, shirt);
       shape(ctx, BODY, outlined(shirt.body));
       shirt.pattern(ctx);
       faceUnder(ctx, false);
       crown(ctx);
     },
   };
+  const arm = partArt(PART_BOUNDS.arm, (ctx) => {
+    sideArm(ctx, shirt);
+  });
   return {
-    arm2: capsule(0.1, 0.36, mix(shirt.sleeve, PALETTE.shade, 0.25)),
-    leg: capsule(0.15, 0.44, PALETTE.legs),
-    torso: capsule(0.25, 0.42, shirt.body),
-    arm: capsule(0.11, 0.36, shirt.sleeve),
+    arm2: arm,
+    leg: partArt(PART_BOUNDS.leg, (ctx) => {
+      roundEnds(ctx);
+      sideLegs(ctx);
+    }),
+    torso: partArt(PART_BOUNDS.torso, (ctx) => {
+      sideTorso(ctx, shirt);
+    }),
+    arm,
     head: headArt(false),
     headSurprised: headArt(true),
     standing,
