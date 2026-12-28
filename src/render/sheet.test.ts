@@ -9,6 +9,7 @@ const fakeScene = (): { scene: Phaser.Scene; image: { visible: boolean; crop: un
     setOrigin: (): object => image,
     setDepth: (): object => image,
     setScale: (): object => image,
+    setX: (): object => image,
     setVisible: (visible: boolean): object => {
       image.visible = visible;
       return image;
@@ -63,5 +64,46 @@ describe('Sheet', () => {
     expect(image.visible).toBe(false);
     sheet.bake([]);
     expect(image.visible).toBe(true);
+  });
+
+  describe('placed under a clip', () => {
+    const clip = { x: 100, y: 0, width: 300, height: 400 };
+    const baked = (): ReturnType<typeof fakeScene> & { sheet: Sheet } => {
+      const made = fakeScene();
+      const sheet = new Sheet(made.scene, 'page', 0.5);
+      sheet.bake([], { x: 100, y: 20, width: 300, height: 100 });
+      return { ...made, sheet };
+    };
+
+    it('shows all of its crop while it stands inside the clip', () => {
+      const { sheet, image } = baked();
+      sheet.place(0, clip);
+      expect(image.crop).toEqual([200, 40, 600, 200]);
+    });
+
+    it('shows the part of its crop that is still inside when it is moved aside, in the texture of the sheet', () => {
+      const { sheet, image } = baked();
+      sheet.place(-60, clip);
+      expect(image.crop).toEqual([320, 40, 480, 200]);
+      sheet.place(60, clip);
+      expect(image.crop).toEqual([200, 40, 480, 200]);
+    });
+
+    it('hides when nothing of it is inside, and shows again when it comes back', () => {
+      const { sheet, image } = baked();
+      sheet.place(300, clip);
+      expect(image.visible).toBe(false);
+      sheet.place(-300, clip);
+      expect(image.visible).toBe(false);
+      sheet.place(0, clip);
+      expect(image.visible).toBe(true);
+    });
+
+    it('keeps its own crop when placed without a clip', () => {
+      const { sheet, image } = baked();
+      sheet.place(-60, clip);
+      sheet.place(-60);
+      expect(image.crop).toEqual([200, 40, 600, 200]);
+    });
   });
 });

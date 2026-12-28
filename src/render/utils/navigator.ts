@@ -11,7 +11,7 @@ import {
   type Progress,
   type WorldDef,
 } from '../../core';
-import { CATALOGUE } from '../../content/skins';
+import { CATALOGUE, type SkinCatalogue } from '../../content/skins';
 import type { ExternalLink } from '../../platform/externalLinks';
 import type { Purchases, SyncOutcome } from '../../platform/purchases';
 import type { Locale } from '../locale';
@@ -51,6 +51,7 @@ export interface NavigatorDeps {
   readonly year: () => number;
   readonly purchases: Purchases;
   readonly teaser?: boolean;
+  readonly catalogue?: SkinCatalogue;
 }
 
 const sceneOf = (state: MenuState): SceneKey => (state.screen === 'level' ? 'ride' : 'menu');
@@ -65,13 +66,14 @@ export const createNavigator = ({
   year,
   purchases,
   teaser = false,
+  catalogue = CATALOGUE,
 }: NavigatorDeps): Navigator => {
   let state: MenuState = HOME;
   let progress = initial;
   // kept for the session only: the world map opens where the player last played
   let lastWorldId: string | undefined;
   const reduce = (event: MenuEvent): MenuState =>
-    reduceMenu(state, event, worlds, progress, year(), { teaser, lastWorldId });
+    reduceMenu(state, event, worlds, progress, year(), { teaser, lastWorldId, catalogue });
   // buy and restore calls still unanswered, also those of a keys screen the player has left
   let inFlight = 0;
   // a purchase started since the last resume: the Play sheet that just closed is what the resume belongs to
@@ -176,9 +178,9 @@ export const createNavigator = ({
       if (effect === 'wear') {
         const worn =
           event.type === 'wear'
-            ? equipSkin(progress, CATALOGUE, worlds, event.id)
+            ? equipSkin(progress, catalogue, worlds, event.id)
             : event.type === 'wearColour'
-              ? equipHairColour(progress, CATALOGUE, event.colour)
+              ? equipHairColour(progress, catalogue, event.colour)
               : undefined;
         if (worn && worn !== progress) {
           progress = worn;
@@ -186,7 +188,7 @@ export const createNavigator = ({
         }
       }
       if (effect === 'useKey' && state.screen === 'look' && state.unlocking !== undefined) {
-        const opened = unlockSkin(progress, CATALOGUE, worlds, state.unlocking);
+        const opened = unlockSkin(progress, catalogue, worlds, state.unlocking);
         if (opened) {
           progress = opened;
           saveProgress(progress);

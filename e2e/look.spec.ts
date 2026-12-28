@@ -1,6 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import w1Json from '../src/content/worlds/w1.json' with { type: 'json' };
+import { HAIR_COLOURS } from '../src/content/skins';
 import { parseWorld } from '../src/core/levels';
+import { swipe } from './swipe';
 import type { DebugState, MenuDebugState } from '../src/render/debugTypes';
 
 interface DebugWindow {
@@ -191,4 +193,75 @@ test('tells only what a level takes when there is no key, and closes with OK', a
   expect((await item(page, 'skin:cap')).look).toBe('locked');
   await tap(page, 'skin:crown');
   await expect.poll(async () => (await menu(page)).labels[1]).toMatch(/^Zdobądź 3 gwiazdki na poziomie /);
+});
+
+// the game has no more than six things in a slot, so the pages of the look screen need a catalogue the spec plants
+const plantCatalogue = async (page: Page, head: number): Promise<void> => {
+  await page.addInitScript(
+    ([count, colours]) => {
+      (window as unknown as { slideBuilderCatalogue: unknown }).slideBuilderCatalogue = {
+        skins: Array.from({ length: count }, (_, i) => ({
+          id: `head-${String(i + 1)}`,
+          slot: 'head',
+          free: true,
+          name: { pl: `Czapka ${String(i + 1)}`, en: `Hat ${String(i + 1)}` },
+        })),
+        hairColours: colours,
+      };
+    },
+    [head, HAIR_COLOURS.map((c) => c.id)] as const,
+  );
+};
+
+const lookPage = async (page: Page): Promise<{ page?: number; pages?: number; settled?: boolean }> => {
+  const { page: at, pages, settled } = await menu(page);
+  return { page: at, pages, settled };
+};
+
+const openLook = async (page: Page, head: number): Promise<void> => {
+  await plantCatalogue(page, head);
+  await seed(page, { ...SAVE_1_0_0, levels: {}, rewards: [] });
+  await tap(page, 'look');
+  await expectScreen(page, 'look');
+};
+
+test('turns the pages of the look screen with the arrows and keeps a worn thing from the second page there', async ({
+  page,
+}) => {
+  await openLook(page, 13);
+  expect(await lookPage(page)).toEqual({ page: 0, pages: 3, settled: true });
+  expect((await menu(page)).items.some((i) => i.id === 'page:prev')).toBe(false);
+  expect((await item(page, 'page:next')).look).toBe('round');
+  await tap(page, 'page:next');
+  await expect.poll(() => lookPage(page)).toEqual({ page: 1, pages: 3, settled: true });
+  expect((await menu(page)).items.some((i) => i.id === 'skin:head-1')).toBe(false);
+  await tap(page, 'skin:head-8');
+  await expect.poll(async () => (await stored(page)).look).toEqual({ head: 'head-8' });
+  expect((await item(page, 'skin:head-8')).look).toBe('worn');
+  expect((await lookPage(page)).page).toBe(1);
+  await tap(page, 'tab:top');
+  await tap(page, 'tab:head');
+  await expect.poll(async () => (await lookPage(page)).page).toBe(1);
+});
+
+test('swipes the cards of the look screen without wearing one, and not from a tab', async ({ page }) => {
+  await openLook(page, 13);
+  const card = await item(page, 'skin:head-2');
+  const from = { x: card.x + card.width / 2, y: card.y + card.height / 2 };
+  await swipe(page, from, [-150]);
+  await expect.poll(() => lookPage(page)).toEqual({ page: 1, pages: 3, settled: true });
+  await swipe(page, from, [200]);
+  await expect.poll(() => lookPage(page)).toEqual({ page: 0, pages: 3, settled: true });
+  expect((await stored(page)).look).toEqual({});
+  const tab = await item(page, 'tab:top');
+  await swipe(page, { x: tab.x + tab.width / 2, y: tab.y + tab.height / 2 }, [-150]);
+  expect(await lookPage(page)).toEqual({ page: 0, pages: 3, settled: true });
+  expect((await state(page))?.screen).toBe('look');
+  expect((await item(page, 'tab:head')).look).toBe('chosen');
+});
+
+test('shows no arrows or dots when the things fit one page', async ({ page }) => {
+  await openLook(page, 5);
+  expect((await lookPage(page)).pages).toBe(1);
+  expect((await menu(page)).items.filter((i) => i.id.startsWith('page:'))).toEqual([]);
 });

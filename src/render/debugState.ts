@@ -1,3 +1,4 @@
+import type { SkinCatalogue } from '../content/skins';
 import type { Purchases } from '../platform/purchases';
 import type { DebugState, MenuDebugState } from './debugTypes';
 
@@ -5,6 +6,7 @@ declare global {
   interface Window {
     slideBuilder?: DebugState | MenuDebugState;
     slideBuilderPurchases?: Purchases;
+    slideBuilderCatalogue?: SkinCatalogue;
   }
 }
 
@@ -12,6 +14,9 @@ const DEBUG = import.meta.env.DEV || import.meta.env.MODE === 'e2e';
 
 /** A fake Google Play the e2e specs plant before the app boots; production builds never look for one. */
 export const debugPurchases = (): Purchases | undefined => (DEBUG ? window.slideBuilderPurchases : undefined);
+
+/** A catalogue the e2e specs plant to get more things than the game has, so the Look screen pages; production builds never look for one. */
+export const debugCatalogue = (): SkinCatalogue | undefined => (DEBUG ? window.slideBuilderCatalogue : undefined);
 
 export const publishState = (state: DebugState | MenuDebugState): void => {
   if (DEBUG) window.slideBuilder = state;

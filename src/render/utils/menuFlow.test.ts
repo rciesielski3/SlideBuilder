@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { freshProgress, type Progress, type WorldDef } from '../../core';
-import { TEST_WORLD } from '../testFixtures';
+import { syntheticCatalogue, TEST_WORLD } from '../testFixtures';
 import {
   effectOf,
   handlesBack,
@@ -195,7 +195,7 @@ describe('settings flow', () => {
 });
 
 describe('look screen flow', () => {
-  const look: MenuState = { screen: 'look', tab: 'head' };
+  const look: MenuState = { screen: 'look', tab: 'head', page: 0 };
 
   it('opens from home on the head tab and goes back home', () => {
     expect(step(HOME, { type: 'look' })).toEqual(look);
@@ -204,9 +204,9 @@ describe('look screen flow', () => {
   });
 
   it('switches tabs and ignores the tab that is open', () => {
-    expect(step(look, { type: 'lookTab', tab: 'hair' })).toEqual({ screen: 'look', tab: 'hair' });
+    expect(step(look, { type: 'lookTab', tab: 'hair' })).toEqual({ screen: 'look', tab: 'hair', page: 0 });
     expect(step(look, { type: 'lookTab', tab: 'head' })).toBe(look);
-    expect(step({ screen: 'look', tab: 'hair' }, { type: 'back' })).toBe(HOME);
+    expect(step({ screen: 'look', tab: 'hair', page: 0 }, { type: 'back' })).toBe(HOME);
   });
 
   it.each([{ type: 'look' }, { type: 'lookTab', tab: 'top' }, { type: 'wear', id: 'cap' }] as const)(
@@ -251,7 +251,7 @@ describe('the gate to the grown-ups area', () => {
     for (const state of [typed('19'), { screen: 'adults' }, keys] as const) {
       expect(step(state, { type: 'leaveArea' })).toEqual(settings);
     }
-    for (const state of [HOME, asking, { screen: 'about' }, { screen: 'look', tab: 'head' }] as const) {
+    for (const state of [HOME, asking, { screen: 'about' }, { screen: 'look', tab: 'head', page: 0 }] as const) {
       expect(step(state, { type: 'leaveArea' })).toBe(state);
     }
   });
@@ -314,8 +314,8 @@ describe('key window flow', () => {
   };
   const run = (state: MenuState, event: MenuEvent, progress: Progress = fresh): MenuState =>
     reduceMenu(state, event, [rewarded], progress, YEAR);
-  const look: MenuState = { screen: 'look', tab: 'top' };
-  const open: MenuState = { screen: 'look', tab: 'top', unlocking: 'cap' };
+  const look: MenuState = { screen: 'look', tab: 'top', page: 0 };
+  const open: MenuState = { screen: 'look', tab: 'top', page: 0, unlocking: 'cap' };
 
   it('opens on a locked thing, keeping the tab, and closes with Back without leaving the screen', () => {
     expect(run(look, { type: 'locked', id: 'cap' })).toEqual(open);
@@ -406,7 +406,7 @@ describe('keys screen flow', () => {
   });
 
   it('buys, restores and retries nowhere else', () => {
-    for (const state of [HOME, adults, settings, { screen: 'look', tab: 'head' } as MenuState])
+    for (const state of [HOME, adults, settings, { screen: 'look', tab: 'head', page: 0 } as MenuState])
       for (const event of everyEvent.slice(1)) expect(step(state, event)).toBe(state);
   });
 
@@ -554,5 +554,82 @@ describe('world map pages', () => {
 
   it('goes home with Back from any page', () => {
     expect(go(at(2), { type: 'back' })).toEqual(HOME);
+  });
+});
+
+describe('look screen pages', () => {
+  const catalogue = syntheticCatalogue({ head: 13, top: 7, hair: 11 });
+  const wearing = (look: Record<string, string>): Progress => ({ ...fresh, look });
+  const run = (state: MenuState, event: MenuEvent, progress: Progress = fresh): MenuState =>
+    reduceMenu(state, event, worlds, progress, 2026, { catalogue });
+  const at = (tab: 'head' | 'top' | 'hair', page: number, unlocking?: string): MenuState => ({
+    screen: 'look',
+    tab,
+    page,
+    ...(unlocking !== undefined && { unlocking }),
+  });
+
+  it('opens on the page of what the rider wears in the head tab', () => {
+    expect(run(HOME, { type: 'look' }, wearing({ head: 'head-13' }))).toEqual(at('head', 2));
+    expect(run(HOME, { type: 'look' })).toEqual(at('head', 0));
+  });
+
+  it('opens each tab on the page of what is worn in it, the hairstyle for hair', () => {
+    const progress = wearing({ head: 'head-13', top: 'top-7', hair: 'hair-6' });
+    expect(run(at('head', 0), { type: 'lookTab', tab: 'top' }, progress)).toEqual(at('top', 1));
+    expect(run(at('top', 1), { type: 'lookTab', tab: 'hair' }, progress)).toEqual(at('hair', 1));
+    expect(run(at('hair', 1), { type: 'lookTab', tab: 'head' }, progress)).toEqual(at('head', 2));
+  });
+
+  it('turns to a page that exists and keeps the state for the one it is on', () => {
+    expect(run(at('head', 0), { type: 'lookPage', page: 1 })).toEqual(at('head', 1));
+    const here = at('head', 1);
+    expect(run(here, { type: 'lookPage', page: 1 })).toBe(here);
+  });
+
+  it('keeps a page among those there are', () => {
+    expect(run(at('head', 0), { type: 'lookPage', page: 9 })).toEqual(at('head', 2));
+    expect(run(at('top', 1), { type: 'lookPage', page: -4 })).toEqual(at('top', 0));
+    expect(run(at('top', 0), { type: 'lookPage', page: 3 })).toEqual(at('top', 1));
+  });
+
+  it('pulls a page that no longer exists back to the last one when the page is turned', () => {
+    expect(run(at('top', 5), { type: 'lookPage', page: 5 })).toEqual(at('top', 1));
+    expect(run(at('hair', 4), { type: 'lookPage', page: 4 })).toEqual(at('hair', 2));
+  });
+
+  it('keeps one page for exactly as many things as a page holds, and opens a second for one more', () => {
+    const exact = syntheticCatalogue({ head: 6, top: 7 });
+    const go = (state: MenuState, page: number): MenuState =>
+      reduceMenu(state, { type: 'lookPage', page }, worlds, fresh, 2026, { catalogue: exact });
+    expect(go(at('head', 0), 1)).toEqual(at('head', 0));
+    expect(go(at('top', 0), 1)).toEqual(at('top', 1));
+    expect(go(at('top', 0), 2)).toEqual(at('top', 1));
+  });
+
+  it('ignores a page turn away from the look screen and under the key window', () => {
+    expect(run(worldMap, { type: 'lookPage', page: 1 })).toBe(worldMap);
+    const open = at('head', 1, 'head-8');
+    expect(run(open, { type: 'lookPage', page: 0 })).toBe(open);
+  });
+
+  it('stays on its page when something is worn, the key window opens, a key is used or the window closes', () => {
+    const [first, ...rest] = TEST_WORLD.levels;
+    if (!first) throw new Error('no level');
+    const gives = { ...first, reward: { kind: 'skin' as const, id: 'head-14', when: 'complete' as const } };
+    const rewarded: WorldDef = { ...TEST_WORLD, levels: [gives, ...rest] };
+    const gated = {
+      ...catalogue,
+      skins: [...catalogue.skins, { id: 'head-14', slot: 'head' as const, key: true, name: { pl: 'x', en: 'x' } }],
+    };
+    const go = (state: MenuState, event: MenuEvent): MenuState =>
+      reduceMenu(state, event, [rewarded], fresh, 2026, { catalogue: gated });
+    const state = at('head', 2);
+    expect(go(state, { type: 'wear', id: 'head-13' })).toBe(state);
+    expect(go(state, { type: 'wearColour', colour: 'red' })).toBe(state);
+    const asking = go(state, { type: 'locked', id: 'head-14' });
+    expect(asking).toEqual(at('head', 2, 'head-14'));
+    expect(go(asking, { type: 'back' })).toEqual(at('head', 2));
+    expect(go(asking, { type: 'useKey' })).toEqual(at('head', 2));
   });
 });

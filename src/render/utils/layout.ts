@@ -17,7 +17,7 @@ export const MIN_INSET = 8;
 const MAX_GAP = 16;
 const PADDING = 8;
 const TOP_ROW_HEIGHT = 48;
-const MENU_GAP = 8;
+export const MENU_GAP = 8;
 const SKIP_CHIP = { width: 64, height: 44 } as const;
 const MAX_BANNERS = 2;
 
@@ -474,6 +474,9 @@ export const worldInsets = (
   left: safe.left + margin,
 });
 
+export const containsPoint = ({ x, y, width, height }: Rect, p: Point): boolean =>
+  p.x >= x && p.x < x + width && p.y >= y && p.y < y + height;
+
 export const hitButton = (buttons: readonly Button[], { x, y }: Point): ButtonId | undefined =>
   buttons.find((b) => x >= b.x && x < b.x + b.width && y >= b.y && y < b.y + b.height)?.id;
 
@@ -636,9 +639,9 @@ const worldRow = (screen: Size, safeArea: Insets, count: number, bottom: number)
     bottom,
   });
 
-const pagerLayout = (screen: Size, top: number, pages: number): PagerLayout => {
-  const centre = screen.width / 2;
-  const { arrow, arrowAt, dot, clearance } = PAGER;
+/** Arrows `arrowAt` either side of `centre`, with a dot for each page between them. */
+export const pagerLayout = (centre: number, top: number, pages: number, arrowAt: number): PagerLayout => {
+  const { arrow, dot, clearance } = PAGER;
   const at = (x: number): Rect => ({ x: x - arrow / 2, y: top, width: arrow, height: arrow });
   // how far from the middle a dot may stand and still keep clear of the arrows
   const reach = arrowAt - arrow / 2 - dot.current - dot.line / 2 - clearance;
@@ -656,7 +659,7 @@ export const worldMapLayout = (screen: Size, safeArea: Insets, count: number): W
   const pagerTop = screen.height - floored(safeArea).bottom - UI.lip - PAGER.arrow;
   return {
     ...worldRow(screen, safeArea, CARDS_PER_PAGE, pagerTop - PAGER.above),
-    pager: pagerLayout(screen, pagerTop, mapPageCount(count)),
+    pager: pagerLayout(screen.width / 2, pagerTop, mapPageCount(count), PAGER.arrowAt),
   };
 };
 

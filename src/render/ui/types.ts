@@ -53,6 +53,7 @@ export type ItemLook =
   | 'faded'
   | 'off'
   | 'segment'
+  | 'round'
   | 'chosen'
   | 'worn'
   | 'bare'

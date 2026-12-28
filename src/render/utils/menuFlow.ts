@@ -4,9 +4,10 @@ import type { Locale } from '../locale';
 import { isAdultYear, YEAR_DIGITS } from './ageGate';
 import type { UiKey } from '../uiStrings';
 import type { LookTab } from './lookLayout';
+import { clampLookPage, shownSkins, wornPage } from './lookPages';
 import { clampMapPage, mapCardCount, mapPageOfWorld } from './mapPages';
 import { buyMessage, priceState, restoreMessage, type PriceState } from './shop';
-import { CATALOGUE } from '../../content/skins';
+import { CATALOGUE, type SkinCatalogue } from '../../content/skins';
 import {
   hasProgressToReset,
   isLevelUnlocked,
@@ -25,7 +26,7 @@ export type MenuState =
   | { readonly screen: 'levelSelect'; readonly worldId: string }
   | { readonly screen: 'level'; readonly ref: LevelRef }
   | { readonly screen: 'settings'; readonly confirmingReset: boolean }
-  | { readonly screen: 'look'; readonly tab: LookTab; readonly unlocking?: string }
+  | { readonly screen: 'look'; readonly tab: LookTab; readonly page: number; readonly unlocking?: string }
   | { readonly screen: 'gate'; readonly digits: string }
   | { readonly screen: 'adults' }
   | {
@@ -51,6 +52,7 @@ export type MenuEvent =
   | { readonly type: 'bought'; readonly outcome: BuyOutcome }
   | { readonly type: 'restored'; readonly outcome: SyncOutcome }
   | { readonly type: 'lookTab'; readonly tab: LookTab }
+  | { readonly type: 'lookPage'; readonly page: number }
   | { readonly type: 'wear' | 'locked'; readonly id: string }
   | { readonly type: 'useKey' }
   | { readonly type: 'wearColour'; readonly colour: string }
@@ -67,14 +69,27 @@ export const worldAfter = (worlds: readonly WorldDef[], worldId: string): WorldD
 
 export const HOME: MenuState = { screen: 'home' };
 const SETTINGS: MenuState = { screen: 'settings', confirmingReset: false };
-const LOOK: MenuState = { screen: 'look', tab: 'head' };
 
-export interface MapContext {
+export interface MenuContext {
   /** Whether the new-world card takes a place on the map. */
   readonly teaser?: boolean;
   /** The world a level was last entered in, this session. */
   readonly lastWorldId?: string | undefined;
+  /** What the Look screen shows; the game's own unless a test brings another. */
+  readonly catalogue?: SkinCatalogue;
 }
+
+// a tab opens on the page of what the rider wears in it
+const lookAt = (
+  tab: LookTab,
+  catalogue: SkinCatalogue,
+  worlds: readonly WorldDef[],
+  progress: Progress,
+): MenuState => ({
+  screen: 'look',
+  tab,
+  page: wornPage(catalogue, worlds, progress, tab),
+});
 
 const mapAt = (worlds: readonly WorldDef[], worldId: string | undefined): MenuState => ({
   screen: 'worldMap',
@@ -147,8 +162,9 @@ export const reduceMenu = (
   progress: Progress,
   // the current year; without it nobody passes the gate
   year = Number.NaN,
-  map: MapContext = {},
+  map: MenuContext = {},
 ): MenuState => {
+  const { catalogue = CATALOGUE } = map;
   switch (event.type) {
     case 'play':
       return state.screen === 'home' ? mapAt(worlds, openingWorld(worlds, progress, map.lastWorldId)) : state;
@@ -180,18 +196,23 @@ export const reduceMenu = (
     case 'reset':
       return effectOf(state, event) === 'reset' ? SETTINGS : state;
     case 'look':
-      return state.screen === 'home' ? LOOK : state;
+      return state.screen === 'home' ? lookAt('head', catalogue, worlds, progress) : state;
     case 'lookTab':
-      return lookOpen(state) && state.tab !== event.tab ? { screen: 'look', tab: event.tab } : state;
+      return lookOpen(state) && state.tab !== event.tab ? lookAt(event.tab, catalogue, worlds, progress) : state;
+    case 'lookPage': {
+      if (!lookOpen(state)) return state;
+      const page = clampLookPage(event.page, shownSkins(catalogue, worlds, state.tab).length, state.tab);
+      return page === state.page ? state : { ...state, page };
+    }
     case 'locked':
       return lookOpen(state) &&
-        visibleSkins(CATALOGUE, worlds).some((s) => s.id === event.id) &&
-        !ownsSkin(progress, CATALOGUE, event.id)
-        ? { screen: 'look', tab: state.tab, unlocking: event.id }
+        visibleSkins(catalogue, worlds).some((s) => s.id === event.id) &&
+        !ownsSkin(progress, catalogue, event.id)
+        ? { ...state, unlocking: event.id }
         : state;
     case 'useKey':
       return effectOf(state, event) === 'useKey' && state.screen === 'look'
-        ? { screen: 'look', tab: state.tab }
+        ? { screen: 'look', tab: state.tab, page: state.page }
         : state;
     case 'wear':
     case 'wearColour':
@@ -255,7 +276,7 @@ export const reduceMenu = (
         case 'settings':
           return state.confirmingReset ? SETTINGS : HOME;
         case 'look':
-          return state.unlocking === undefined ? HOME : { screen: 'look', tab: state.tab };
+          return state.unlocking === undefined ? HOME : { screen: 'look', tab: state.tab, page: state.page };
         case 'keys':
           return { screen: 'adults' };
         case 'about':

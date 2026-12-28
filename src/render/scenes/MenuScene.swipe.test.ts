@@ -2,9 +2,11 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { freshProgress, type Point, type WorldDef } from '../../core';
 import { publishState } from '../debugState';
 import type { MenuDebugState } from '../debugTypes';
-import { fakePurchases, TEST_WORLD, type FakePurchases } from '../testFixtures';
+import type { SkinCatalogue } from '../../content/skins';
+import { fakePurchases, syntheticCatalogue, TEST_WORLD, type FakePurchases } from '../testFixtures';
 import { UI } from '../theme';
 import { STRINGS } from '../strings';
+import { lookParts } from '../utils/lookView';
 import { menuView } from '../utils/menuView';
 import { createNavigator, type Navigator } from '../utils/navigator';
 import { TAP_SLOP_PX } from '../utils/tap';
@@ -59,6 +61,7 @@ interface Shown {
   y: number;
   visible: boolean;
   text?: string;
+  crop?: readonly number[];
 }
 interface Tween {
   readonly from: number;
@@ -77,6 +80,7 @@ const fake = (state: Shown): object => {
         if (prop === 'setX') [target.x] = args as [number];
         if (prop === 'setVisible') [target.visible] = args as [boolean];
         if (prop === 'setText') [target.text] = args as [string];
+        if (prop === 'setCrop') target.crop = args as number[];
         return object;
       };
     },
@@ -113,9 +117,11 @@ interface Options {
   readonly ratio?: number;
   /** null leaves the setting to the platform. */
   readonly reducedMotion?: boolean | null;
+  /** Opens the look screen on this catalogue instead of the world map. */
+  readonly catalogue?: SkinCatalogue;
 }
 
-const setup = ({ worlds = WORLDS, ratio = 1, reducedMotion = false }: Options = {}): Harness => {
+const setup = ({ worlds = WORLDS, ratio = 1, reducedMotion = false, catalogue }: Options = {}): Harness => {
   const show = vi.fn();
   const purchases = fakePurchases();
   const nav: Navigator = createNavigator({
@@ -128,11 +134,13 @@ const setup = ({ worlds = WORLDS, ratio = 1, reducedMotion = false }: Options = 
     year: () => 2026,
     purchases: purchases.purchases,
     teaser: true,
+    ...(catalogue && { catalogue }),
   });
   const scene = new MenuScene({
     worlds,
     nav,
     teaser: true,
+    ...(catalogue && { catalogue }),
     ...(reducedMotion !== null && { reducedMotion: (): boolean => reducedMotion }),
   });
   const handlers = new Map<string, Handler>();
@@ -210,7 +218,7 @@ const setup = ({ worlds = WORLDS, ratio = 1, reducedMotion = false }: Options = 
     },
   });
   scene.create();
-  nav.dispatch({ type: 'play' });
+  nav.dispatch({ type: catalogue ? 'look' : 'play' });
   resize();
 
   const emit = (name: string, pointer: object): void => {
@@ -236,7 +244,7 @@ const setup = ({ worlds = WORLDS, ratio = 1, reducedMotion = false }: Options = 
     emit(event, pointer(down.x + dx, down.y + dy, false, canceled));
   };
   const view = (): ReturnType<typeof menuView> =>
-    menuView(nav.state(), worlds, freshProgress(), SCREEN, NO_INSETS, true);
+    menuView(nav.state(), worlds, nav.progress(), SCREEN, NO_INSETS, true, '', catalogue);
   const centreOf = (id: string): Point => {
     const rect = view().base.items.find((i) => i.id === id)?.rect;
     if (!rect) throw new Error(`no ${id} on this page`);
@@ -647,5 +655,132 @@ describe('world map swipe, the rest of the gestures', () => {
     map.release();
     expect(map.tweens).toHaveLength(0);
     expect(map.page()).toBe(1);
+  });
+});
+
+describe('look screen swipe', () => {
+  const [first, ...rest] = TEST_WORLD.levels;
+  if (!first) throw new Error('no level');
+  const gives = { ...first, reward: { kind: 'skin' as const, id: 'head-lock', when: 'complete' as const } };
+  const worlds = [{ ...TEST_WORLD, levels: [gives, ...rest] }];
+  const plain = syntheticCatalogue({ head: 13 });
+  // the thing that keys open comes first, so it stands on the first page
+  const catalogue: SkinCatalogue = {
+    ...plain,
+    skins: [{ id: 'head-lock', slot: 'head', key: true, name: { pl: 'x', en: 'x' } }, ...plain.skins],
+  };
+  const stateOf = (look: Harness): object => look.nav.state();
+  const open = (): Harness => setup({ worlds, catalogue });
+  const clip = lookParts('head', 0, SCREEN, NO_INSETS, freshProgress(), worlds, catalogue).layout.area;
+
+  it('starts on the page of what is worn and publishes the pages', () => {
+    const look = open();
+    expect(stateOf(look)).toEqual({ screen: 'look', tab: 'head', page: 0 });
+    expect(look.published()).toMatchObject({ screen: 'look', page: 0, pages: 3, settled: true });
+  });
+
+  it('turns the page with a swipe on the cards without wearing the card it started on or opening the key window', () => {
+    const look = open();
+    const onLocked = look.centreOf('skin:head-lock');
+    look.press(onLocked);
+    look.move(FAR);
+    look.release(FAR);
+    look.finish();
+    expect(stateOf(look)).toEqual({ screen: 'look', tab: 'head', page: 1 });
+    look.press(look.centreOf('skin:head-7'));
+    look.move(FAR);
+    look.release(FAR);
+    look.finish();
+    expect(stateOf(look)).toEqual({ screen: 'look', tab: 'head', page: 2 });
+    expect(look.nav.progress().look).toEqual({});
+    expect(look.nav.progress().keyUnlocked).toEqual([]);
+  });
+
+  it('moves the pages inside the cards area only and keeps the colours and the header where they are', () => {
+    const look = open();
+    look.press(look.centreOf('skin:head-1'));
+    look.move(-60);
+    expect(look.sheet('page0')).toMatchObject({
+      x: -60,
+      crop: [clip.x + 60, expect.any(Number), clip.width - 60, expect.any(Number)],
+    });
+    expect(look.sheet('page1')).toMatchObject({
+      x: clip.width - 60,
+      crop: [clip.x, expect.any(Number), 60, expect.any(Number)],
+    });
+    expect(look.sheet('chrome')).toMatchObject({ x: 0, visible: true });
+    expect(look.published()).toMatchObject({ page: 0, settled: false });
+  });
+
+  it('does not turn the page with a drag that starts on a tab or on the preview', () => {
+    const look = open();
+    look.press(look.centreOf('tab:top'));
+    look.move(FAR);
+    look.release(FAR);
+    expect(look.tweens).toHaveLength(0);
+    expect(stateOf(look)).toEqual({ screen: 'look', tab: 'head', page: 0 });
+    look.press(look.centreOf('preview'));
+    look.move(FAR);
+    look.release(FAR);
+    expect(look.tweens).toHaveLength(0);
+  });
+
+  it('turns the page from an arrow and wears a thing from the page it reached, which stays on its page', () => {
+    const look = open();
+    look.press(look.centreOf('page:next'));
+    look.release();
+    expect(look.tween()).toMatchObject({ from: 0, to: -clip.width });
+    look.finish();
+    expect(stateOf(look)).toEqual({ screen: 'look', tab: 'head', page: 1 });
+    look.press(look.centreOf('skin:head-7'));
+    look.release();
+    expect(look.nav.progress().look).toEqual({ head: 'head-7' });
+    expect(stateOf(look)).toEqual({ screen: 'look', tab: 'head', page: 1 });
+    expect(look.published()).toMatchObject({ page: 1, pages: 3 });
+  });
+
+  it('does not change the page when a key window opens and closes', () => {
+    const look = open();
+    look.press(look.centreOf('skin:head-lock'));
+    look.release();
+    expect(stateOf(look)).toEqual({ screen: 'look', tab: 'head', page: 0, unlocking: 'head-lock' });
+    look.press({ x: 1, y: 1 });
+    look.move(FAR);
+    look.release(FAR);
+    expect(look.tweens).toHaveLength(0);
+    look.nav.dispatch({ type: 'back' });
+    expect(stateOf(look)).toEqual({ screen: 'look', tab: 'head', page: 0 });
+  });
+
+  it('does not turn the page with a drag that starts on the colours, which stand among the cards on a narrow screen', () => {
+    const look = setup({ worlds, catalogue: syntheticCatalogue({ head: 3, hair: 12 }) });
+    look.nav.dispatch({ type: 'lookTab', tab: 'hair' });
+    look.press(look.centreOf('colour:red'));
+    look.move(FAR);
+    look.release(FAR);
+    expect(look.tweens).toHaveLength(0);
+    expect(stateOf(look)).toEqual({ screen: 'look', tab: 'hair', page: 0 });
+    look.press(look.centreOf('skin:hair-1'));
+    look.move(FAR);
+    look.release(FAR);
+    look.finish();
+    expect(stateOf(look)).toEqual({ screen: 'look', tab: 'hair', page: 1 });
+  });
+
+  it('changes the page at once with reduced motion', () => {
+    const look = setup({ worlds, catalogue, reducedMotion: true });
+    look.press(look.centreOf('page:next'));
+    look.release();
+    expect(stateOf(look)).toEqual({ screen: 'look', tab: 'head', page: 1 });
+    expect(look.tweens).toHaveLength(0);
+  });
+
+  it('neither swipes nor bakes pages when every thing fits one page', () => {
+    const look = setup({ worlds, catalogue: syntheticCatalogue({ head: 4 }) });
+    look.press(look.centreOf('skin:head-1'));
+    look.move(FAR);
+    look.release(FAR);
+    expect(look.tweens).toHaveLength(0);
+    expect(look.published()).toMatchObject({ pages: 1 });
   });
 });

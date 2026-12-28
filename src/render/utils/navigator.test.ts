@@ -327,9 +327,9 @@ describe('using a key', () => {
   it('spends one key, saves, closes the window and does not wear the thing', () => {
     const { nav, saved } = wired('keys_3');
     nav.dispatch({ type: 'locked', id: 'cap' });
-    expect(nav.state()).toEqual({ screen: 'look', tab: 'head', unlocking: 'cap' });
+    expect(nav.state()).toEqual({ screen: 'look', tab: 'head', page: 0, unlocking: 'cap' });
     expect(nav.dispatch({ type: 'useKey' })).toBe(true);
-    expect(nav.state()).toEqual({ screen: 'look', tab: 'head' });
+    expect(nav.state()).toEqual({ screen: 'look', tab: 'head', page: 0 });
     expect(nav.progress().keyUnlocked).toEqual(['skin:cap']);
     expect(keysAvailable(nav.progress())).toBe(2);
     expect(nav.progress().look).toEqual({});

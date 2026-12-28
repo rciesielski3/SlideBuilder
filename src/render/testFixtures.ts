@@ -1,4 +1,14 @@
-import { levelContext, MAX_PIECES, PIECES, type LevelDef, type PieceKind, type WorldDef } from '../core';
+import { HAIR_COLOURS, type SkinCatalogue } from '../content/skins';
+import {
+  levelContext,
+  LOOK_SLOTS,
+  MAX_PIECES,
+  PIECES,
+  type LevelDef,
+  type LookSlot,
+  type PieceKind,
+  type WorldDef,
+} from '../core';
 import type { BuyOutcome, PricesOutcome, Purchases, SyncOutcome } from '../platform/purchases';
 import type { Gfx } from './draw';
 import { startFlow, type FlowState, type LevelSession } from './utils/flow';
@@ -86,3 +96,16 @@ export const fakePurchases = (): FakePurchases => {
     },
   };
 };
+
+/** A catalogue with that many free things in each slot, named `<slot> 1`, `<slot> 2` and so on. */
+export const syntheticCatalogue = (counts: Partial<Record<LookSlot, number>>): SkinCatalogue => ({
+  skins: LOOK_SLOTS.flatMap((slot) =>
+    Array.from({ length: counts[slot] ?? 0 }, (_, i) => ({
+      id: `${slot}-${String(i + 1)}`,
+      slot,
+      free: true,
+      name: { pl: `${slot} ${String(i + 1)}`, en: `${slot} ${String(i + 1)}` },
+    })),
+  ),
+  hairColours: HAIR_COLOURS.map((c) => c.id),
+});

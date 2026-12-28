@@ -5,6 +5,7 @@ import type { Rect } from './utils/layout';
 
 // WebGL tessellates a Graphics again on every frame, so static art is drawn once into a texture and shown as one image
 export class Sheet {
+  private crop: Rect | undefined;
   private baked:
     { readonly texture: Phaser.Textures.DynamicTexture; readonly image: Phaser.GameObjects.Image } | undefined;
 
@@ -27,19 +28,38 @@ export class Sheet {
       .draw([...entries])
       .render();
     baked.image.setScale(1 / ratio).setVisible(true);
-    if (!crop) {
+    this.crop = crop;
+    this.applyCrop(0);
+  }
+
+  /** Puts the sheet `x` dp from where it was baked; with a `clip`, only what falls inside it shows. */
+  place(x: number, clip?: Rect): void {
+    this.baked?.image.setX(x).setVisible(true);
+    this.applyCrop(x, clip);
+  }
+
+  // the crop lives in the texture, so a sheet moved under a clip shows the part of its crop that is still inside the clip
+  private applyCrop(x: number, clip?: Rect): void {
+    const { baked, crop } = this;
+    if (!baked) return;
+    const { width, height } = this.scene.scale;
+    const ratio = ratioOf(this.scene.scale);
+    if (!crop && !clip) {
       baked.image.setCrop();
       return;
     }
-    const left = Math.max(0, Math.floor(crop.x * ratio));
-    const top = Math.max(0, Math.floor(crop.y * ratio));
-    const right = Math.min(width, Math.ceil((crop.x + crop.width) * ratio));
-    const bottom = Math.min(height, Math.ceil((crop.y + crop.height) * ratio));
-    baked.image.setCrop(left, top, right - left, bottom - top);
-  }
-
-  place(x: number): void {
-    this.baked?.image.setX(x).setVisible(true);
+    const whole = crop ?? { x: 0, y: 0, width: width / ratio, height: height / ratio };
+    const left = clip ? Math.max(whole.x, clip.x - x) : whole.x;
+    const right = clip ? Math.min(whole.x + whole.width, clip.x + clip.width - x) : whole.x + whole.width;
+    if (right <= left) {
+      baked.image.setVisible(false);
+      return;
+    }
+    const first = Math.max(0, Math.floor(left * ratio));
+    const top = Math.max(0, Math.floor(whole.y * ratio));
+    const last = Math.min(width, Math.ceil(right * ratio));
+    const bottom = Math.min(height, Math.ceil((whole.y + whole.height) * ratio));
+    baked.image.setCrop(first, top, last - first, bottom - top);
   }
 
   // an empty sheet is still a full-screen blend every frame, so it is hidden instead

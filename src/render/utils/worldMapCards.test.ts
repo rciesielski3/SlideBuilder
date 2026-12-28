@@ -101,6 +101,7 @@ describe.each(SCREENS)('the paged world map on $name', ({ size, insets }) => {
           const side = arrow.id === 'page:prev' ? -1 : 1;
           expect(arrow.rect.x + arrow.rect.width / 2).toBe(size.width / 2 + side * 92);
           expect(arrow.event).toEqual({ type: 'mapPage', page: page + side });
+          expect(arrow.look).toBe('round');
         }
       });
     });

@@ -17,14 +17,24 @@ import type { IconSpec, TextSpec } from '../src/render/ui/types';
 import { GAUGE } from '../src/render/utils/gauge';
 import { NEAR_SCORE } from '../src/render/utils/hud';
 import { menuView, layerTexts } from '../src/render/utils/menuView';
-import { lookLayout } from '../src/render/utils/lookLayout';
+import { LOOK_TABS, lookLayout } from '../src/render/utils/lookLayout';
 import { unlockDialog } from '../src/render/utils/lookView';
 import { UNLOCK_STAR_RADIUS } from '../src/render/utils/lookLayout';
-import { ICON_GAP, KEY_REACH, LOCK_REACH, starExtent, starReach, WORN_BADGE } from '../src/render/ui/items';
+import {
+  ICON_GAP,
+  KEY_REACH,
+  LOCK_REACH,
+  starExtent,
+  starReach,
+  withinCentre,
+  WORN_BADGE,
+} from '../src/render/ui/items';
 import { keyExtent } from '../src/render/ui/keyShape';
 import { KEY_PILL, screenHeader } from '../src/render/ui/screen';
 import { skinSource, visibleSkins } from '../src/core';
 import { CATALOGUE } from '../src/content/skins';
+import { syntheticCatalogue } from '../src/render/testFixtures';
+import { t, type UiKey } from '../src/render/uiStrings';
 import {
   cardLayout,
   confirmLayout,
@@ -400,7 +410,7 @@ test.describe('look screen', () => {
               look: { ...everyReward.look, [tab]: skin.id },
             }));
           const layers = [freshProgress(), everyReward, ...worn].map(
-            (progress) => menuView({ screen: 'look', tab }, allWorlds, progress, size, insets).base,
+            (progress) => menuView({ screen: 'look', tab, page: 0 }, allWorlds, progress, size, insets).base,
           );
           const metrics = await expectTextsFit(
             page,
@@ -425,6 +435,43 @@ test.describe('look screen', () => {
           }
         });
       }
+    }
+  }
+});
+
+// the tabs share the width of the panel, so a fourth one leaves each less; the title gives way to the pager in the top bar
+test.describe('look screen with a pager and four tabs', () => {
+  const crowded = [
+    { name: '568x320', size: { width: 568, height: 320 }, insets: noInsets },
+    ...variants.filter(({ size }) => size.width === 568),
+  ];
+  const withKeys = { ...freshProgress(), packs: ['keys_3'] };
+  for (const { name, size, insets } of crowded) {
+    for (const locale of LOCALES) {
+      test(`fits the ${locale} title, the key counter and four tabs with room to spare on ${name}`, async ({
+        page,
+      }) => {
+        setLocale(locale);
+        const tabs = lookLayout(size, insets, { tab: 'head', colours: 4, tabs: LOOK_TABS.length + 1, pages: 3 }).tabs;
+        for (const rect of tabs) {
+          expect(rect.width, 'tab width').toBeGreaterThanOrEqual(MIN_TARGET);
+          expect(rect.height, 'tab height').toBeGreaterThanOrEqual(MIN_TARGET);
+        }
+        const names = LOOK_TABS.flatMap((id) =>
+          tabs.map((rect) => withinCentre(t(`look.${id}` satisfies UiKey), 17, rect)),
+        );
+        const bar = menuView(
+          { screen: 'look', tab: 'head', page: 1 },
+          allWorlds,
+          withKeys,
+          size,
+          insets,
+          false,
+          '',
+          syntheticCatalogue({ head: 13 }),
+        ).base;
+        await expectTextsFit(page, [...names, ...layerTexts(bar)]);
+      });
     }
   }
 });
@@ -591,7 +638,7 @@ test.describe('key counter', () => {
         const views = counted.map(([counter, packs]) => ({
           counter,
           base: menuView(
-            { screen: 'look', tab: 'head' },
+            { screen: 'look', tab: 'head', page: 0 },
             allWorlds,
             { ...freshProgress(), packs: [...packs] },
             size,
@@ -599,13 +646,13 @@ test.describe('key counter', () => {
           ).base,
         }));
         const spent = menuView(
-          { screen: 'look', tab: 'head' },
+          { screen: 'look', tab: 'head', page: 0 },
           allWorlds,
           { ...freshProgress(), packs: ['keys_3'], keyUnlocked: ['skin:cap'] },
           size,
           insets,
         ).base;
-        const tenHeader = lookLayout(size, insets, 'head', 5).header;
+        const tenHeader = lookLayout(size, insets, { tab: 'head', colours: 5 }).header;
         const ten = { items: screenHeader(tenHeader, 'Look', '10', 'key').items };
         const cases = [
           ...views.map(({ counter, base }) => ({ counter, items: base.items })),
