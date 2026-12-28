@@ -171,6 +171,39 @@ describe('the measures of the mockup', () => {
   });
 });
 
+describe('the pager and the card limits', () => {
+  const map = (cards: number, size: { width: number; height: number }): MenuLayer =>
+    menuView({ screen: 'worldMap', page: 0 }, worldsOf(cards), freshProgress(), size, NO_INSETS).base;
+
+  it('appears only above three cards', () => {
+    const size = { width: 844, height: 390 };
+    expect(map(3, size).items.filter(isArrow)).toEqual([]);
+    expect(dotBoxes(map(3, size))).toEqual([]);
+    expect(map(4, size).items.filter(isArrow)).toHaveLength(1);
+  });
+
+  it('spaces the dots 22 dp apart at the height of the arrow centres', () => {
+    const layer = map(12, { width: 844, height: 390 });
+    const arrow = layer.items.find(isArrow)?.rect;
+    const dots = layer.icons.flatMap((icon) => (icon.kind === 'pageDot' ? [icon.at] : []));
+    expect(dots.map((dot) => dot.x - (dots[0]?.x ?? 0))).toEqual([0, 22, 44, 66]);
+    expect(new Set(dots.map((dot) => dot.y))).toEqual(new Set([(arrow?.y ?? 0) + (arrow?.height ?? 0) / 2]));
+  });
+
+  it.each([
+    { width: 568, height: 320, gap: 16 },
+    { width: 844, height: 390, gap: 26 },
+  ])('leaves $gap dp between the cards on $width dp', ({ width, height, gap }) => {
+    const [first, second] = map(4, { width, height }).items.filter(isCard);
+    expect((second?.rect.x ?? 0) - ((first?.rect.x ?? 0) + (first?.rect.width ?? 0))).toBeCloseTo(gap, 9);
+  });
+
+  it('never makes a card larger than 236 x 260 dp', () => {
+    const rect = map(4, { width: 1280, height: 800 }).items.find(isCard)?.rect;
+    expect(rect).toMatchObject({ width: 236, height: 260 });
+  });
+});
+
 describe('a page that is not shown', () => {
   const worlds = worldsOf(5);
   const size = { width: 844, height: 390 };

@@ -510,6 +510,11 @@ describe('world map pages', () => {
     expect(go(HOME, { type: 'play' })).toEqual(at(1));
   });
 
+  it('does not count the new-world card as the furthest world', () => {
+    const three = many.slice(0, 3);
+    expect(reduceMenu(HOME, { type: 'play' }, three, freshProgress(), 2026, { teaser: true })).toEqual(at(0));
+  });
+
   it('opens on the page of the last played world', () => {
     expect(go(HOME, { type: 'play' }, 'm2')).toEqual(at(0));
   });

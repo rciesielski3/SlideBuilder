@@ -1,11 +1,13 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { freshProgress, type Point, type WorldDef } from '../../core';
 import { publishState } from '../debugState';
 import type { MenuDebugState } from '../debugTypes';
 import { fakePurchases, TEST_WORLD, type FakePurchases } from '../testFixtures';
 import { UI } from '../theme';
+import { STRINGS } from '../strings';
 import { menuView } from '../utils/menuView';
 import { createNavigator, type Navigator } from '../utils/navigator';
+import { TAP_SLOP_PX } from '../utils/tap';
 import { MenuScene } from './MenuScene';
 
 vi.mock('phaser', () => ({
@@ -35,6 +37,8 @@ vi.mock('../canvasTexture', () => ({
   sceneKey: (_scene: unknown, name: string): string => `menu:${name}`,
 }));
 vi.mock('../paintPreview', () => ({ paintPreview: (): (() => void) => () => undefined }));
+const system = vi.hoisted(() => ({ reducedMotion: false }));
+vi.mock('../../platform/reducedMotion', () => ({ prefersReducedMotion: (): boolean => system.reducedMotion }));
 vi.mock('../../platform/safeArea', () => ({ readSafeArea: (): object => ({ top: 0, right: 0, bottom: 0, left: 0 }) }));
 
 const SCREEN = { width: 640, height: 360 };
@@ -54,6 +58,7 @@ interface Shown {
   x: number;
   y: number;
   visible: boolean;
+  text?: string;
 }
 interface Tween {
   readonly from: number;
@@ -71,6 +76,7 @@ const fake = (state: Shown): object => {
         if (prop === 'setPosition') [target.x, target.y] = args as [number, number];
         if (prop === 'setX') [target.x] = args as [number];
         if (prop === 'setVisible') [target.visible] = args as [boolean];
+        if (prop === 'setText') [target.text] = args as [string];
         return object;
       };
     },
@@ -84,7 +90,7 @@ interface Harness {
   readonly show: ReturnType<typeof vi.fn>;
   readonly press: (at: Point) => void;
   readonly move: (dx: number, dy?: number) => void;
-  readonly release: (dx?: number, dy?: number, canceled?: boolean) => void;
+  readonly release: (dx?: number, dy?: number, canceled?: boolean, event?: string) => void;
   readonly centreOf: (id: string) => Point;
   readonly tweens: readonly Tween[];
   readonly tween: () => Tween;
@@ -98,13 +104,22 @@ interface Harness {
   readonly shutdown: () => void;
   readonly page: () => number | undefined;
   readonly published: () => MenuDebugState;
+  readonly listening: () => readonly string[];
 }
 
-const setup = (reducedMotion = false): Harness => {
+interface Options {
+  readonly worlds?: readonly WorldDef[];
+  /** Canvas pixels per dp; the pointer moves in canvas pixels. */
+  readonly ratio?: number;
+  /** null leaves the setting to the platform. */
+  readonly reducedMotion?: boolean | null;
+}
+
+const setup = ({ worlds = WORLDS, ratio = 1, reducedMotion = false }: Options = {}): Harness => {
   const show = vi.fn();
   const purchases = fakePurchases();
   const nav: Navigator = createNavigator({
-    worlds: WORLDS,
+    worlds,
     progress: freshProgress(),
     show,
     pickLanguage: vi.fn(),
@@ -114,7 +129,12 @@ const setup = (reducedMotion = false): Harness => {
     purchases: purchases.purchases,
     teaser: true,
   });
-  const scene = new MenuScene({ worlds: WORLDS, nav, teaser: true, reducedMotion: (): boolean => reducedMotion });
+  const scene = new MenuScene({
+    worlds,
+    nav,
+    teaser: true,
+    ...(reducedMotion !== null && { reducedMotion: (): boolean => reducedMotion }),
+  });
   const handlers = new Map<string, Handler>();
   const sheets = new Map<string, Shown>();
   const texts: Shown[] = [];
@@ -127,8 +147,9 @@ const setup = (reducedMotion = false): Harness => {
   const events = { on: vi.fn(), once: vi.fn(), off: vi.fn() };
   Object.assign(scene, {
     scale: {
-      ...SCREEN,
-      zoom: 1,
+      width: SCREEN.width * ratio,
+      height: SCREEN.height * ratio,
+      zoom: 1 / ratio,
       on: (_name: string, handler: () => void): void => {
         resize = handler;
       },
@@ -177,7 +198,9 @@ const setup = (reducedMotion = false): Harness => {
     },
     input: {
       on: (name: string, handler: Handler): void => void handlers.set(name, handler),
-      off: vi.fn(),
+      off: (name: string, handler: Handler): void => {
+        if (handlers.get(name) === handler) handlers.delete(name);
+      },
     },
     game: { events, renderer: events },
     events: {
@@ -209,11 +232,11 @@ const setup = (reducedMotion = false): Harness => {
   const move = (dx: number, dy = 0): void => {
     emit('pointermove', pointer(down.x + dx, down.y + dy, true));
   };
-  const release = (dx = 0, dy = 0, canceled = false): void => {
-    emit('pointerup', pointer(down.x + dx, down.y + dy, false, canceled));
+  const release = (dx = 0, dy = 0, canceled = false, event = 'pointerup'): void => {
+    emit(event, pointer(down.x + dx, down.y + dy, false, canceled));
   };
   const view = (): ReturnType<typeof menuView> =>
-    menuView(nav.state(), WORLDS, freshProgress(), SCREEN, NO_INSETS, true);
+    menuView(nav.state(), worlds, freshProgress(), SCREEN, NO_INSETS, true);
   const centreOf = (id: string): Point => {
     const rect = view().base.items.find((i) => i.id === id)?.rect;
     if (!rect) throw new Error(`no ${id} on this page`);
@@ -257,6 +280,7 @@ const setup = (reducedMotion = false): Harness => {
       return state.screen === 'worldMap' ? state.page : undefined;
     },
     published: (): MenuDebugState => vi.mocked(publishState).mock.lastCall?.[0] as MenuDebugState,
+    listening: (): readonly string[] => [...handlers.keys()],
   };
 };
 
@@ -478,7 +502,7 @@ describe('world map swipe', () => {
   });
 
   it('changes the page at once with reduced motion, from an arrow and from a swipe', () => {
-    const map = setup(true);
+    const map = setup({ reducedMotion: true });
     map.press(map.centreOf('page:next'));
     map.release();
     expect(map.page()).toBe(1);
@@ -491,5 +515,135 @@ describe('world map swipe', () => {
     map.release(-50);
     expect(map.sheet('page0').x).toBe(0);
     expect(map.tweens).toHaveLength(0);
+  });
+});
+
+describe('world map swipe, the rest of the gestures', () => {
+  const shownTexts = (map: Harness): Map<string, number> =>
+    new Map(map.texts.filter((t) => t.visible && t.text !== undefined).map((t) => [t.text ?? '', t.x]));
+
+  it('moves the texts of the cards with their pages and leaves the header text in place', () => {
+    const map = setup();
+    const rest = shownTexts(map);
+    map.press({ x: 2, y: 180 });
+    map.move(-60);
+    const dragged = shownTexts(map);
+    const moved = (text: string): number => (dragged.get(text) ?? Number.NaN) - (rest.get(text) ?? Number.NaN);
+    expect(moved(STRINGS.worlds)).toBe(0);
+    expect(moved(TEST_WORLD.name)).toBe(-60);
+    expect(moved(STRINGS.newWorld)).toBe(-60);
+    expect(rest.get(STRINGS.newWorld)).toBeGreaterThan(SCREEN.width);
+  });
+
+  it('settles a drag that was released outside the canvas', () => {
+    const map = setup();
+    map.press(map.centreOf('world:tw'));
+    map.move(FAR);
+    map.release(FAR, 0, false, 'pointerupoutside');
+    map.finish();
+    expect(map.published()).toMatchObject({ page: 1, settled: true });
+  });
+
+  it('does not open a card whose press was cancelled before it moved', () => {
+    const map = setup();
+    map.press(map.centreOf('world:tw'));
+    map.release(0, 0, true);
+    expect(map.nav.state().screen).toBe('worldMap');
+    expect(map.sheet('sheet').visible).toBe(false);
+  });
+
+  it('ignores a tap that started during a settle and ended after it', () => {
+    const map = setup();
+    map.press(map.centreOf('world:tw'));
+    map.move(-50);
+    map.release(-50);
+    map.press(map.centreOf('world:tw'));
+    map.finish();
+    map.release();
+    expect(map.nav.state().screen).toBe('worldMap');
+  });
+
+  it('moves the resting page on a swipe that follows a tap on a locked card', () => {
+    const map = setup();
+    map.press(map.centreOf('world:w3'));
+    map.release();
+    expect(map.nav.state().screen).toBe('worldMap');
+    map.press({ x: 2, y: 180 });
+    map.move(-60);
+    expect(map.sheet('sheet').visible).toBe(false);
+    expect(map.sheet('page0')).toMatchObject({ x: -60, visible: true });
+    expect(map.sheet('chrome').visible).toBe(true);
+  });
+
+  it.each([
+    ['the next', FAR, 2],
+    ['the previous', -FAR, 0],
+  ])('keeps both neighbours of a middle page ready and swipes to %s one', (_name, dx, to) => {
+    const map = setup({ worlds: Array.from({ length: 8 }, (_, i) => world(`m${String(i)}`, i + 1)) });
+    map.nav.dispatch({ type: 'mapPage', page: 1 });
+    map.resize();
+    expect(map.sheet('page-1')).toMatchObject({ x: -SCREEN.width, visible: true });
+    expect(map.sheet('page1')).toMatchObject({ x: SCREEN.width, visible: true });
+    map.press({ x: 2, y: 180 });
+    map.move(dx);
+    expect(map.sheet('page0').x).toBe(dx);
+    map.release(dx);
+    map.finish();
+    expect(map.published()).toMatchObject({ page: to, pages: 3, settled: true });
+  });
+
+  it('neither swipes nor bakes pages when every card fits one page', () => {
+    const map = setup({ worlds: [TEST_WORLD, world('w2', 2)] });
+    map.press(map.centreOf('world:tw'));
+    map.move(FAR);
+    map.release(FAR);
+    expect(map.tweens).toHaveLength(0);
+    expect(map.published()).toMatchObject({ page: 0, pages: 1, settled: true });
+    expect(new Set(map.bakes)).toEqual(new Set(['menu:sheet']));
+    map.press(map.centreOf('world:tw'));
+    map.release();
+    expect(map.nav.state().screen).toBe('levelSelect');
+  });
+
+  it('measures the tap slop and the drag in dp on a dense canvas', () => {
+    const map = setup({ ratio: 2 });
+    const centre = map.centreOf('world:tw');
+    const at = { x: 2 * centre.x, y: 2 * centre.y };
+    map.press(at);
+    map.move(-2 * TAP_SLOP_PX);
+    expect(map.published()).toMatchObject({ settled: true });
+    map.move(-120);
+    expect(map.sheet('page0').x).toBe(-60);
+    map.release(-120);
+    map.finish();
+    map.press(at);
+    map.release(2 * TAP_SLOP_PX);
+    expect(map.nav.state().screen).toBe('levelSelect');
+  });
+
+  it('comes back from a shutdown mid-drag at rest and stops listening to the pointer meanwhile', () => {
+    const map = setup();
+    map.press(map.centreOf('world:tw'));
+    map.move(FAR);
+    map.shutdown();
+    expect(map.listening()).toEqual([]);
+    map.scene.create();
+    expect(map.sheet('page0').x).toBe(0);
+    expect(map.published()).toMatchObject({ page: 0, settled: true });
+    map.press(map.centreOf('world:tw'));
+    map.release();
+    expect(map.nav.state().screen).toBe('levelSelect');
+  });
+
+  it('follows the reduced motion setting of the system when none is injected', () => {
+    system.reducedMotion = true;
+    onTestFinished(() => {
+      system.reducedMotion = false;
+    });
+    const map = setup({ reducedMotion: null });
+    map.press(map.centreOf('page:next'));
+    map.release();
+    expect(map.tweens).toHaveLength(0);
+    expect(map.page()).toBe(1);
   });
 });
