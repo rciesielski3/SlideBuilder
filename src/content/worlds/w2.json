@@ -97,12 +97,7 @@
         "curve-up",
         "bump",
         "straight"
-      ],
-      "reward": {
-        "kind": "skin",
-        "id": "emo",
-        "when": "complete"
-      }
+      ]
     },
     {
       "id": "w2-l04",
@@ -130,7 +125,12 @@
         "bump",
         "curve-up",
         "bump"
-      ]
+      ],
+      "reward": {
+        "kind": "skin",
+        "id": "ponytail",
+        "when": "complete"
+      }
     },
     {
       "id": "w2-l05",
@@ -159,11 +159,6 @@
         "bump",
         "curve-up"
       ],
-      "reward": {
-        "kind": "skin",
-        "id": "explorer-hat",
-        "when": "complete"
-      },
       "pieces": [
         "straight",
         "curve-up",
@@ -270,7 +265,7 @@
       ],
       "reward": {
         "kind": "skin",
-        "id": "bald",
+        "id": "explorer-hat",
         "when": "complete"
       }
     },

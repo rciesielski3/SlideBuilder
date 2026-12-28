@@ -16,25 +16,19 @@ describe('reward names', () => {
     expect(STRINGS.rewardName(reward)).not.toContain(reward.id);
   });
 
-  it('names the four rewards of the park', () => {
-    const park = rewards.filter(({ levelId }) => levelId.startsWith('w2-')).map(({ reward }) => reward);
-    expect(park.map((reward) => STRINGS.rewardName(reward))).toEqual([
-      'Grzywka',
-      'Kapelusz odkrywcy',
-      'Na łyso',
-      'Kurtka odkrywcy',
-    ]);
+  it('names the rewards of the park and of winter', () => {
+    const of = (prefix: string): string[] =>
+      rewards.filter(({ levelId }) => levelId.startsWith(prefix)).map(({ reward }) => STRINGS.rewardName(reward));
+    expect(of('w2-')).toEqual(['Kucyk', 'Kapelusz odkrywcy', 'Kurtka odkrywcy']);
+    expect(of('w3-')).toEqual(['Czapka z pomponem', 'Grzywka', 'Na łyso', 'Kurtka narciarska']);
   });
 
-  it('names the park rewards in English and the unlocked world by id', () => {
+  it('names the rewards in English and the unlocked world by id', () => {
     setLocale('en');
-    const park = rewards.filter(({ levelId }) => levelId.startsWith('w2-')).map(({ reward }) => reward);
-    expect(park.map((reward) => STRINGS.rewardName(reward))).toEqual([
-      'Side Bangs',
-      'Explorer Hat',
-      'Bald',
-      'Explorer Jacket',
-    ]);
+    const of = (prefix: string): string[] =>
+      rewards.filter(({ levelId }) => levelId.startsWith(prefix)).map(({ reward }) => STRINGS.rewardName(reward));
+    expect(of('w2-')).toEqual(['Ponytail', 'Explorer Hat', 'Explorer Jacket']);
+    expect(of('w3-')).toEqual(['Pom-Pom Hat', 'Side Bangs', 'Bald', 'Ski Jacket']);
     const [playground] = WORLDS;
     expect(STRINGS.worldName(playground ?? { id: '', name: '' })).toBe('Playground');
     expect(STRINGS.unlockBanner([STRINGS.worldName({ id: 'w1', name: 'Plac zabaw' })])).toBe(

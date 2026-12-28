@@ -183,12 +183,7 @@
         "bump",
         "bump",
         "straight"
-      ],
-      "reward": {
-        "kind": "skin",
-        "id": "hoodie",
-        "when": "complete"
-      }
+      ]
     },
     {
       "id": "w1-l07",
@@ -250,7 +245,7 @@
       ],
       "reward": {
         "kind": "skin",
-        "id": "ponytail",
+        "id": "hoodie",
         "when": "complete"
       }
     },

@@ -30,6 +30,16 @@ export const LEVEL_NAMES: Readonly<Record<string, LocalizedName>> = {
   'w2-l08': { pl: 'Wiewiórcze lądowanie', en: 'Squirrel Landing' },
   'w2-l09': { pl: 'Leśny ekspres', en: 'Forest Express' },
   'w2-l10': { pl: 'Wielki dąb', en: 'The Great Oak' },
+  'w3-l01': { pl: 'Pierwszy śnieg', en: 'First Snow' },
+  'w3-l02': { pl: 'Ślisko!', en: 'Slippery!' },
+  'w3-l03': { pl: 'Dwie zaspy', en: 'Two Drifts' },
+  'w3-l04': { pl: 'Lodowe garby', en: 'Icy Humps' },
+  'w3-l05': { pl: 'Bobslej', en: 'Bobsled' },
+  'w3-l06': { pl: 'Zamieć', en: 'Blizzard' },
+  'w3-l07': { pl: 'Trzy zaspy', en: 'Three Drifts' },
+  'w3-l08': { pl: 'Zimowy slalom', en: 'Winter Slalom' },
+  'w3-l09': { pl: 'Lodowy ekspres', en: 'Ice Express' },
+  'w3-l10': { pl: 'Śnieżny szczyt', en: 'Snowy Peak' },
 };
 
 export const REWARD_NAMES: Readonly<Record<string, LocalizedName>> = {
@@ -41,4 +51,6 @@ export const REWARD_NAMES: Readonly<Record<string, LocalizedName>> = {
   'explorer-hat': { pl: 'Kapelusz odkrywcy', en: 'Explorer Hat' },
   bald: { pl: 'Na łyso', en: 'Bald' },
   'explorer-jacket': { pl: 'Kurtka odkrywcy', en: 'Explorer Jacket' },
+  'pompom-hat': { pl: 'Czapka z pomponem', en: 'Pom-Pom Hat' },
+  'ski-jacket': { pl: 'Kurtka narciarska', en: 'Ski Jacket' },
 };

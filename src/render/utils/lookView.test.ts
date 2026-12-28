@@ -86,7 +86,7 @@ describe('look screen contents', () => {
     expect(crown.icons.filter((i) => i.kind === 'star')).toHaveLength(3);
     expect(crown.icons.some((i) => i.kind === 'lock')).toBe(true);
     const hat = find(view, 'skin:explorer-hat');
-    expect(hat.texts.map((t) => t.text)).toEqual(['Park 5']);
+    expect(hat.texts.map((t) => t.text)).toEqual(['Park 8']);
     expect(hat.icons.filter((i) => i.kind === 'star')).toHaveLength(0);
   });
 
@@ -97,13 +97,14 @@ describe('look screen contents', () => {
     expect(find(view, 'skin:explorer-jacket').texts.map((t) => t.text)).toEqual(['Park 10']);
   });
 
-  it('hides the winter things, which no level of the game gives', () => {
+  it('shows the winter things now that a world gives them', () => {
     const ids = (tab: LookTab): string[] =>
       viewOf(tab)
         .base.items.filter((i) => i.id.startsWith('skin:'))
         .map((i) => i.id);
-    expect(ids('head')).not.toContain('skin:pompom-hat');
-    expect(ids('top')).not.toContain('skin:ski-jacket');
+    expect(ids('head')).toContain('skin:pompom-hat');
+    expect(ids('top')).toContain('skin:ski-jacket');
+    expect(find(viewOf('head'), 'skin:pompom-hat').texts.map((t) => t.text)).toEqual(['Zima 3']);
   });
 
   it('has no prices, keys or prompts to buy anything while there are no keys', () => {
@@ -390,7 +391,7 @@ describe('key window', () => {
     const view = dialogOf('explorer-hat', funded('keys_3'));
     expect(dialogTexts(view)).toEqual([
       'Kapelusz odkrywcy',
-      'Ukończ poziom Park\u00a05',
+      'Ukończ poziom Park\u00a08',
       'albo użyj klucza',
       'Później',
       'Użyj (masz 3)',
@@ -412,7 +413,7 @@ describe('key window', () => {
 
   it('names only the level, with one OK button, when there is no key', () => {
     const view = dialogOf('explorer-hat', freshProgress());
-    expect(dialogTexts(view)).toEqual(['Kapelusz odkrywcy', 'Ukończ poziom Park\u00a05', 'OK']);
+    expect(dialogTexts(view)).toEqual(['Kapelusz odkrywcy', 'Ukończ poziom Park\u00a08', 'OK']);
     expect(dialogItems(view).map((i) => i.id)).toEqual(['unlock:disc', 'unlock:ok']);
     expect(dialogItems(view).at(-1)?.event).toEqual({ type: 'back' });
     expect(view.dialog?.icons.map((i) => i.kind)).toEqual(['star']);
@@ -439,7 +440,7 @@ describe('key window', () => {
     setLocale('en');
     expect(dialogTexts(dialogOf('explorer-hat', funded()))).toEqual([
       'Explorer Hat',
-      'Finish level Park\u00a05',
+      'Finish level Park\u00a08',
       'or use a key',
       'Later',
       'Use (you have 1)',

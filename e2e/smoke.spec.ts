@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import type { DebugState, MenuDebugState } from '../src/render/debugTypes';
 import type { ButtonId } from '../src/render/utils/flow';
 import w1Json from '../src/content/worlds/w1.json' with { type: 'json' };
+import w2Json from '../src/content/worlds/w2.json' with { type: 'json' };
 import { parseWorld } from '../src/core/levels';
 
 const reference = parseWorld(w1Json).levels[0]?.reference ?? [];
@@ -420,25 +421,31 @@ const worldCard = async (page: Page, id: string): Promise<MenuDebugState['items'
 };
 
 test.describe('result banners', () => {
-  test('crossing 16 stars unlocks world 2 and grants the reward once', async ({ page }) => {
+  test('crossing 16 stars unlocks world 2 and grants no reward on that level', async ({ page }) => {
     await seedProgress(page, threeStars(FIRST_FIVE), ['skin:cap']);
     await playLevel(page, 5);
     expect(await bannerTexts(page)).toEqual(['Odblokowano świat: Park']);
-    await answerReward(page, 'hoodie');
-    expect(await bannerTexts(page)).toEqual(['Odblokowano świat: Park']);
-
-    await tapButton(page, 'build');
-    await expectState(page, { screen: 'build' });
-    await finishRide(page, levels[5]?.reference ?? []);
-    expect(await bannerTexts(page)).toEqual([]);
+    expect((await debugState(page))?.rewardDialog).toBeUndefined();
 
     const card = await worldCard(page, 'w2');
     expect(card).toMatchObject({ look: 'card', tappable: true });
     const { progress } = (await menuState(page)) ?? { progress: undefined };
-    expect(progress?.rewards.filter((r) => r === 'skin:hoodie')).toEqual(['skin:hoodie']);
-    expect(progress?.rewards).toEqual(['skin:cap', 'skin:hoodie']);
+    expect(progress?.rewards).toEqual(['skin:cap']);
     await tapMenu(page, 'world:w2');
     await expectMenu(page, { screen: 'levelSelect', worldId: 'w2' });
+  });
+
+  test('the hoodie comes from level 8 and only once', async ({ page }) => {
+    await seedProgress(page, threeStars(levels.slice(0, 7).map((level) => level.id)), ['skin:cap']);
+    await playLevel(page, 7);
+    await answerReward(page, 'hoodie');
+    await tapButton(page, 'build');
+    await expectState(page, { screen: 'build' });
+    await finishRide(page, levels[7]?.reference ?? []);
+    expect((await debugState(page))?.rewardDialog).toBeUndefined();
+    await reopenWorldMap(page);
+    const progress = (await menuState(page))?.progress;
+    expect(progress?.rewards).toEqual(['skin:cap', 'skin:hoodie']);
   });
 
   test('stopping at 15 stars shows no unlock banner and keeps world 2 locked', async ({ page }) => {
@@ -453,7 +460,6 @@ test.describe('result banners', () => {
   test('a world already open at 16 stars is not announced again', async ({ page }) => {
     await seedProgress(page, { ...threeStars(FIRST_FIVE), 'w1-l06': 1 }, ['skin:cap']);
     await playLevel(page, 5);
-    await answerReward(page, 'hoodie');
     expect(await bannerTexts(page)).toEqual([]);
   });
 
@@ -471,7 +477,6 @@ test.describe('result banners', () => {
   test('Levels on a result opens the level select without starting the level under the button', async ({ page }) => {
     await seedProgress(page, threeStars(FIRST_FIVE), ['skin:cap']);
     await playLevel(page, 5);
-    await answerReward(page, 'hoodie');
     await tapButton(page, 'levels');
     await expectMenu(page, { scene: 'menu', screen: 'levelSelect', worldId: 'w1' });
     await page.waitForTimeout(300);
@@ -484,6 +489,23 @@ test.describe('result banners', () => {
     await answerReward(page, 'crown');
     await tapButton(page, 'next');
     await expectMenu(page, { scene: 'menu', screen: 'levelSelect', worldId: 'w2' });
+  });
+
+  test('Next after the last level of the park opens the level select of winter', async ({ page }) => {
+    const park = parseWorld(w2Json).levels;
+    const earlier = [...levels, ...park.slice(0, 9)].map((level) => level.id);
+    await seedProgress(page, threeStars(earlier), ['skin:cap', 'skin:hoodie']);
+    await page.goto('/');
+    await expectMenu(page, { scene: 'menu', screen: 'home' });
+    await tapMenu(page, 'play');
+    await tapMenu(page, 'world:w2');
+    await expectMenu(page, { screen: 'levelSelect', worldId: 'w2' });
+    await tapMenu(page, 'level:9');
+    await expectState(page, { scene: 'ride', screen: 'build', levelId: 'w2-l10' });
+    await finishRide(page, park[9]?.reference ?? []);
+    await answerReward(page, 'explorer-jacket');
+    await tapButton(page, 'next');
+    await expectMenu(page, { scene: 'menu', screen: 'levelSelect', worldId: 'w3' });
   });
 
   test('Next after the last level returns to the world map while the next world is locked', async ({ page }) => {
@@ -501,7 +523,6 @@ test.describe('in English', () => {
   test('answers the new reward window in English and keeps the reward off the banners', async ({ page }) => {
     await seedProgress(page, { ...threeStars(FIRST_FIVE), 'w1-l06': 1 }, ['skin:cap']);
     await playLevel(page, 5);
-    await answerReward(page, 'hoodie');
     expect(await bannerTexts(page)).toEqual([]);
   });
 });
