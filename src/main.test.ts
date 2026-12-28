@@ -227,7 +227,7 @@ interface Wired {
     state: () => { screen: string };
     scene: () => string;
     progress: () => Progress;
-    dispatch: (event: { type: string; worldId?: string; index?: number; locale?: string }) => boolean;
+    dispatch: (event: { type: string; worldId?: string; index?: number; locale?: string; page?: number }) => boolean;
   };
   readonly ride: {
     launch: () => { ref: unknown; progress: Progress } | undefined;
@@ -272,6 +272,13 @@ describe('app navigation wiring', () => {
     startFirstLevel(nav);
     ride.onNextWorld();
     expect(nav.state()).toEqual({ screen: 'worldMap', page: 0 });
+  });
+
+  it('can turn to the second page of the world map, which holds the new-world card', () => {
+    const { nav } = wired();
+    nav.dispatch({ type: 'play' });
+    nav.dispatch({ type: 'mapPage', page: 1 });
+    expect(nav.state()).toEqual({ screen: 'worldMap', page: 1 });
   });
 
   it('hands Android back to the ride scene while a level is open and to the menu otherwise', () => {

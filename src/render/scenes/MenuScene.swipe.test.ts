@@ -339,6 +339,7 @@ describe('world map swipe', () => {
     map.press(map.centreOf('world:tw'));
     map.move(-80);
     map.move(0);
+    expect(map.sheet('page0').x).toBe(0);
     map.release();
     expect(map.nav.state().screen).toBe('worldMap');
     expect(map.page()).toBe(0);
@@ -349,8 +350,8 @@ describe('world map swipe', () => {
     const map = setup();
     map.press(map.centreOf('world:tw'));
     map.move(-10, 60);
-    map.move(FAR, 250);
-    map.release(FAR, 250);
+    map.move(FAR, 20);
+    map.release(FAR, 20);
     expect(map.sheet('page0').x).toBe(0);
     expect(map.tweens).toHaveLength(0);
     expect(map.nav.state().screen).toBe('worldMap');

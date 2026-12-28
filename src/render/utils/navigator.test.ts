@@ -729,9 +729,9 @@ describe('navigator world map page', () => {
     order: i + 1,
     unlock: { minStars: 0 },
   }));
-  const create = (): Navigator =>
+  const create = (worlds = many): Navigator =>
     createNavigator({
-      worlds: many,
+      worlds,
       progress: freshProgress(),
       show: vi.fn(),
       pickLanguage: vi.fn(),
@@ -762,6 +762,12 @@ describe('navigator world map page', () => {
     run(nav, { type: 'back' });
     run(nav, ...playInFirstWorld, { type: 'play' });
     expect(nav.state()).toEqual({ screen: 'worldMap', page: 0 });
+  });
+
+  it('can turn to a page that only the new-world card fills', () => {
+    const nav = create(many.slice(0, 3));
+    run(nav, { type: 'play' }, { type: 'mapPage', page: 1 });
+    expect(nav.state()).toEqual({ screen: 'worldMap', page: 1 });
   });
 
   it('forgets the last played world when the progress is reset', () => {
