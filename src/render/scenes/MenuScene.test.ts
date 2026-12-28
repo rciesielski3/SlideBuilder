@@ -140,6 +140,35 @@ describe('menu scene taps', () => {
     expect(show).not.toHaveBeenCalled();
   });
 
+  it('neither presses nor opens anything on the new-world card', () => {
+    const park: WorldDef = { ...TEST_WORLD, id: 'w2', order: 2, unlock: { minStars: 0 } };
+    const worlds = [TEST_WORLD, park];
+    const show = vi.fn();
+    const nav = createNavigator({
+      worlds,
+      progress: freshProgress(),
+      show,
+      pickLanguage: vi.fn(),
+      saveProgress: vi.fn(),
+      openLink: vi.fn(),
+      year: () => 2026,
+      purchases: fakePurchases().purchases,
+    });
+    const scene = new MenuScene({ worlds, nav, teaser: true });
+    const render = vi.fn();
+    Object.assign(scene, { scale: { width: 640, height: 360, zoom: 1, on: vi.fn() }, render });
+    nav.dispatch({ type: 'play' });
+    const view = menuView(nav.state(), worlds, freshProgress(), { width: 640, height: 360 }, NO_INSETS, true);
+    const rect = view.base.items.find((i) => i.id === 'soon')?.rect;
+    if (!rect) throw new Error('expected the new-world card');
+    const point = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    handlers(scene).handlePress(point);
+    handlers(scene).handleTap(released(point));
+    expect(render).not.toHaveBeenCalled();
+    expect(show).not.toHaveBeenCalled();
+    expect(nav.state().screen).toBe('worldMap');
+  });
+
   it('opens the level after a press and release on the same card', () => {
     const { scene, point, show } = openLevels();
     handlers(scene).handlePress(point);
