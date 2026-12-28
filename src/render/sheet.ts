@@ -38,6 +38,10 @@ export class Sheet {
     baked.image.setCrop(left, top, right - left, bottom - top);
   }
 
+  place(x: number): void {
+    this.baked?.image.setX(x).setVisible(true);
+  }
+
   // an empty sheet is still a full-screen blend every frame, so it is hidden instead
   hide(): void {
     this.baked?.image.setVisible(false);

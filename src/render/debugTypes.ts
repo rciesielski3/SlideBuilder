@@ -20,6 +20,8 @@ export interface MenuDebugState {
   /** The world map page shown, from 0, and how many there are. */
   readonly page?: number;
   readonly pages?: number;
+  /** False while a finger or an animation moves the world map page. */
+  readonly settled?: boolean;
   /** The theme the backdrop is painted in. */
   readonly theme?: string;
   readonly progress: Progress;

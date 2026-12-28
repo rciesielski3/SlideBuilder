@@ -28,6 +28,23 @@ const tapMenu = async (page: Page, id: string): Promise<void> => {
   await page.touchscreen.tap(item.x + item.width / 2, item.y + item.height / 2);
 };
 
+// one finger from `from` through the horizontal offsets; the drag is spelled out for the reason in settings.spec.ts
+const swipe = async (page: Page, from: { x: number; y: number }, offsets: readonly number[]): Promise<void> => {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] });
+  let at = 0;
+  for (const offset of offsets) {
+    for (let step = 1; step <= 8; step++) {
+      await page.waitForTimeout(16);
+      const x = from.x + at + ((offset - at) * step) / 8;
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: from.y }] });
+    }
+    at = offset;
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await cdp.detach();
+};
+
 const openLevel = async (page: Page, index = 0): Promise<void> => {
   await expectMenu(page, { scene: 'menu', screen: 'home' });
   await tapMenu(page, 'play');
@@ -318,14 +335,14 @@ test.describe('menus', () => {
     await tapMenu(page, 'play');
     await expectMenu(page, { screen: 'worldMap', page: 0, pages: 2 });
     await tapMenu(page, 'page:next');
-    await expectMenu(page, { screen: 'worldMap', page: 1 });
+    await expectMenu(page, { screen: 'worldMap', page: 1, settled: true });
     const soon = (await menuState(page))?.items.find((i) => i.id === 'soon');
     expect(soon).toMatchObject({ look: 'soon', tappable: false });
     expect((await menuState(page))?.items.filter((i) => i.look === 'soon')).toHaveLength(1);
     await tapMenu(page, 'soon');
     await expectMenu(page, { screen: 'worldMap', page: 1 });
     await tapMenu(page, 'page:prev');
-    await expectMenu(page, { screen: 'worldMap', page: 0 });
+    await expectMenu(page, { screen: 'worldMap', page: 0, settled: true });
 
     await tapMenu(page, 'world:w1');
     await expectMenu(page, { screen: 'levelSelect' });
@@ -335,6 +352,26 @@ test.describe('menus', () => {
     // a started level would have replaced the menu, so its back button would no longer exist
     await tapMenu(page, 'back');
     await expectMenu(page, { scene: 'menu', screen: 'worldMap' });
+  });
+
+  test('swipes between the world map pages without opening a world', async ({ page }) => {
+    await page.goto('/');
+    await expectMenu(page, { screen: 'home' });
+    await tapMenu(page, 'play');
+    await expectMenu(page, { screen: 'worldMap', page: 0, settled: true });
+    const card = (await menuState(page))?.items.find((i) => i.id === 'world:w1');
+    if (!card) throw new Error('no w1 card on screen');
+    const from = { x: card.x + card.width / 2, y: card.y + card.height / 2 };
+
+    await swipe(page, from, [-150]);
+    await expectMenu(page, { screen: 'worldMap', page: 1, settled: true });
+    await swipe(page, from, [200]);
+    await expectMenu(page, { screen: 'worldMap', page: 0, settled: true });
+    await swipe(page, from, [-80, 0]);
+    await expectMenu(page, { screen: 'worldMap', page: 0, settled: true });
+
+    await tapMenu(page, 'world:w1');
+    await expectMenu(page, { screen: 'levelSelect', worldId: 'w1' });
   });
 
   test('goes back from the level select to the world map and home with the header button', async ({ page }) => {
