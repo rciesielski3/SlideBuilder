@@ -17,6 +17,8 @@ import {
   type RideSample,
   type TrackNode,
   type TrackSpec,
+  type Playback,
+  type Point,
 } from '../../core';
 import { SKINS } from '../../content/skins';
 import {
@@ -41,13 +43,15 @@ import { TOWER_OUTLINE_DP } from './tower';
 import { TRACK_WIDTH_PX } from './trackStroke';
 import {
   buildView,
-  cameraFocusOf,
+  cameraFocus,
   easeIntoPlayback,
   INTRO_S,
   MAX_BUILD_SCALE,
   MIN_PLAYBACK_SCALE,
   playbackCamera,
 } from './view';
+
+const cameraFocusOf = (playback: Playback): Point => cameraFocus()(playback);
 
 const SCALE = 30;
 const FLY_OFF: readonly PieceKind[] = ['curve-down', 'curve-down', 'curve-down', 'curve-down'];
