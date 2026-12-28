@@ -6,7 +6,7 @@ on:
       track:
         type: choice
         options: [internal, alpha]
-        default: internal
+        default: alpha
       dry_run:
         type: boolean
         default: true

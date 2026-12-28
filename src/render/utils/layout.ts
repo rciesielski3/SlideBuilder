@@ -52,7 +52,6 @@ export interface HudLayout {
   readonly countIcon: Point;
   readonly countText: Point;
   readonly hint: Rect;
-  readonly barPanel: Rect;
   readonly barButtons: readonly Button[];
 }
 
@@ -188,12 +187,6 @@ export const hudLayout = (screen: Size, safeArea: Insets, pieces: readonly Piece
     countIcon: { x: count.x + COUNT_PILL.icon, y: middle },
     countText: { x: count.x + COUNT_PILL.text, y: middle },
     hint: { x: safe.left, y: safe.top, width: count.x - PADDING - safe.left, height: TOP_ROW_HEIGHT },
-    barPanel: {
-      x: gridX - PADDING / 2,
-      y: gridY - PADDING / 2,
-      width: gridWidth + PADDING,
-      height: gridHeight + PADDING,
-    },
     barButtons: [
       ...toolIds.map((id, i) => ({
         id,

@@ -21,6 +21,9 @@ import { screenHeader } from '../ui/screen';
 import type { IconSpec, MenuItem, MenuLayer, PictureSpec, TextSpec } from '../ui/types';
 import { t, type UiKey } from '../uiStrings';
 import {
+  BADGE_AT,
+  LOCK_AT,
+  LOCK_SCALE,
   lookLayout,
   LOOK_TABS,
   unlockLayout,
@@ -34,10 +37,6 @@ import { iconLabel, type Rect } from './layout';
 import type { Size } from './view';
 
 const LABEL_INSET = 8;
-const LOCK = { x: 12, scale: 0.7, columnY: 17, rowY: 13 } as const;
-// the stars of a trophy stand one above the other down the right edge, or side by side in the top row
-const GOLD_STAR = { radius: 6, pitch: 13, x: 12, y: 13 } as const;
-const BADGE = { x: 13, y: 13 } as const;
 
 const nameOf = (skin: Skin): string => skin.name[getLocale()];
 
@@ -82,21 +81,11 @@ const lockedCard = (skin: Skin, card: CardLayout, worlds: readonly WorldDef[]): 
   const { rect } = card;
   const source = skinSource(worlds, skin.id);
   const where = whereOf(source, worlds) ?? nameOf(skin);
-  const stars: IconSpec[] = source?.threeStars
-    ? [0, 1, 2].map((i) => ({
-        kind: 'star',
-        filled: true,
-        radius: GOLD_STAR.radius,
-        at:
-          card.marks === 'row'
-            ? { x: rect.x + rect.width - GOLD_STAR.x - (2 - i) * GOLD_STAR.pitch, y: rect.y + GOLD_STAR.y }
-            : { x: rect.x + rect.width - GOLD_STAR.x, y: rect.y + GOLD_STAR.y + i * GOLD_STAR.pitch },
-      }))
-    : [];
-  const lockY = card.marks === 'row' ? LOCK.rowY : LOCK.columnY;
+  const { radius, at } = card.trophy;
+  const stars: IconSpec[] = source?.threeStars ? at.map((p) => ({ kind: 'star', filled: true, radius, at: p })) : [];
   return {
     texts: [label(where, card, PALETTE.muted)],
-    icons: [{ kind: 'lock', at: { x: rect.x + LOCK.x, y: rect.y + lockY }, scale: LOCK.scale }, ...stars],
+    icons: [{ kind: 'lock', at: { x: rect.x + LOCK_AT.x, y: rect.y + LOCK_AT.y }, scale: LOCK_SCALE }, ...stars],
   };
 };
 
@@ -119,7 +108,7 @@ const skinCard = (
   if (worn) {
     const badge: IconSpec = {
       kind: 'worn',
-      at: { x: card.rect.x + card.rect.width - BADGE.x, y: card.rect.y + BADGE.y },
+      at: { x: card.rect.x + card.rect.width - BADGE_AT.x, y: card.rect.y + BADGE_AT.y },
     };
     return { ...base, look: 'worn', texts, icons: [badge] };
   }
