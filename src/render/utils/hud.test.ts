@@ -5,7 +5,7 @@ import { initialFlow, testSession } from '../testFixtures';
 import { reduceFlow, startFlow, type ButtonId, type FlowState } from './flow';
 import { TEST_WORLD } from '../testFixtures';
 import { hudText, resultBanners, type GoalMemo, STAR_STAGGER_S, starsLit } from './hud';
-import { toKmh } from './speed';
+import { toKmh } from '../../core/utils/speed';
 
 const tap = (state: FlowState, button?: ButtonId): FlowState => reduceFlow(state, { type: 'tap', button });
 const CRASH_PIECES = ['curve-down', 'curve-down', 'bump', 'curve-down'] as const;

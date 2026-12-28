@@ -36,10 +36,11 @@ describe('evaluateStars goal boundaries', () => {
     expect(secondGoalMet(goal, rideWith({ hops: [hop] }))).toBe(false);
   });
 
-  it('meets minTopSpeed at exactly the required speed only', () => {
+  it('meets minTopSpeed when the speed shows the goal in km/h, and not one km/h below', () => {
     const goal: Goal = { type: 'minTopSpeed', value: 8.5 };
     expect(secondGoalMet(goal, rideWith({ topSpeed: 8.5 }))).toBe(true);
-    expect(secondGoalMet(goal, rideWith({ topSpeed: 8.49 }))).toBe(false);
+    expect(secondGoalMet(goal, rideWith({ topSpeed: 8.49 }))).toBe(true);
+    expect(secondGoalMet(goal, rideWith({ topSpeed: 8.4 }))).toBe(false);
   });
 
   it('meets maxTime at exactly the limit and fails just above it', () => {
