@@ -244,6 +244,48 @@ describe('landing on the feet', () => {
     }
   });
 
+  it('gets the rider up a little at a time, with no snap anywhere in the flight', () => {
+    // the measured worst a frame at each rate, the flight left out, rounded outwards: dp, radians and head scale
+    const LIMITS = {
+      60: { torso: 4.5, head: 6.5, nearHand: 13.5, nearShoe: 11.5, farShoe: 11.5, legAngle: 0.35, headScale: 0.08 },
+      120: { torso: 2.5, head: 3.5, nearHand: 7, nearShoe: 6, farShoe: 6, legAngle: 0.18, headScale: 0.04 },
+    } as const;
+    for (const rate of [60, 120] as const) {
+      const worst = { torso: 0, head: 0, nearHand: 0, nearShoe: 0, farShoe: 0, legAngle: 0, headScale: 0 };
+      for (const run of RUNS) {
+        for (const scale of SCALES) {
+          const draw = drawer(run, scale);
+          for (const phase of PHASES) {
+            let before: { rider: Point; points: Points; legAngle: number; headScale: number } | undefined;
+            for (const t of flightFrames(run, rate, phase - 0.02)) {
+              const figure = draw(t);
+              if (figure.kind !== 'seated') throw new Error('not seated');
+              const now = {
+                rider: riderAtTime(run, t),
+                points: pointsOf(figure, scale),
+                legAngle: figure.parts.leg.angle,
+                headScale: figure.landing?.headScale ?? 1,
+              };
+              if (before) {
+                for (const name of ['torso', 'head', 'nearHand', 'nearShoe', 'farShoe'] as const) {
+                  const dx = now.points[name].x - now.rider.x - (before.points[name].x - before.rider.x);
+                  const dy = now.points[name].y - now.rider.y - (before.points[name].y - before.rider.y);
+                  worst[name] = Math.max(worst[name], Math.hypot(dx, dy) * scale);
+                }
+                worst.legAngle = Math.max(worst.legAngle, Math.abs(now.legAngle - before.legAngle));
+                worst.headScale = Math.max(worst.headScale, Math.abs(now.headScale - before.headScale));
+              }
+              before = now;
+            }
+          }
+        }
+      }
+      for (const [name, limit] of Object.entries(LIMITS[rate]) as [keyof typeof worst, number][]) {
+        expect(worst[name], `${name} at ${String(rate)} fps`).toBeLessThanOrEqual(limit);
+      }
+    }
+  });
+
   it('keeps the soles clear of the ground all through the flight, so they touch it only at the change', () => {
     for (const run of RUNS) {
       const groundY = groundYOf(run.nodes);
