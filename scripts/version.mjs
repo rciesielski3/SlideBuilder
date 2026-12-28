@@ -4,6 +4,8 @@ import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs
 
 const GRADLE = 'android/app/build.gradle';
 const PKG = 'package.json';
+const NOTES_LOCALES = ['pl-PL', 'en-US'];
+const NOTES_LIMIT = 500;
 const CODE_RE = /^(\s*versionCode\s+)(\d+)(\s*)$/m;
 const NAME_RE = /^(\s*versionName\s+")(\d+\.\d+\.\d+)(")/m;
 
@@ -40,6 +42,17 @@ const highestUploadedCode = () => {
   return Math.max(0, ...(tags.match(/\d+/g) ?? []).map(Number));
 };
 
+const notesProblem = (name) => {
+  for (const locale of NOTES_LOCALES) {
+    const path = `release-notes/${name}/whatsnew-${locale}`;
+    const text = existsSync(path) ? readFileSync(path, 'utf8').trim() : '';
+    if (!text) return `${path} is missing or empty`;
+    if (text.length > NOTES_LIMIT)
+      return `${path} has ${String(text.length)} characters, the limit is ${String(NOTES_LIMIT)}`;
+  }
+  return undefined;
+};
+
 const [command, kind] = process.argv.slice(2);
 const current = read();
 
@@ -67,8 +80,14 @@ if (command === 'check') {
     if (publish) fail(message);
     process.stdout.write(`warning: ${message}\n`);
   }
+  const problem = notesProblem(current.name);
+  if (problem) {
+    if (publish) fail(problem);
+    process.stdout.write(`warning: ${problem}\n`);
+  }
   if (publish && process.env.GITHUB_REF !== 'refs/heads/main') fail('publish only from refs/heads/main');
-  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `code=${String(current.code)}\n`);
+  if (process.env.GITHUB_OUTPUT)
+    appendFileSync(process.env.GITHUB_OUTPUT, `code=${String(current.code)}\nname=${current.name}\n`);
   process.stdout.write(`guard ok: ${current.name} (${String(current.code)}), ${publish ? 'publish' : 'dry run'}\n`);
 } else {
   fail('usage: check | bump <patch|minor|major> | guard');
