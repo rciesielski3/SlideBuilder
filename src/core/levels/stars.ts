@@ -1,4 +1,5 @@
 import type { RideResult } from '../ride';
+import { toKmh } from '../utils/speed';
 import type { Goal, LevelDef } from './schema';
 
 export interface StarEvaluation {
@@ -13,7 +14,7 @@ const isMet = (goal: Goal, ride: RideResult, score: number): boolean => {
     case 'minHops':
       return ride.hops.length >= goal.value;
     case 'minTopSpeed':
-      return ride.topSpeed >= goal.value;
+      return toKmh(ride.topSpeed) >= toKmh(goal.value);
     case 'landOnFeet':
       return ride.dismount?.result === 'landed';
     case 'maxTime':
