@@ -420,6 +420,7 @@ describe('world map swipe', () => {
     expect(map.tweens.every((t) => t.removed)).toBe(true);
     map.move(FAR);
     map.release(FAR);
+    expect(map.tweens).toHaveLength(released ? 1 : 0);
     expect(map.nav.state().screen).toBe('home');
     expect(map.show).not.toHaveBeenCalled();
     expect(map.sheet('page0').visible).toBe(false);
