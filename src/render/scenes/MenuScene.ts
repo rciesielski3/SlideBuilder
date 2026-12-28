@@ -526,21 +526,23 @@ export class MenuScene extends Phaser.Scene {
     else this.render();
   };
 
+  // true once per gesture, when it stops being a tap: the pressed look goes with it
+  private latchDrag(pointer: Phaser.Input.Pointer): boolean {
+    if (!this.swipe.move(toDp(pointer, this.scale))) return false;
+    this.pressed = undefined;
+    this.showPress();
+    if (this.shown) this.publish(this.shown);
+    return true;
+  }
+
   private readonly handleMove = (pointer: Phaser.Input.Pointer): void => {
     if (!pointer.isDown) return;
-    if (this.swipe.move(toDp(pointer, this.scale))) {
-      this.pressed = undefined;
-      this.showPress();
-      if (this.shown) this.publish(this.shown);
-    } else if (this.swipe.busy) this.movePages();
+    if (!this.latchDrag(pointer) && this.swipe.busy) this.movePages();
   };
 
   private readonly handleTap = (pointer: Phaser.Input.Pointer): void => {
     // a flick may end without a single move event
-    if (this.swipe.move(toDp(pointer, this.scale))) {
-      this.pressed = undefined;
-      this.showPress();
-    }
+    this.latchDrag(pointer);
     if (this.swipe.release(pointer.wasCanceled)) return;
     const pressed = this.pressed;
     this.pressed = undefined;

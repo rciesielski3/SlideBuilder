@@ -294,8 +294,9 @@ describe('world map swipe', () => {
     const map = setup();
     map.press(map.centreOf('world:tw'));
     map.release(FAR);
+    expect(map.published()).toMatchObject({ settled: false });
     map.finish();
-    expect(map.page()).toBe(1);
+    expect(map.published()).toMatchObject({ page: 1, settled: true });
   });
 
   it('returns after a short drag', () => {
