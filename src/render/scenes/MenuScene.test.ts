@@ -140,6 +140,35 @@ describe('menu scene taps', () => {
     expect(show).not.toHaveBeenCalled();
   });
 
+  it('neither presses nor opens anything on the new-world card', () => {
+    const park: WorldDef = { ...TEST_WORLD, id: 'w2', order: 2, unlock: { minStars: 0 } };
+    const worlds = [TEST_WORLD, park];
+    const show = vi.fn();
+    const nav = createNavigator({
+      worlds,
+      progress: freshProgress(),
+      show,
+      pickLanguage: vi.fn(),
+      saveProgress: vi.fn(),
+      openLink: vi.fn(),
+      year: () => 2026,
+      purchases: fakePurchases().purchases,
+    });
+    const scene = new MenuScene({ worlds, nav, teaser: true });
+    const render = vi.fn();
+    Object.assign(scene, { scale: { width: 640, height: 360, zoom: 1, on: vi.fn() }, render });
+    nav.dispatch({ type: 'play' });
+    const view = menuView(nav.state(), worlds, freshProgress(), { width: 640, height: 360 }, NO_INSETS, true);
+    const rect = view.base.items.find((i) => i.id === 'soon')?.rect;
+    if (!rect) throw new Error('expected the new-world card');
+    const point = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    handlers(scene).handlePress(point);
+    handlers(scene).handleTap(released(point));
+    expect(render).not.toHaveBeenCalled();
+    expect(show).not.toHaveBeenCalled();
+    expect(nav.state().screen).toBe('worldMap');
+  });
+
   it('opens the level after a press and release on the same card', () => {
     const { scene, point, show } = openLevels();
     handlers(scene).handlePress(point);
@@ -263,7 +292,7 @@ describe('menu scene density', () => {
         year: () => 2026,
         purchases: fakePurchases().purchases,
       });
-      const scene = new MenuScene({ worlds: worldsOf, nav, teaser: { id: 'w3', theme: 'winter' } });
+      const scene = new MenuScene({ worlds: worldsOf, nav, teaser: true });
       create(1, scene);
       return { scene, nav };
     };
@@ -297,9 +326,9 @@ describe('menu scene density', () => {
       const first = [...scenery.baked];
       render(scene);
       render(scene);
-      expect(first).toHaveLength(3);
+      expect(first).toHaveLength(2);
       expect(first.some((key) => key.includes('park:muted'))).toBe(false);
-      expect(first.filter((key) => key.includes(':muted:'))).toHaveLength(1);
+      expect(first.filter((key) => key.includes(':muted:'))).toHaveLength(0);
       expect(scenery.baked).toEqual(first);
     });
 
@@ -365,7 +394,7 @@ describe('menu scene density', () => {
       nav.dispatch({ type: 'play' });
       render(scene);
       expect(sheet?.renders).toBe(2);
-      expect(sheet?.drawn.at(-1)).toHaveLength(2 + 3);
+      expect(sheet?.drawn.at(-1)).toHaveLength(2 + 2);
       expect(sheet?.sizes.at(-1)).toEqual([640, 360, false]);
       expect(scenery.sheets.at(-1)).toBe(sheet);
     });

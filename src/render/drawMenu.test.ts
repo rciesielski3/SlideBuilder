@@ -118,8 +118,12 @@ describe('menu item look', () => {
     expect(fills('row', false)).toEqual([PALETTE.strip]);
   });
 
-  it.each(['locked', 'soon'] as const)('draws a %s level card flat in blue-grey with no lip', (look) => {
-    expect(fills(look, false)).toEqual([PALETTE.lockedLevel]);
+  it('draws a locked level card flat in blue-grey with no lip', () => {
+    expect(fills('locked', false)).toEqual([PALETTE.lockedLevel]);
+  });
+
+  it('draws the coming soon card in the grey of the locked world cards', () => {
+    expect(fills('soon', false)).toEqual([PALETTE.lockedWorld]);
   });
 
   it('draws a locked world card with a preview in its own lighter grey', () => {

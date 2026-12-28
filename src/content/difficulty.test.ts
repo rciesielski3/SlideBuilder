@@ -11,10 +11,16 @@ describe('difficulty targets', () => {
     }
   });
 
+  it('sets the winter targets the design names', () => {
+    expect(DIFFICULTY_TARGETS.w3).toEqual([0.15, 0.12, 0.1, 0.08, 0.06, 0.05, 0.04, 0.03, 0.015, 0.01]);
+  });
+
   it('looks a level up by world id and index', () => {
     expect(targetShare('w1', 0)).toBe(0.3);
     expect(targetShare('w2', 0)).toBe(0.12);
     expect(targetShare('w2', 9)).toBe(0.01);
+    expect(targetShare('w3', 0)).toBe(0.15);
+    expect(targetShare('w3', 9)).toBe(0.01);
   });
 
   it('has no target for an unknown world or level', () => {

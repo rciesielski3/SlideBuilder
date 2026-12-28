@@ -69,28 +69,19 @@ describe('skins.json', () => {
     expect(SKINS.find((s) => s.id === 'none')).toMatchObject({ slot: 'head', free: true });
   });
 
-  it('hides what only a world that is not in the game gives', () => {
+  it('shows every thing the keys open and every trophy once winter is loaded, and hides none', () => {
     const visible = visibleSkins(CATALOGUE, WORLDS).map((s) => s.id);
-    expect(visible).not.toContain('pompom-hat');
-    expect(visible).not.toContain('ski-jacket');
-    expect(visible).toEqual(expect.arrayContaining(['helmet', 'cap', 'crown', 'hoodie', 'bald', 'explorer-jacket']));
+    expect(SKINS.filter((s) => s.key === true)).toHaveLength(7);
+    expect(visible).toEqual(SKINS.map((s) => s.id));
+    expect(visible).toEqual(expect.arrayContaining(['pompom-hat', 'ski-jacket', 'crown', 'explorer-jacket']));
   });
 
-  it('shows the hidden things once a level gives them', () => {
+  it('hides a thing no level of the loaded worlds gives', () => {
     const [first, ...rest] = WORLDS;
-    const [level, ...levels] = first?.levels ?? [];
-    if (!first || !level) throw new Error('no worlds');
-    const withWinter = [
-      {
-        ...first,
-        levels: [
-          { ...level, reward: { kind: 'skin' as const, id: 'pompom-hat', when: 'complete' as const } },
-          ...levels,
-        ],
-      },
-      ...rest,
-    ];
-    expect(visibleSkins(CATALOGUE, withWinter).map((s) => s.id)).toContain('pompom-hat');
+    const trimmed = first && { ...first, levels: first.levels.map((level) => ({ ...level, reward: undefined })) };
+    const visible = visibleSkins(CATALOGUE, trimmed ? [trimmed, ...rest] : []).map((s) => s.id);
+    expect(visible).not.toContain('cap');
+    expect(visible).toContain('helmet');
   });
 });
 
@@ -140,6 +131,7 @@ describe('equipping', () => {
   it('refuses a thing that is locked, hidden or unknown', () => {
     expect(equipSkin(p, CATALOGUE, WORLDS, 'ponytail')).toBeUndefined();
     expect(equipSkin(p, CATALOGUE, WORLDS, 'pompom-hat')).toBeUndefined();
+    expect(equipSkin(freshProgress(), CATALOGUE, [], 'cap')).toBeUndefined();
     expect(equipSkin(p, CATALOGUE, WORLDS, 'nope')).toBeUndefined();
   });
 
@@ -165,7 +157,7 @@ describe('unlocking with a key', () => {
     expect(opened?.look).toEqual({});
   });
 
-  it.each(['crown', 'explorer-jacket', 'pompom-hat', 'helmet', 'nope'])('refuses %s', (id) => {
+  it.each(['crown', 'explorer-jacket', 'ski-jacket', 'helmet', 'nope'])('refuses %s', (id) => {
     expect(unlockSkin(funded, CATALOGUE, WORLDS, id)).toBeUndefined();
   });
 
@@ -177,7 +169,7 @@ describe('unlocking with a key', () => {
 
 describe('a saved look that cannot be shown', () => {
   it.each([
-    ['a thing that is hidden', { head: 'pompom-hat' }],
+    ['a thing that is not owned yet', { head: 'pompom-hat' }],
     ['a thing that is not owned', { head: 'emo', hair: 'emo' }],
     ['a thing that is unknown', { top: 'nope' }],
     ['a thing in the wrong slot', { head: 'hoodie' }],
@@ -232,11 +224,13 @@ describe('where a thing comes from', () => {
 
   it('knows no source for a free thing or a thing no level gives', () => {
     expect(skinSource(WORLDS, 'helmet')).toBeUndefined();
-    expect(skinSource(WORLDS, 'pompom-hat')).toBeUndefined();
+    expect(skinSource(WORLDS, 'nope')).toBeUndefined();
   });
 
   it('points at the levels the design names', () => {
     expect(skinSource(WORLDS, 'crown')).toEqual({ worldId: 'w1', levelIndex: 9, threeStars: true });
-    expect(skinSource(WORLDS, 'explorer-hat')).toEqual({ worldId: 'w2', levelIndex: 4, threeStars: false });
+    expect(skinSource(WORLDS, 'explorer-hat')).toEqual({ worldId: 'w2', levelIndex: 7, threeStars: false });
+    expect(skinSource(WORLDS, 'pompom-hat')).toEqual({ worldId: 'w3', levelIndex: 2, threeStars: false });
+    expect(skinSource(WORLDS, 'ski-jacket')).toEqual({ worldId: 'w3', levelIndex: 9, threeStars: true });
   });
 });

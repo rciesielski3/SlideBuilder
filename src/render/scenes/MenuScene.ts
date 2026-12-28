@@ -1,7 +1,6 @@
 import * as Phaser from 'phaser';
 import { resolveLook, type Progress, type WorldDef } from '../../core';
 import { CATALOGUE } from '../../content/skins';
-import type { Teaser } from '../../content/teaser';
 import { themeOf } from '../../content/themes';
 import { readSafeArea, type Insets } from '../../platform/safeArea';
 import { Backdrop } from '../backdrop';
@@ -42,7 +41,7 @@ const TEXT_PADDING = 2;
 export interface MenuDeps {
   readonly worlds: readonly WorldDef[];
   readonly nav: Navigator;
-  readonly teaser?: Teaser;
+  readonly teaser?: boolean;
   readonly version?: string;
 }
 

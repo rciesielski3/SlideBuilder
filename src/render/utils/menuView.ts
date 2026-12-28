@@ -9,7 +9,6 @@ import {
   totalStars,
 } from '../../core';
 import type { LevelDef, Point, Progress, WorldDef } from '../../core';
-import type { Teaser } from '../../content/teaser';
 import type { Insets } from '../../platform/safeArea';
 import { STRINGS } from '../strings';
 import { PALETTE, TEXT_SIZE, UI } from '../theme';
@@ -34,6 +33,26 @@ const ROOMY_CARD = 220;
 const FULL_NAME_CARD = 160;
 const NAME_SIZE = { full: 20, small: 15 } as const;
 const COUNT_SIZE = 15;
+// four cards on a screen with side notches are narrower than the longest names and "Coming soon" at the usual sizes
+const TIGHT_CARDS = [
+  { width: 130, name: NAME_SIZE.small, count: COUNT_SIZE, inset: BAR.inset },
+  { width: 110, name: 13, count: 13, inset: BAR.inset },
+  { width: 0, name: 12, count: 13, inset: BAR.inset - 2 },
+] as const;
+interface CardText {
+  readonly name: number;
+  readonly count: number;
+  readonly inset: number;
+  readonly lines: number;
+}
+const cardText = (width: number): CardText =>
+  width >= FULL_NAME_CARD
+    ? { name: NAME_SIZE.full, count: COUNT_SIZE, inset: BAR.inset, lines: 1 }
+    : {
+        ...(TIGHT_CARDS.find((tier) => width >= tier.width) ?? TIGHT_CARDS[2]),
+        lines: width >= TIGHT_CARDS[0].width ? 1 : 2,
+      };
+const SIGN_SIZE = 56;
 const COUNT = { star: 9, roomyStar: 72, narrowStar: 24, roomyWidth: 84 } as const;
 const BODY_ROWS = { roomy: { name: 22, bar: 45 }, narrow: { name: 19, count: 44, bar: 66 }, soon: 50 } as const;
 // three stars at `pitch` radii apart take `fit` radii of the cell's width, with a margin
@@ -121,6 +140,10 @@ interface CardBody {
   readonly bar: Rect;
 }
 
+// the box a text stays in keeps the same distance from the card's edge on both sides, `inset` less the room the text keeps
+const narrowBox = (rect: Rect, inset: number, y: number, size: number, lines = 1): Rect =>
+  rowBox(rect.x + inset - UI.radius / 2, rect.width - 2 * (inset - UI.radius / 2), y, size, lines);
+
 // name and star counter under the preview: on one row on a roomy card, stacked on a narrow one
 const cardBody = (rect: Rect, name: string, count: string, colour: number, filledStar: boolean): CardBody => {
   const top = rect.y + rect.height - bodyHeight(rect);
@@ -151,17 +174,16 @@ const cardBody = (rect: Rect, name: string, count: string, colour: number, fille
       bar: barRect(BODY_ROWS.roomy.bar),
     };
   }
-  const size = rect.width >= FULL_NAME_CARD ? NAME_SIZE.full : NAME_SIZE.small;
+  const { name: size, count: countSize, inset } = cardText(rect.width);
   const { name: nameY, count: countY, bar } = BODY_ROWS.narrow;
-  const box = (y: number, textSize: number): Rect =>
-    rowBox(rect.x + UI.radius / 2, rect.width - UI.radius, top + y, textSize);
+  const box = (y: number, textSize: number): Rect => narrowBox(rect, inset, top + y, textSize);
   return {
     texts: [
-      leftText(name, size, box(nameY, size), nameX, top + nameY, colour),
+      leftText(name, size, box(nameY, size), rect.x + inset, top + nameY, colour),
       leftText(
         count,
-        COUNT_SIZE,
-        box(countY, COUNT_SIZE),
+        countSize,
+        box(countY, countSize),
         afterStar(rect.x + COUNT.narrowStar, COUNT.star),
         top + countY,
         colour,
@@ -211,22 +233,31 @@ const worldCard = (world: WorldDef, rect: Rect, worlds: readonly WorldDef[], pro
   });
 };
 
-const teaserCard = (teaser: Teaser, rect: Rect): MenuItem => {
+const teaserCard = (rect: Rect): MenuItem => {
   const top = rect.y + rect.height - bodyHeight(rect);
   const nameY = top + (rect.width >= ROOMY_CARD ? BODY_ROWS.roomy.name : BODY_ROWS.narrow.name);
   const soonY = top + BODY_ROWS.soon;
-  const x = rect.x + BAR.inset;
-  const size = rect.width >= FULL_NAME_CARD ? NAME_SIZE.full : NAME_SIZE.small;
-  const box = (y: number, textSize: number): Rect =>
-    rowBox(rect.x + UI.radius / 2, rect.width - UI.radius, y, textSize);
+  const { name: size, count: countSize, inset, lines } = cardText(rect.width);
+  const x = rect.x + inset;
+  const sign = previewRect(rect);
   return cardItem({
     id: 'soon',
     rect,
     state: 'soon',
-    preview: { rect: previewRect(rect), theme: teaser.theme, muted: true, rider: false },
     texts: [
-      leftText(STRINGS.worldName({ id: teaser.id, name: teaser.id }), size, box(nameY, size), x, nameY, PALETTE.muted),
-      leftText(STRINGS.soon, COUNT_SIZE, box(soonY, COUNT_SIZE), x, soonY, PALETTE.muted),
+      centred('?', SIGN_SIZE, sign, centre(sign), PALETTE.muted),
+      leftText(STRINGS.newWorld, size, narrowBox(rect, inset, nameY, size), x, nameY, PALETTE.muted),
+      {
+        ...centred(
+          STRINGS.soon,
+          countSize,
+          narrowBox(rect, inset, soonY, countSize, lines),
+          { x, y: soonY },
+          PALETTE.muted,
+          lines,
+        ),
+        originX: 0,
+      },
     ],
     icons: [],
   });
@@ -245,7 +276,7 @@ const worldMapView = (
   progress: Progress,
   screen: Size,
   safe: Insets,
-  teaser: Teaser | undefined,
+  teaser: boolean,
 ): MenuLayer => {
   const layout = worldMapLayout(screen, safe, worlds.length + (teaser ? 1 : 0));
   const head = screenHeader(layout.header, STRINGS.worlds, String(totalStars(progress, worlds)));
@@ -254,7 +285,7 @@ const worldMapView = (
     return rect ? [worldCard(world, rect, worlds, progress)] : [];
   });
   const soon = layout.slots[worlds.length];
-  const teasers = teaser && soon ? [teaserCard(teaser, soon)] : [];
+  const teasers = teaser && soon ? [teaserCard(soon)] : [];
   return { ...head, items: [...head.items, ...cards, ...teasers], icons: dotsBetween(layout), wash: true };
 };
 
@@ -356,7 +387,7 @@ export const menuView = (
   progress: Progress,
   screen: Size,
   safe: Insets,
-  teaser?: Teaser,
+  teaser = false,
   version = '',
 ): MenuView => {
   const scenery = sceneryOf(state, worlds);

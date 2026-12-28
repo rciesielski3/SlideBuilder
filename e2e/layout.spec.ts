@@ -1,9 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
 import w1Json from '../src/content/worlds/w1.json' with { type: 'json' };
 import w2Json from '../src/content/worlds/w2.json' with { type: 'json' };
+import w3Json from '../src/content/worlds/w3.json' with { type: 'json' };
 import { MAX_PIECES } from '../src/core/draft';
 import type { Outcome } from '../src/core';
-import { parseWorld, type WorldDef } from '../src/core/levels';
+import { parseWorld } from '../src/core/levels';
 import { freshProgress, type Progress } from '../src/core/progress';
 import { setLocale, type Locale } from '../src/render/locale';
 import { STRINGS } from '../src/render/strings';
@@ -54,7 +55,7 @@ const wideVariants = [
   { name: '844x390 notched', size: { width: 844, height: 390 }, insets: { top: 24, right: 0, bottom: 16, left: 48 } },
 ];
 const screenVariants = [...variants, ...wideVariants];
-const allWorlds = [parseWorld(w1Json), parseWorld(w2Json)];
+const allWorlds = [parseWorld(w1Json), parseWorld(w2Json), parseWorld(w3Json)];
 const levels = allWorlds.flatMap((world) => world.levels);
 const goals = levels.flatMap((level) => level.stars);
 const LINE_HEIGHT = 1.35;
@@ -287,16 +288,8 @@ test.describe('result banners', () => {
 });
 
 const world1 = parseWorld(w1Json);
-const otherWorld = (id: string, order: number, name: string): WorldDef => ({
-  ...world1,
-  id,
-  order,
-  name,
-  levels: world1.levels.map((level) => ({ ...level, id: `${id}-${level.id}` })),
-  unlock: { minStars: 16 },
-});
-// the worlds of the store build with the largest star gap, plus the one coming soon
-const menuWorlds = [world1, otherWorld('w2', 2, 'Park')];
+// the three worlds of the store build, plus the new-world card
+const menuWorlds = allWorlds;
 const fullWorld1 = {
   ...freshProgress(),
   levels: Object.fromEntries(
@@ -610,14 +603,22 @@ test.describe('wrap helper', () => {
   });
 });
 
-const ALL_REWARDS = ['skin:cap', 'skin:hoodie', 'skin:ponytail', 'skin:explorer-hat', 'skin:emo', 'skin:bald'];
+const ALL_REWARDS = [
+  'skin:cap',
+  'skin:hoodie',
+  'skin:ponytail',
+  'skin:explorer-hat',
+  'skin:pompom-hat',
+  'skin:emo',
+  'skin:bald',
+];
 const keysProgresses: readonly (readonly [string, Progress])[] = [
   ['fresh', freshProgress()],
   ['1 key owned', { ...freshProgress(), packs: ['keys_1'] }],
   ['4 keys owned', { ...freshProgress(), packs: ['keys_1', 'keys_3'] }],
   ['refunded', { ...freshProgress(), keyUnlocked: ['skin:cap'] }],
   ['refunded with a pack', { ...freshProgress(), packs: ['keys_1'], keyUnlocked: ['skin:cap', 'skin:emo'] }],
-  ['two things left', { ...freshProgress(), rewards: ALL_REWARDS.slice(0, 4) }],
+  ['two things left', { ...freshProgress(), rewards: ALL_REWARDS.slice(0, 5) }],
   ['keys cover the rest', { ...freshProgress(), packs: ['keys_1', 'keys_3'], rewards: ALL_REWARDS.slice(0, 2) }],
   ['nothing left', { ...freshProgress(), rewards: ALL_REWARDS }],
   ['every item owned', { ...freshProgress(), packs: ['keys_all'] }],

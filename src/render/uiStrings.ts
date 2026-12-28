@@ -12,6 +12,7 @@ export const UI_STRINGS = {
   play: entry('Graj', 'Play'),
   worlds: entry('Światy', 'Worlds'),
   soon: entry('Wkrótce', 'Coming soon'),
+  newWorld: entry('Nowy świat', 'New World'),
   exitHint: entry('Naciśnij wstecz jeszcze raz, aby wyjść', 'Press back again to exit'),
   build: entry('Popraw tor', 'Fix track'),
   levels: entry('Poziomy', 'Levels'),

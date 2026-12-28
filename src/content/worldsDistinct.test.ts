@@ -1,16 +1,15 @@
 import { describe, expect, it } from 'vitest';
+import type { LevelDef } from '../core/levels';
 import type { PieceKind } from '../core/track';
-import fixture from './fixtures/w1-three-star-tracks.json';
+import w1Fixture from './fixtures/w1-three-star-tracks.json';
+import w2Fixture from './fixtures/w2-three-star-tracks.json';
 import { starsOn } from './starsOn';
 import { WORLDS } from './worlds';
 
 const MAX_SHARED_SHARE = 0.1;
 
-const [first, second] = WORLDS;
-if (!first || !second) throw new Error('distinctness tests need two worlds');
-
 const piecesOf = (track: string): PieceKind[] => track.split(',') as PieceKind[];
-const stored = fixture as Readonly<Record<string, readonly string[]>>;
+const stored = { ...w1Fixture, ...w2Fixture } as Readonly<Record<string, readonly string[]>>;
 
 const pairs = WORLDS.flatMap((a) => WORLDS.filter((b) => b !== a).map((b) => ({ a, b })));
 
@@ -33,21 +32,29 @@ describe('levels of different worlds make different demands', () => {
     }
   });
 
-  // regenerate with: pnpm exec jiti scripts/w1-three-star-tracks.ts (up to 100 distinct tracks per level; the smallest levels have fewer)
-  describe.each(first.levels.flatMap((level, i) => (second.levels[i] ? [{ level, other: second.levels[i] }] : [])))(
-    'stored 3-star tracks of $level.id',
-    ({ level, other }) => {
-      const tracks = (stored[level.id] ?? []).map(piecesOf);
+  // regenerate with: pnpm exec jiti scripts/w1-three-star-tracks.ts and scripts/w2-three-star-tracks.ts (up to 100 distinct tracks per level; the smallest levels have fewer)
+  const earlierPairs = pairs.filter(({ a, b }) => a.order < b.order && stored[a.levels[0]?.id ?? ''] !== undefined);
+  const tracksOf = (level: LevelDef): PieceKind[][] => (stored[level.id] ?? []).map(piecesOf);
 
-      it('still give 3 stars in world 1', () => {
+  describe.each(WORLDS.filter((world) => stored[world.levels[0]?.id ?? ''] !== undefined))(
+    'stored 3-star tracks of $id',
+    (world) => {
+      it.each(world.levels)('still give 3 stars in their own world on $id', (level) => {
+        const tracks = tracksOf(level);
         expect(tracks.length).toBeGreaterThan(0);
-        expect(tracks.filter((pieces) => starsOn(first, level, pieces) !== 3)).toEqual([]);
-      });
-
-      it(`give 3 stars on ${other.id} for at most 10%`, () => {
-        const shared = tracks.filter((pieces) => starsOn(second, other, pieces) === 3).length;
-        expect(shared / tracks.length).toBeLessThanOrEqual(MAX_SHARED_SHARE);
+        expect(tracks.filter((pieces) => starsOn(world, level, pieces) !== 3)).toEqual([]);
       });
     },
   );
+
+  describe.each(earlierPairs)('stored 3-star tracks of $a.id on $b.id', ({ a, b }) => {
+    it.each(a.levels.flatMap((level, i) => (b.levels[i] ? [{ level, other: b.levels[i] }] : [])))(
+      '$level.id give 3 stars on $other.id for at most 10%',
+      ({ level, other }) => {
+        const tracks = tracksOf(level);
+        const shared = tracks.filter((pieces) => starsOn(b, other, pieces) === 3).length;
+        expect(shared / tracks.length).toBeLessThanOrEqual(MAX_SHARED_SHARE);
+      },
+    );
+  });
 });

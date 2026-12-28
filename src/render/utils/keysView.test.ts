@@ -48,7 +48,7 @@ describe('keys view', () => {
         'Klucze',
         '1',
         '1 klucz = 1 dowolna rzecz do wyglądu.',
-        'Do odblokowania zostało: 6',
+        'Do odblokowania zostało: 7',
         '*\u00a0Oprócz trofeów za 3\u00a0gwiazdki. Każdy pakiet kupujesz raz. Bez abonamentu. Płatności i zwroty obsługuje Google Play.',
       ]),
     );
@@ -89,14 +89,22 @@ describe('keys view', () => {
     const covered = viewOf(keysState(), {
       ...freshProgress(),
       packs: ['keys_1', 'keys_3'],
-      rewards: ['skin:cap', 'skin:hoodie'],
+      rewards: ['skin:cap', 'skin:hoodie', 'skin:ponytail'],
     });
     expect(texts(covered)).toContain('Masz już klucze na wszystkie pozostałe rzeczy.');
     expect(item(covered, 'pack:keys_all').look).toBe('locked');
   });
 
   it('says the player has everything when nothing is left to unlock', () => {
-    const rewards = ['skin:cap', 'skin:hoodie', 'skin:ponytail', 'skin:explorer-hat', 'skin:emo', 'skin:bald'];
+    const rewards = [
+      'skin:cap',
+      'skin:hoodie',
+      'skin:ponytail',
+      'skin:explorer-hat',
+      'skin:pompom-hat',
+      'skin:emo',
+      'skin:bald',
+    ];
     const view = viewOf(keysState(), { ...freshProgress(), rewards });
     expect(texts(view).filter((text) => text === 'Masz już wszystkie rzeczy.')).toHaveLength(3);
     expect(texts(view)).toContain('Do odblokowania zostało: 0');
@@ -179,7 +187,7 @@ describe('keys view', () => {
     setLocale('en');
     const view = viewOf(keysState(), { ...freshProgress(), packs: ['keys_1'] });
     expect(texts(view)).toEqual(
-      expect.arrayContaining(['Keys', '1 key unlocks any 1 item.', 'Items left to unlock: 6', '3 keys', 'All items*']),
+      expect.arrayContaining(['Keys', '1 key unlocks any 1 item.', 'Items left to unlock: 7', '3 keys', 'All items*']),
     );
     expect(item(view, 'restore').texts[0]?.text).toBe('Restore purchases');
   });
