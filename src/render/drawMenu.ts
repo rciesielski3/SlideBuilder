@@ -192,7 +192,7 @@ const drawItem = (gfx: Gfx, { rect, look, preview }: MenuItem, pressed: boolean)
   switch (look) {
     case 'locked':
     case 'soon':
-      drawFlat(gfx, rect, preview ? PALETTE.lockedWorld : PALETTE.lockedLevel, look === 'soon');
+      drawFlat(gfx, rect, preview || look === 'soon' ? PALETTE.lockedWorld : PALETTE.lockedLevel, look === 'soon');
       return;
     case 'bare':
       return;

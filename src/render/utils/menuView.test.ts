@@ -65,9 +65,11 @@ describe('world map view', () => {
     const soon = byId(list, 'soon');
     expect(soon.event).toBeUndefined();
     expect(soon.look).toBe('soon');
-    expect(soon.texts.map((t) => t.text)).toEqual(['Zima', STRINGS.soon]);
+    expect(soon.texts.map((t) => t.text)).toEqual(['?', 'Nowy świat', 'Wkrótce']);
     expect(soon.icons).toEqual([]);
     expect(soon.bar).toBeUndefined();
+    expect(soon.preview).toBeUndefined();
+    expect(soon.stars).toBeUndefined();
     expect(list.filter((i) => i.look === 'soon')).toHaveLength(1);
   });
 
@@ -128,6 +130,21 @@ describe('world map view', () => {
       'total',
       'soon',
     ]);
+  });
+
+  it('names the new world card in English without naming a world', () => {
+    setLocale('en');
+    expect(byId(items({ screen: 'worldMap' }), 'soon').texts.map((t) => t.text)).toEqual([
+      '?',
+      'New World',
+      'Coming soon',
+    ]);
+  });
+
+  it('does not react to a tap on the soon card', () => {
+    const view = menuView({ screen: 'worldMap' }, worlds, freshProgress(), screen, safe, TEASER);
+    const soon = byId([...view.base.items], 'soon');
+    expect(tapEvent(view, { x: soon.rect.x + 1, y: soon.rect.y + 1 })).toBeUndefined();
   });
 
   it('shows no teaser when there is no world coming', () => {
@@ -314,10 +331,9 @@ describe('world card look', () => {
 
   it('shows the slide of every world in its own theme, coloured when open and grey otherwise, with the rider only on an open one', () => {
     const list = map({ width: 844, height: 390 });
-    expect(['world:tw', 'world:w2', 'soon'].map((id) => byId(list, id).preview)).toMatchObject([
+    expect(['world:tw', 'world:w2'].map((id) => byId(list, id).preview)).toMatchObject([
       { theme: TEST_WORLD.theme, muted: false, rider: true },
       { theme: world2.theme, muted: true, rider: false },
-      { theme: TEASER?.theme, muted: true, rider: false },
     ]);
   });
 

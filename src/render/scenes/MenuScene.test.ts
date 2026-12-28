@@ -263,7 +263,7 @@ describe('menu scene density', () => {
         year: () => 2026,
         purchases: fakePurchases().purchases,
       });
-      const scene = new MenuScene({ worlds: worldsOf, nav, teaser: { id: 'w3', theme: 'winter' } });
+      const scene = new MenuScene({ worlds: worldsOf, nav, teaser: true });
       create(1, scene);
       return { scene, nav };
     };
@@ -297,9 +297,9 @@ describe('menu scene density', () => {
       const first = [...scenery.baked];
       render(scene);
       render(scene);
-      expect(first).toHaveLength(3);
+      expect(first).toHaveLength(2);
       expect(first.some((key) => key.includes('park:muted'))).toBe(false);
-      expect(first.filter((key) => key.includes(':muted:'))).toHaveLength(1);
+      expect(first.filter((key) => key.includes(':muted:'))).toHaveLength(0);
       expect(scenery.baked).toEqual(first);
     });
 
@@ -365,7 +365,7 @@ describe('menu scene density', () => {
       nav.dispatch({ type: 'play' });
       render(scene);
       expect(sheet?.renders).toBe(2);
-      expect(sheet?.drawn.at(-1)).toHaveLength(2 + 3);
+      expect(sheet?.drawn.at(-1)).toHaveLength(2 + 2);
       expect(sheet?.sizes.at(-1)).toEqual([640, 360, false]);
       expect(scenery.sheets.at(-1)).toBe(sheet);
     });

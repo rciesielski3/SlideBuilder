@@ -58,6 +58,9 @@ export const STRINGS = {
   get soon(): string {
     return t('soon');
   },
+  get newWorld(): string {
+    return t('newWorld');
+  },
   get exitHint(): string {
     return t('exitHint');
   },
