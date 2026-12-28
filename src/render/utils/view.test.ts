@@ -27,7 +27,7 @@ import { flagPoint, sandboxSpan, sceneExtent } from './stageProps';
 import { SHOWCASE_NODES } from './showcase';
 import {
   buildView,
-  cameraFocusOf,
+  cameraFocus,
   easeIntoPlayback,
   fitBounds,
   focusOf,
@@ -41,6 +41,8 @@ import {
   poseOf,
   showcaseView,
 } from './view';
+
+const cameraFocusOf = (playback: Playback): Point => cameraFocus()(playback);
 
 const uniform = (size: number): Insets => ({ top: size, right: size, bottom: size, left: size });
 const barred = (margin: number): Insets => ({ ...uniform(margin), bottom: 80 + margin });

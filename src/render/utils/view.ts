@@ -112,23 +112,44 @@ const LEAD_SECONDS = 0.24;
 export const leadOf = (playback: Playback): number =>
   playback.phase === 'ride' ? Math.min(LEAD_MAX_M, playback.rider.speed * LEAD_SECONDS) : 0;
 
-/** The camera looks ahead of a moving rider, so the track in front shows. */
-export const cameraFocusOf = (playback: Playback): Point => {
-  const { x, y } = focusOf(playback);
-  return { x: x + leadOf(playback), y };
-};
-
 const FOLLOW_X = 0.09;
 const FOLLOW_Y = 0.11;
 const FOLLOW_HZ = 60;
 const MAX_FOLLOW_STEP_S = 0.1;
+const MAX_TARGET_SPEED_MPS = 40;
+const MIN_CUT_DT_S = 1 / 120;
 
 /** Per-axis share of the way to the target covered in `dt` seconds, the same at any frame rate. */
 export const followShare = (rate: number, dt: number): number => 1 - (1 - rate) ** (Math.max(0, dt) * FOLLOW_HZ);
 
-export const INTRO_S = 0.5;
-
 const smooth = (x: number): number => x * x * (3 - 2 * x);
+
+const LEAD_FADE = 0.09;
+const LEAD_TAPER_S = 1;
+
+/**
+ * The camera looks ahead of a moving rider. A camera ahead of a rider who stops can only run on or turn back, so the
+ * lead is taken off over the last `LEAD_TAPER_S` of the ride, and what is left when it ends dies away from its value.
+ */
+export const cameraFocus = (): ((playback: Playback, at?: number, rideEnd?: number) => Point) => {
+  let last: { at: number; lead: number } | undefined;
+  return (playback, at, rideEnd) => {
+    const { x, y } = focusOf(playback);
+    const left =
+      at !== undefined && rideEnd !== undefined ? Math.max(0, rideEnd - at) / Math.min(LEAD_TAPER_S, rideEnd / 2) : 1;
+    const wanted = leadOf(playback) * smooth(Math.min(1, left));
+    const dt = last !== undefined && at !== undefined ? at - last.at : Number.NaN;
+    // a clock that went back means a replay: the lead starts again from what is wanted
+    const lead =
+      last !== undefined && dt >= 0 && wanted < last.lead
+        ? wanted + (last.lead - wanted) * (1 - followShare(LEAD_FADE, Math.min(dt, MAX_FOLLOW_STEP_S)))
+        : wanted;
+    last = at === undefined ? undefined : { at, lead };
+    return { x: x + lead, y };
+  };
+};
+
+export const INTRO_S = 0.5;
 
 /**
  * The ride starts on the frame the builder last saw and settles into the playback camera over INTRO_S, so the
@@ -161,24 +182,35 @@ type PlaybackCamera = (
 
 export const playbackCamera = (): PlaybackCamera => {
   let cached: { run: Parameters<PlaybackCamera>[0]; key: string; fit: ViewTransform } | undefined;
-  let eased: { run: Parameters<PlaybackCamera>[0]; at: number; focus: Point } | undefined;
+  let eased: { run: Parameters<PlaybackCamera>[0]; at: number; focus: Point; target: Point; shift: Point } | undefined;
   // without a clock the focus is taken as is; with one it eases towards the target
   const follow = (run: Parameters<PlaybackCamera>[0], target: Point, at: number | undefined): Point => {
     const previous = eased;
     // the ragdoll answer replaces the run but not the ride, and the focus must not snap when it does
     const dt = previous?.run.ride === run.ride && at !== undefined ? at - previous.at : Number.NaN;
     // a clock that went back means a replay: start from the target again
-    const next =
-      previous && dt >= 0
-        ? {
-            x:
-              previous.focus.x + (target.x - previous.focus.x) * followShare(FOLLOW_X, Math.min(dt, MAX_FOLLOW_STEP_S)),
-            y:
-              previous.focus.y + (target.y - previous.focus.y) * followShare(FOLLOW_Y, Math.min(dt, MAX_FOLLOW_STEP_S)),
-          }
-        : target;
-    eased = at === undefined ? undefined : { run, at, focus: next };
-    return next;
+    if (!previous || at === undefined || !(dt >= 0)) {
+      eased = at === undefined ? undefined : { run, at, focus: target, target, shift: { x: 0, y: 0 } };
+      return target;
+    }
+    const step = Math.min(dt, MAX_FOLLOW_STEP_S);
+    // a cut in the target (the replay, a skipped ride) must not turn into a cut in the camera's speed: the camera
+    // chases a target that runs into the new place instead
+    const cut =
+      Math.hypot(target.x - previous.target.x, target.y - previous.target.y) >
+      MAX_TARGET_SPEED_MPS * Math.max(dt, MIN_CUT_DT_S);
+    const held = {
+      x: previous.shift.x - (cut ? target.x - previous.target.x : 0),
+      y: previous.shift.y - (cut ? target.y - previous.target.y : 0),
+    };
+    const shift = { x: held.x * (1 - followShare(FOLLOW_X, step)), y: held.y * (1 - followShare(FOLLOW_Y, step)) };
+    // the mean of the shift over the frame, so the frame length hardly matters
+    const focus = {
+      x: previous.focus.x + (target.x + (held.x + shift.x) / 2 - previous.focus.x) * followShare(FOLLOW_X, step),
+      y: previous.focus.y + (target.y + (held.y + shift.y) / 2 - previous.focus.y) * followShare(FOLLOW_Y, step),
+    };
+    eased = { run, at, focus, target, shift };
+    return focus;
   };
   return (run, screen, insets, target, at) => {
     const focus = follow(run, target, at);

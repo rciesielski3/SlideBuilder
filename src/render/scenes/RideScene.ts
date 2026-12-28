@@ -68,7 +68,7 @@ import { isTap } from '../utils/tap';
 import type { Bounds } from '../utils/rideEffects';
 import {
   buildView,
-  cameraFocusOf,
+  cameraFocus,
   easeIntoPlayback,
   INTRO_S,
   playbackCamera,
@@ -117,6 +117,7 @@ export class RideScene extends Phaser.Scene {
   private rideTappedAt: number | undefined;
   private safeArea: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
   private readonly camera = playbackCamera();
+  private readonly focusAhead = cameraFocus();
   private readonly goalMemo: GoalMemo = {};
   private cameraClock = 0;
   private skippedRide = false;
@@ -504,13 +505,8 @@ export class RideScene extends Phaser.Scene {
       const playback = playbackAt(ride, crash, elapsed, state.run.params.gravity);
       replaying = playback.phase === 'slowmo';
       const insets = worldInsets(state.screen, layout, PLAY_MARGIN_PX);
-      const followed = this.camera(
-        state.run,
-        screen,
-        insets,
-        cameraFocusOf(playback),
-        state.screen === 'playing' ? elapsed : this.cameraClock,
-      );
+      const clock = state.screen === 'playing' ? elapsed : this.cameraClock;
+      const followed = this.camera(state.run, screen, insets, this.focusAhead(playback, clock, ride.time), clock);
       const { buildFrame } = this;
       const [start] = nodes;
       const startsOnBuild =
