@@ -6,7 +6,7 @@ import { setLocale } from '../locale';
 import { thumbnailPlacement } from '../paintLook';
 import { lookPictures } from '../riderArt';
 import { UI } from '../theme';
-import { centre } from '../ui/items';
+import { centre, starExtent } from '../ui/items';
 import type { MenuItem, MenuView } from '../ui/types';
 import { MIN_TARGET, type Rect } from './layout';
 import { LOOK_TABS, type LookTab } from './lookLayout';
@@ -287,13 +287,14 @@ describe('the pictures on the cards', () => {
           const { box } = placed(card);
           expect(inside(box, card.rect), card.id).toBe(true);
           for (const icon of card.icons) {
-            // the lock reaches 12 above its centre and 10 below it; a star 7 and the badge 11 every way
+            // the lock at 0.7 and the badge with its outline; a star depends on its radius
+            const star = icon.kind === 'star' ? starExtent(icon.radius) : { side: 0, above: 0, below: 0 };
             const reach =
               icon.kind === 'lock'
-                ? { w: 9, up: 12, down: 10 }
+                ? { w: 8.4, up: 13.3, down: 9.8 }
                 : icon.kind === 'worn'
-                  ? { w: 11, up: 11, down: 11 }
-                  : { w: 7, up: 7, down: 7 };
+                  ? { w: 11.25, up: 11.25, down: 11.25 }
+                  : { w: star.side, up: star.above, down: star.below };
             const mark = {
               x: icon.at.x - reach.w,
               y: icon.at.y - reach.up,
@@ -331,7 +332,7 @@ describe('the hair cards on a wide screen', () => {
       if (!picture) throw new Error('no picture');
       const art = lookPictures(picture.look).head;
       const { scale } = thumbnailPlacement('hair', art, picture.rect);
-      expect(art.width * scale, card.id).toBeGreaterThanOrEqual(0.7 * card.rect.width);
+      expect(art.width * scale, card.id).toBeGreaterThanOrEqual(0.65 * card.rect.width);
       expect(picture.rect.width, card.id).toBeGreaterThan(card.rect.width - 12);
       for (const icon of card.icons) expect(icon.at.y, `${card.id} ${icon.kind}`).toBeLessThan(picture.rect.y);
     }

@@ -24,7 +24,7 @@ import { prefersReducedMotion } from '../../platform/reducedMotion';
 import { readSafeArea, type Insets } from '../../platform/safeArea';
 import { logRagdollTime, logRagdollWorkerError, logRideTime, publishState } from '../debugState';
 import { Backdrop } from '../backdrop';
-import { drawButtons, drawCard, drawConfirm, drawCountPill, drawGoalPills, drawPanel, drawStrips } from '../drawHud';
+import { drawButtons, drawCard, drawConfirm, drawCountPill, drawGoalPills, drawStrips } from '../drawHud';
 import { Gauge } from '../gauge';
 import { createHudTexts, type HudTexts } from '../hudTexts';
 import { dpSize, ratioOf, toDp } from '../utils/density';
@@ -578,7 +578,6 @@ export class RideScene extends Phaser.Scene {
     const { slide } = themeOf(themeId);
     const look = { isDimmed, pressed, slide };
     if (state.screen === 'build') {
-      drawPanel(gfx, layout.barPanel);
       drawButtons(gfx, [...layout.barButtons, layout.back], look);
       drawCountPill(gfx, layout, hud.full, slide);
     }

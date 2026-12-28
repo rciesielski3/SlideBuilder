@@ -50,7 +50,6 @@ const draw = vi.hoisted(() => ({
   drawConfirm: vi.fn(),
   drawCountPill: vi.fn(),
   drawGoalPills: vi.fn(),
-  drawPanel: vi.fn(),
   drawStrips: vi.fn(),
 }));
 const written = vi.hoisted(() => new Set<{ text: string; resolution?: number }>());

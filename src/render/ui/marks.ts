@@ -2,11 +2,11 @@ import { rotate, type Point } from '../../core';
 import { vectors, type Gfx } from '../draw';
 import { PALETTE } from '../theme';
 import { mix } from '../utils/colour';
+import { GIFT_ART, STAR_ART, starLine, WORN_BADGE } from './items';
 import { keyParts, KEY } from './keyShape';
 import { starPoints } from '../utils/iconShapes';
 import type { Rect } from '../utils/layout';
 
-const STAR = { line: 2, drop: 2, lineShare: 0.09 } as const;
 const BACK = { reach: 9, lean: 4.5, width: 5 } as const;
 // B4-home: eight teeth around a thick ring
 const GEAR = { teeth: 8, tooth: { half: 3.5, from: 8, to: 17 }, ring: 9, line: 6.5 } as const;
@@ -15,12 +15,12 @@ const PILL_LINE = 2;
 
 // a gold star stands on a darker copy of itself; an empty one is white with a grey-blue line
 export const drawStar = (gfx: Gfx, { x, y }: Point, filled: boolean, radius: number): void => {
-  const line = Math.max(STAR.line, radius * STAR.lineShare);
+  const line = starLine(radius);
   const at = (dy: number): ReturnType<typeof vectors> =>
     vectors(starPoints(radius).map((p) => ({ x: x + p.x, y: y + dy + p.y })));
   if (filled) {
-    gfx.fillStyle(PALETTE.starShade, 1).fillPoints(at(STAR.drop), true);
-    gfx.lineStyle(line, PALETTE.ink, 1).strokePoints(at(STAR.drop), true);
+    gfx.fillStyle(PALETTE.starShade, 1).fillPoints(at(STAR_ART.drop), true);
+    gfx.lineStyle(line, PALETTE.ink, 1).strokePoints(at(STAR_ART.drop), true);
   }
   gfx.fillStyle(filled ? PALETTE.star : PALETTE.surface, 1).fillPoints(at(0), true);
   gfx.lineStyle(line, filled ? PALETTE.ink : PALETTE.lockedLine, 1).strokePoints(at(0), true);
@@ -121,38 +121,38 @@ export const drawSwatch = (
   gfx.lineStyle(SWATCH_LINE, PALETTE.ink, alpha).strokeCircle(x, y, radius);
 };
 
-const WORN = { radius: 11, line: 2.5, check: 3 } as const;
+const CHECK_LINE = 3;
 
 /** The green badge on the thing the rider wears. */
 export const drawWornBadge = (gfx: Gfx, { x, y }: Point): void => {
-  gfx.fillStyle(PALETTE.go, 1).fillCircle(x, y, WORN.radius);
-  gfx.lineStyle(WORN.line, PALETTE.ink, 1).strokeCircle(x, y, WORN.radius);
-  gfx.lineStyle(WORN.check, PALETTE.ink, 1);
+  gfx.fillStyle(PALETTE.go, 1).fillCircle(x, y, WORN_BADGE.radius);
+  gfx.lineStyle(WORN_BADGE.line, PALETTE.ink, 1).strokeCircle(x, y, WORN_BADGE.radius);
+  gfx.lineStyle(CHECK_LINE, PALETTE.ink, 1);
   gfx.lineBetween(x - 5, y, x - 1, y + 4).lineBetween(x - 1, y + 4, x + 6, y - 4);
 };
 
-const GIFT = { line: 1.6, lid: 0.3, lidOver: 0.08, ribbon: 0.22, bow: 0.16, bodyHeight: 0.7, lidShade: 0.3 } as const;
-
 // full colour on every card, even a greyed one: it is the one thing on a locked card that says what waits there
 export const drawGift = (gfx: Gfx, { x, y }: Point, size: number): void => {
-  const { line, lid, lidOver, ribbon, bow } = GIFT;
+  const { line, lid, lidOver, ribbon, bow } = GIFT_ART;
   const left = x - size / 2;
   const top = y - size / 2;
   const lidHeight = size * lid;
-  const bodyTop = top + size - size * GIFT.bodyHeight;
+  const bodyTop = top + size - size * GIFT_ART.bodyHeight;
   const over = size * lidOver;
   const bodyColour = PALETTE.tower;
   const ribbonWidth = size * ribbon;
-  gfx.fillStyle(bodyColour, 1).fillRect(left, bodyTop + lidHeight / 2, size, size * GIFT.bodyHeight - lidHeight / 2);
+  gfx
+    .fillStyle(bodyColour, 1)
+    .fillRect(left, bodyTop + lidHeight / 2, size, size * GIFT_ART.bodyHeight - lidHeight / 2);
   gfx
     .lineStyle(line, PALETTE.ink, 1)
-    .strokeRect(left, bodyTop + lidHeight / 2, size, size * GIFT.bodyHeight - lidHeight / 2);
+    .strokeRect(left, bodyTop + lidHeight / 2, size, size * GIFT_ART.bodyHeight - lidHeight / 2);
   gfx
-    .fillStyle(mix(bodyColour, PALETTE.surface, GIFT.lidShade), 1)
+    .fillStyle(mix(bodyColour, PALETTE.surface, GIFT_ART.lidShade), 1)
     .fillRect(left - over, bodyTop, size + 2 * over, lidHeight);
   gfx.lineStyle(line, PALETTE.ink, 1).strokeRect(left - over, bodyTop, size + 2 * over, lidHeight);
-  gfx.fillStyle(PALETTE.star, 1).fillRect(x - ribbonWidth / 2, bodyTop, ribbonWidth, size * GIFT.bodyHeight);
-  gfx.lineStyle(line, PALETTE.ink, 1).strokeRect(x - ribbonWidth / 2, bodyTop, ribbonWidth, size * GIFT.bodyHeight);
+  gfx.fillStyle(PALETTE.star, 1).fillRect(x - ribbonWidth / 2, bodyTop, ribbonWidth, size * GIFT_ART.bodyHeight);
+  gfx.lineStyle(line, PALETTE.ink, 1).strokeRect(x - ribbonWidth / 2, bodyTop, ribbonWidth, size * GIFT_ART.bodyHeight);
   const loop = size * bow;
   for (const side of [-1, 1]) {
     gfx.fillStyle(PALETTE.star, 1).fillCircle(x + side * loop, bodyTop - loop * 0.6, loop);

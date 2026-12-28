@@ -52,7 +52,6 @@ export const UI = {
   // a disabled button keeps this share of its colours; the rest fades into the bar behind it
   disabledStrength: 0.38,
   dim: 0.55,
-  panelAlpha: 0.75,
   lock: { width: 24, height: 18, shackle: 8, corner: 4, stroke: 4 },
   row: { track: { width: 60, height: 32 }, knob: 12, chevron: 8, stroke: 2.5 },
 } as const;
