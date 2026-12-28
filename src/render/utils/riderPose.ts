@@ -38,15 +38,71 @@ const SEAT_SINK_DP = 3;
 
 const BLEND_RATE = 9;
 const ARM_HALF = 0.17;
+const RISE_TIME = 0.25;
+const LEG_RAISE = 0.08;
+const LEG_REACH = 0.21;
+const TORSO_REACH = 0.2;
 const SECOND_ARM_BEND = 0.6;
 const HEAD_RADIUS = 0.185;
 // the helmet and its outline reach this far above the head's centre
 const HELMET_TOP = 0.197;
-const HALF_SIZE: Readonly<Record<Exclude<PartName, 'head'>, { length: number; width: number }>> = {
-  torso: { length: 0.21, width: 0.125 },
-  arm: { length: 0.18, width: 0.055 },
-  arm2: { length: 0.18, width: 0.055 },
-  leg: { length: 0.22, width: 0.075 },
+/** The standing figure's art unit, in rider radii; the ride parts are drawn in it too. */
+export const STANDING_UNIT = 0.15 / 64;
+
+export interface Bounds {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+const ARM_BOUNDS: Bounds = { left: -29, top: -77, right: 29, bottom: 80.5 };
+
+/** What each part paints around its pivot, outline included, in standing units with y down as in the art. */
+export const PART_BOUNDS: Readonly<Record<Exclude<PartName, 'head'>, Bounds>> = {
+  torso: { left: -64.5, top: -100.5, right: 64.5, bottom: 100.5 },
+  arm: ARM_BOUNDS,
+  arm2: ARM_BOUNDS,
+  // the toes and the far leg reach further towards +x than anything does towards -x
+  leg: { left: -37, top: -108, right: 67, bottom: 94 },
+};
+
+// the middle of the standing figure's body above its feet, in rider radii
+const STANDING_TORSO_HEIGHT = 181 * STANDING_UNIT;
+
+/** A circle of a part's outline: centre from the pivot with y down, and radius, in standing units. */
+type Circle = readonly [x: number, y: number, r: number];
+
+const trouser = (x: number, y: number): Circle[] => [
+  [x, y - 62, 33],
+  [x - 33, y + 66, 0],
+  [x + 33, y + 66, 0],
+];
+const shoeAt = (x: number, sole: number): Circle[] =>
+  [
+    [-32, 0],
+    [-32, -30],
+    [0, -30],
+    [10, -30],
+    [42, -26],
+    [42, 0],
+  ].map(([dx = 0, dy = 0]) => [x + dx, sole + dy, 5] as const);
+
+const ARM_OUTLINE: readonly Circle[] = [
+  [0, -48, 29],
+  [0, 34, 29],
+  [0, 56, 24.5],
+];
+
+// tighter than PART_BOUNDS, so that a landing shoe touches the ground instead of hovering over it
+const PART_OUTLINES: Readonly<Record<Exclude<PartName, 'head'>, readonly Circle[]>> = {
+  torso: [
+    [0, -36, 64.5],
+    [0, 36, 64.5],
+  ],
+  arm: ARM_OUTLINE,
+  arm2: ARM_OUTLINE,
+  leg: [...trouser(20, -13), ...trouser(0, 0), ...shoeAt(20, 76), ...shoeAt(0, 89)],
 };
 
 /** dp per metre the rider is drawn at: bigger than the world, so that it reads on a phone. */
@@ -116,7 +172,7 @@ export const rideMotion = (ride: RideResult): Motion => {
     torso += vTorso * d;
     vArm += ((armGoal - arm) * 150 - vArm * 14) * d;
     arm += vArm * d;
-    const arm2Goal = air ? -2.1 - 0.22 * Math.sin(T * 17 + 1) : arm + 0.45;
+    const arm2Goal = air ? -1.35 - 0.22 * Math.sin(T * 17 + 1) : arm + 0.45;
     vArm2 += ((arm2Goal - arm2) * 150 - vArm2 * 15) * d;
     arm2 += vArm2 * d;
     frames.push({ torso, arm, arm2 });
@@ -135,7 +191,13 @@ export const rideMotion = (ride: RideResult): Motion => {
   };
 };
 
-export const seatedParts = (at: RiderPosition, springs: Springs, scale: number): Parts => {
+/** `legAngle` is the direction the legs point in; by default just above the slide. */
+export const seatedParts = (
+  at: RiderPosition,
+  springs: Springs,
+  scale: number,
+  legAngle = at.heading + LEG_RAISE,
+): Parts => {
   const f = riderRadius(scale) / scale;
   const h = at.heading;
   const up = (from: Point, angle: number, length: number): Point => ({
@@ -149,15 +211,14 @@ export const seatedParts = (at: RiderPosition, springs: Springs, scale: number):
     y: shoulder.y - Math.cos(angle) * ARM_HALF * f,
     angle,
   });
-  const legAngle = h + 0.08;
   return {
     arm2: hand(springs.arm2),
     leg: {
-      x: hip.x + Math.cos(legAngle) * 0.21 * f,
-      y: hip.y + Math.sin(legAngle) * 0.21 * f,
+      x: hip.x + Math.cos(legAngle) * LEG_REACH * f,
+      y: hip.y + Math.sin(legAngle) * LEG_REACH * f,
       angle: legAngle + Math.PI / 2,
     },
-    torso: { ...up(hip, springs.torso, 0.2), angle: springs.torso },
+    torso: { ...up(hip, springs.torso, TORSO_REACH), angle: springs.torso },
     arm: hand(springs.arm),
     head: { ...up(hip, springs.torso, 0.53), angle: 0 },
   };
@@ -189,9 +250,25 @@ const spread = (pose: RagdollPose, headAtStart: number, f: number): Parts => {
 
 const bottomOf = (name: PartName, { y, angle }: Pose, f: number): number => {
   if (name === 'head') return y - HEAD_RADIUS * f;
-  const { length, width } = HALF_SIZE[name];
-  return y - (length * Math.abs(Math.cos(angle)) + width * Math.abs(Math.sin(angle))) * f;
+  const { left, top, right, bottom } = PART_BOUNDS[name];
+  const sin = Math.sin(angle);
+  const cos = Math.cos(angle);
+  // a corner (x, y down) of the turned box stands x * sin - y * cos above the pivot
+  return y + (Math.min(left * sin, right * sin) + Math.min(-top * cos, -bottom * cos)) * STANDING_UNIT * f;
 };
+
+const outlineBottomOf = (name: PartName, pose: Pose, f: number): number => {
+  if (name === 'head') return bottomOf(name, pose, f);
+  const sin = Math.sin(pose.angle);
+  const cos = Math.cos(pose.angle);
+  return pose.y + Math.min(...PART_OUTLINES[name].map(([x, y, r]) => x * sin - y * cos - r)) * STANDING_UNIT * f;
+};
+
+const liftNeeded = (parts: Parts, groundY: number, f: number, bottom = bottomOf): number =>
+  Math.max(0, groundY - Math.min(...DRAW_ORDER.map((name) => bottom(name, parts[name], f))));
+
+const lifted = (parts: Parts, lift: number): Parts =>
+  lift === 0 ? parts : mapParts((name) => ({ ...parts[name], y: parts[name].y + lift }));
 
 /** `from` is the last drawn pose; the difference to the first crash frame dies out over about 0.25 s. */
 export const ragdollParts = (
@@ -212,8 +289,7 @@ export const ragdollParts = (
     y: drawn[name].y + (from[name].y - first[name].y) * decay,
     angle: drawn[name].angle + wrapAngle(from[name].angle - first[name].angle) * decay,
   }));
-  const lift = Math.max(0, crash.groundY - Math.min(...DRAW_ORDER.map((name) => bottomOf(name, blended[name], f))));
-  return lift === 0 ? blended : mapParts((name) => ({ ...blended[name], y: blended[name].y + lift }));
+  return lifted(blended, liftNeeded(blended, crash.groundY, f));
 };
 
 /** dp from the track start up to the top of the helmet of the rider on the deck. */
@@ -231,28 +307,83 @@ export interface RideFigure {
   readonly ride: RideResult;
   readonly crash: Ragdoll | undefined;
   readonly motion: Motion;
+  readonly groundY: number;
 }
+
+const lastSample = ({ samples }: RideResult): RideSample => {
+  const last = samples.at(-1);
+  if (!last) throw new Error('ride has no samples');
+  return last;
+};
+
+/** The seated pose, never under the ground. */
+const groundedParts = (at: RiderPosition, springs: Springs, groundY: number, scale: number): Parts => {
+  const parts = seatedParts(at, springs, scale);
+  return lifted(parts, liftNeeded(parts, groundY, riderRadius(scale) / scale));
+};
+
+/** The leg direction at which the shoes of a rider with the torso at standing height just reach the ground. */
+const touchdownLeg = (torso: number): number => {
+  const hipHeight = STANDING_TORSO_HEIGHT - Math.cos(torso) * TORSO_REACH;
+  let below = -Math.PI / 2;
+  let above = 0;
+  for (let i = 0; i < 24; i++) {
+    const angle = (below + above) / 2;
+    const leg = { x: 0, y: Math.sin(angle) * LEG_REACH, angle: angle + Math.PI / 2 };
+    if (hipHeight + outlineBottomOf('leg', leg, 1) < 0) below = angle;
+    else above = angle;
+  }
+  return above;
+};
+
+/**
+ * The seated pose of a ride that ends on the feet. Just before touchdown the legs swing down and the rider moves towards
+ * where the standing figure appears, so that the change of figure does not jump.
+ */
+const landingParts = (
+  { ride, motion, groundY }: RideFigure,
+  at: RiderPosition,
+  elapsed: number,
+  airtime: number,
+  scale: number,
+): Parts => {
+  const f = riderRadius(scale) / scale;
+  const window = Math.min(RISE_TIME, airtime);
+  const k = Math.min(1, Math.max(0, (elapsed - (ride.time - window)) / window));
+  const share = k * k * (3 - 2 * k);
+  let legAngle = at.heading + LEG_RAISE;
+  if (share > 0) legAngle += share * wrapAngle(touchdownLeg(motion(ride.time).torso) - legAngle);
+  const parts = seatedParts(at, motion(elapsed), scale, legAngle);
+  const across = share * (at.x - parts.torso.x);
+  const towards = share * (groundY + STANDING_TORSO_HEIGHT * f - parts.torso.y);
+  const rise = Math.max(towards, liftNeeded(parts, groundY, f, outlineBottomOf));
+  return mapParts((name) => ({ ...parts[name], x: parts[name].x + across, y: parts[name].y + rise }));
+};
 
 /** `held` is how long the screen has been waiting for the ragdoll at the end of the ride. */
 export const figureAt = (
-  { ride, crash, motion }: RideFigure,
+  input: RideFigure,
   playback: Playback,
   elapsed: number,
   held: number,
   scale: number,
 ): Figure => {
+  const { ride, crash, motion, groundY } = input;
   if (playback.phase === 'ride') {
-    return { kind: 'seated', parts: seatedParts(playback.rider, motion(elapsed), scale) };
+    const parts =
+      ride.dismount?.result === 'landed'
+        ? landingParts(input, playback.rider, elapsed, ride.dismount.airtime, scale)
+        : groundedParts(playback.rider, motion(elapsed), groundY, scale);
+    return { kind: 'seated', parts };
   }
   const end = motion(ride.time + held);
   if (crash && 'pose' in playback && playback.pose) {
-    const last = ride.samples.at(-1);
-    if (!last) throw new Error('ride has no samples');
     const { pose } = playback;
     const t = crash.frames.find((frame) => frame.pose === pose)?.t ?? Number.POSITIVE_INFINITY;
-    return { kind: 'ragdoll', parts: ragdollParts(crash, pose, t, seatedParts(last, end, scale), scale) };
+    const from = groundedParts(lastSample(ride), end, groundY, scale);
+    return { kind: 'ragdoll', parts: ragdollParts(crash, pose, t, from, scale) };
   }
   if (!('rider' in playback)) throw new Error('crash pose without a crash');
   if (ride.dismount?.result === 'landed') return { kind: 'standing', at: playback.rider };
-  return { kind: 'seated', parts: seatedParts(playback.rider, end, scale) };
+  return { kind: 'seated', parts: groundedParts(playback.rider, end, groundY, scale) };
 };
