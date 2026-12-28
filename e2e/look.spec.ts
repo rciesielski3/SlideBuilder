@@ -196,20 +196,20 @@ test('tells only what a level takes when there is no key, and closes with OK', a
 });
 
 // the game has no more than six things in a slot, so the pages of the look screen need a catalogue the spec plants
-const plantCatalogue = async (page: Page, head: number): Promise<void> => {
+const plantCatalogue = async (page: Page, count: number, slot: 'head' | 'hair' = 'head'): Promise<void> => {
   await page.addInitScript(
-    ([count, colours]) => {
+    ([count, slot, colours]) => {
       (window as unknown as { slideBuilderCatalogue: unknown }).slideBuilderCatalogue = {
         skins: Array.from({ length: count }, (_, i) => ({
-          id: `head-${String(i + 1)}`,
-          slot: 'head',
+          id: `${slot}-${String(i + 1)}`,
+          slot,
           free: true,
           name: { pl: `Czapka ${String(i + 1)}`, en: `Hat ${String(i + 1)}` },
         })),
         hairColours: colours,
       };
     },
-    [head, HAIR_COLOURS.map((c) => c.id)] as const,
+    [count, slot, HAIR_COLOURS.map((c) => c.id)] as const,
   );
 };
 
@@ -218,8 +218,8 @@ const lookPage = async (page: Page): Promise<{ page?: number; pages?: number; se
   return { page: at, pages, settled };
 };
 
-const openLook = async (page: Page, head: number): Promise<void> => {
-  await plantCatalogue(page, head);
+const openLook = async (page: Page, count: number, slot: 'head' | 'hair' = 'head'): Promise<void> => {
+  await plantCatalogue(page, count, slot);
   await seed(page, { ...SAVE_1_0_0, levels: {}, rewards: [] });
   await tap(page, 'look');
   await expectScreen(page, 'look');
@@ -265,3 +265,138 @@ test('shows no arrows or dots when the things fit one page', async ({ page }) =>
   expect((await lookPage(page)).pages).toBe(1);
   expect((await menu(page)).items.filter((i) => i.id.startsWith('page:'))).toEqual([]);
 });
+
+const VIEWPORTS = [
+  { name: 'narrow, with the colours on a card', width: 568, height: 320 },
+  { name: 'wide, with the colours in a row', width: 844, height: 390 },
+] as const;
+
+const SWATCH_MIN = 48;
+const COLOUR_IDS = HAIR_COLOURS.map((c) => `colour:${c.id}`);
+
+type Box = Pick<MenuDebugState['items'][number], 'x' | 'y' | 'width' | 'height'>;
+
+const rectOf = ({ x, y, width, height }: Box): Box => ({ x, y, width, height });
+
+const overlap = (a: Box, b: Box): boolean =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+const swatches = async (page: Page): Promise<Box[]> =>
+  Promise.all(COLOUR_IDS.map(async (id) => rectOf(await item(page, id))));
+
+const hairCards = async (page: Page): Promise<string[]> =>
+  (await menu(page)).items.filter((i) => i.id.startsWith('skin:')).map((i) => i.id);
+
+const centre = ({ x, y, width, height }: Box): { x: number; y: number } => ({ x: x + width / 2, y: y + height / 2 });
+
+for (const viewport of VIEWPORTS) {
+  test.describe(`the hair tab, ${viewport.name}`, () => {
+    test.use({ viewport: { width: viewport.width, height: viewport.height } });
+
+    const openHair = async (page: Page): Promise<void> => {
+      await openLook(page, 7, 'hair');
+      await tap(page, 'tab:hair');
+      await expect.poll(async () => (await item(page, 'tab:hair')).look).toBe('chosen');
+    };
+
+    test('turns between the two pages of five and two hairstyles with the arrows and a swipe', async ({ page }) => {
+      await openHair(page);
+      expect(await lookPage(page)).toEqual({ page: 0, pages: 2, settled: true });
+      expect(await hairCards(page)).toEqual(
+        ['hair-1', 'hair-2', 'hair-3', 'hair-4', 'hair-5'].map((id) => `skin:${id}`),
+      );
+      const ids = async (): Promise<string[]> => (await menu(page)).items.map((i) => i.id);
+      expect(await ids()).not.toContain('page:prev');
+      expect(await ids()).toContain('page:next');
+
+      await tap(page, 'page:next');
+      await expect.poll(() => lookPage(page)).toEqual({ page: 1, pages: 2, settled: true });
+      expect(await hairCards(page)).toEqual(['skin:hair-6', 'skin:hair-7']);
+      expect(await ids()).toContain('page:prev');
+      expect(await ids()).not.toContain('page:next');
+
+      await tap(page, 'page:prev');
+      await expect.poll(() => lookPage(page)).toEqual({ page: 0, pages: 2, settled: true });
+
+      const from = centre(await item(page, 'skin:hair-2'));
+      await swipe(page, from, [-150]);
+      await expect.poll(() => lookPage(page)).toEqual({ page: 1, pages: 2, settled: true });
+      expect(await hairCards(page)).toEqual(['skin:hair-6', 'skin:hair-7']);
+      await swipe(page, centre(await item(page, 'skin:hair-6')), [200]);
+      await expect.poll(() => lookPage(page)).toEqual({ page: 0, pages: 2, settled: true });
+      expect((await stored(page)).look).toEqual({});
+    });
+
+    test('wears a hairstyle from the second page and a colour without leaving that page', async ({ page }) => {
+      await openHair(page);
+      await tap(page, 'page:next');
+      await expect.poll(() => lookPage(page)).toEqual({ page: 1, pages: 2, settled: true });
+      await tap(page, 'skin:hair-7');
+      await expect.poll(async () => (await stored(page)).look).toEqual({ hair: 'hair-7' });
+      expect((await item(page, 'skin:hair-7')).look).toBe('worn');
+      expect((await item(page, 'skin:hair-6')).look).toBe('card');
+      expect((await lookPage(page)).page).toBe(1);
+
+      await tap(page, 'colour:red');
+      await expect.poll(async () => (await stored(page)).look).toEqual({ hair: 'hair-7', hairColor: 'red' });
+      expect(await lookPage(page)).toEqual({ page: 1, pages: 2, settled: true });
+      expect((await item(page, 'skin:hair-7')).look).toBe('worn');
+    });
+
+    test('keeps the four colours where they are on every page, after wearing and after a colour change', async ({
+      page,
+    }) => {
+      await openHair(page);
+      expect(COLOUR_IDS).toHaveLength(4);
+      expect((await menu(page)).items.some((i) => i.id === 'colours')).toBe(viewport.width < 700);
+      const first = await swatches(page);
+      for (const box of first) {
+        expect(box.width).toBeGreaterThanOrEqual(SWATCH_MIN);
+        expect(box.height).toBeGreaterThanOrEqual(SWATCH_MIN);
+      }
+      for (const [i, a] of first.entries()) {
+        for (const b of first.slice(i + 1)) expect(overlap(a, b)).toBe(false);
+      }
+      const checkCards = async (): Promise<void> => {
+        const cards = (await menu(page)).items.filter((i) => i.id.startsWith('skin:'));
+        expect(cards.length).toBeGreaterThan(0);
+        for (const card of cards) {
+          for (const box of first) expect(overlap(card, box)).toBe(false);
+        }
+      };
+      await checkCards();
+
+      await tap(page, 'page:next');
+      await expect.poll(() => lookPage(page)).toEqual({ page: 1, pages: 2, settled: true });
+      expect(await swatches(page)).toEqual(first);
+      await checkCards();
+
+      await tap(page, 'skin:hair-6');
+      await expect.poll(async () => (await item(page, 'skin:hair-6')).look).toBe('worn');
+      expect(await swatches(page)).toEqual(first);
+
+      await tap(page, 'colour:blond');
+      await expect.poll(async () => (await stored(page)).look.hairColor).toBe('blond');
+      expect(await swatches(page)).toEqual(first);
+
+      await tap(page, 'page:prev');
+      await expect.poll(() => lookPage(page)).toEqual({ page: 0, pages: 2, settled: true });
+      expect(await swatches(page)).toEqual(first);
+      await checkCards();
+    });
+
+    test('does not turn the page, or choose a colour, when a swipe starts on the colours', async ({ page }) => {
+      await openHair(page);
+      const target = await item(page, 'colour:red');
+      await swipe(page, centre(target), [-150]);
+      expect(await lookPage(page)).toEqual({ page: 0, pages: 2, settled: true });
+      expect((await stored(page)).look).toEqual({});
+
+      await tap(page, 'page:next');
+      await expect.poll(() => lookPage(page)).toEqual({ page: 1, pages: 2, settled: true });
+      await swipe(page, centre(await item(page, 'colour:red')), [200]);
+      expect(await lookPage(page)).toEqual({ page: 1, pages: 2, settled: true });
+      expect((await stored(page)).look).toEqual({});
+    });
+  });
+}
