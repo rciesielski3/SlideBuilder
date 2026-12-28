@@ -17,6 +17,9 @@ export interface MenuDebugState {
   readonly scene: 'menu';
   readonly screen: MenuState['screen'];
   readonly worldId?: string;
+  /** The world map page shown, from 0, and how many there are. */
+  readonly page?: number;
+  readonly pages?: number;
   /** The theme the backdrop is painted in. */
   readonly theme?: string;
   readonly progress: Progress;

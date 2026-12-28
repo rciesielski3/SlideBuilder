@@ -4,6 +4,7 @@ import type { ButtonId, FlowState } from './flow';
 import type { ResultButtonId } from './game';
 import { UI } from '../theme';
 import { GAUGE } from './gauge';
+import { CARDS_PER_PAGE, mapPageCount } from './mapPages';
 import type { Size } from './view';
 
 export const BUTTON_SIZE = 64;
@@ -510,6 +511,27 @@ export interface MenuGridLayout {
   readonly gap: number;
 }
 
+export interface PagerLayout {
+  readonly prev: Rect;
+  readonly next: Rect;
+  /** One per page, centred between the arrows. */
+  readonly dots: readonly Point[];
+}
+
+export interface WorldMapLayout extends MenuGridLayout {
+  /** Only when the cards do not fit one page; then there are always `CARDS_PER_PAGE` slots. */
+  readonly pager?: PagerLayout;
+}
+
+export const PAGER = {
+  arrow: MIN_TARGET,
+  arrowAt: 92,
+  above: 8,
+  pitch: 22,
+  dot: { current: 8, other: 6, line: 2.5 },
+  clearance: 4,
+} as const;
+
 // the backdrop's horizon sits this far above the bottom edge on every menu screen
 export const MENU_HORIZON_DP = 40;
 const PILL_HEIGHT = 40;
@@ -578,21 +600,24 @@ interface GridSpec {
   readonly columns: number;
   readonly max: Size;
   readonly gap: (width: number) => number;
-  readonly clearance: number;
+  /** The lowest point the cards and their lips may reach. */
+  readonly bottom: number;
 }
+
+const aboveGrass = (screen: Size, safeArea: Insets, clearance: number): number =>
+  Math.min(screen.height - MENU_HORIZON_DP - clearance, screen.height - floored(safeArea).bottom);
 
 // the grid keeps the same margin on both sides of the screen, so the wider safe inset decides it
 const gridLayout = (
   screen: Size,
   safeArea: Insets,
-  { count, columns, max, gap: gapOf, clearance }: GridSpec,
+  { count, columns, max, gap: gapOf, bottom }: GridSpec,
 ): MenuGridLayout => {
   const safe = floored(safeArea);
   const header = headerLayout(screen, safe);
   const rows = Math.ceil(count / columns);
   const shown = Math.max(1, Math.min(count, columns));
   const top = header.back.y + header.back.height + UI.lip + HEADER_GAP;
-  const bottom = Math.min(screen.height - MENU_HORIZON_DP - clearance, screen.height - safe.bottom);
   const side = Math.max(safe.left, safe.right);
   const usable = screen.width - 2 * side;
   const gap = gapOf(usable);
@@ -608,16 +633,39 @@ const gridLayout = (
   return { header, slots, gap };
 };
 
-// every world card sits in one row; more worlds than fit would need scrolling
-export const worldMapLayout = (screen: Size, safeArea: Insets, count: number): MenuGridLayout =>
+const worldRow = (screen: Size, safeArea: Insets, count: number, bottom: number): MenuGridLayout =>
   gridLayout(screen, safeArea, {
     count,
     columns: Math.max(1, count),
     max: WORLD_CARD_MAX,
     gap: (usable) =>
       count * WORLD_CARD_MAX.width + (count - 1) * WORLD_GAP.roomy <= usable ? WORLD_GAP.roomy : WORLD_GAP.tight,
-    clearance: GRASS_CLEARANCE.worlds,
+    bottom,
   });
+
+const pagerLayout = (screen: Size, top: number, pages: number): PagerLayout => {
+  const centre = screen.width / 2;
+  const { arrow, arrowAt, dot, clearance } = PAGER;
+  const at = (x: number): Rect => ({ x: x - arrow / 2, y: top, width: arrow, height: arrow });
+  // how far from the middle a dot may stand and still keep clear of the arrows
+  const reach = arrowAt - arrow / 2 - dot.current - dot.line / 2 - clearance;
+  const pitch = Math.min(PAGER.pitch, (2 * reach) / (pages - 1));
+  return {
+    prev: at(centre - arrowAt),
+    next: at(centre + arrowAt),
+    dots: Array.from({ length: pages }, (_, i) => ({ x: centre + (i - (pages - 1) / 2) * pitch, y: top + arrow / 2 })),
+  };
+};
+
+export const worldMapLayout = (screen: Size, safeArea: Insets, count: number): WorldMapLayout => {
+  if (count <= CARDS_PER_PAGE)
+    return worldRow(screen, safeArea, count, aboveGrass(screen, safeArea, GRASS_CLEARANCE.worlds));
+  const pagerTop = screen.height - floored(safeArea).bottom - UI.lip - PAGER.arrow;
+  return {
+    ...worldRow(screen, safeArea, CARDS_PER_PAGE, pagerTop - PAGER.above),
+    pager: pagerLayout(screen, pagerTop, mapPageCount(count)),
+  };
+};
 
 export const levelSelectLayout = (screen: Size, safeArea: Insets, count: number): MenuGridLayout =>
   gridLayout(screen, safeArea, {
@@ -625,5 +673,5 @@ export const levelSelectLayout = (screen: Size, safeArea: Insets, count: number)
     columns: LEVEL_COLUMNS,
     max: LEVEL_CARD_MAX,
     gap: () => LEVEL_GAP,
-    clearance: GRASS_CLEARANCE.levels,
+    bottom: aboveGrass(screen, safeArea, GRASS_CLEARANCE.levels),
   });

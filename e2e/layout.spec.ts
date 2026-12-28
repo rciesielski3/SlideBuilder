@@ -11,6 +11,7 @@ import { STRINGS } from '../src/render/strings';
 import { FONT_FAMILY, TEXT_SIZE, UI } from '../src/render/theme';
 import { FONT_SAMPLE, UI_FONT } from '../src/render/utils/fonts';
 import { HOME, type MenuState } from '../src/render/utils/menuFlow';
+import { mapCardCount, mapPageCount } from '../src/render/utils/mapPages';
 import { TEASER } from '../src/content/teaser';
 import type { TextSpec } from '../src/render/ui/types';
 import { GAUGE } from '../src/render/utils/gauge';
@@ -299,7 +300,10 @@ const fullWorld1 = {
 const progresses = [freshProgress(), fullWorld1];
 const menuStates: readonly (readonly [string, MenuState])[] = [
   ['home', HOME],
-  ['world map', { screen: 'worldMap' }],
+  ...Array.from({ length: mapPageCount(mapCardCount(menuWorlds, TEASER)) }, (_, page): readonly [string, MenuState] => [
+    `world map page ${String(page + 1)}`,
+    { screen: 'worldMap', page },
+  ]),
   ['level select', { screen: 'levelSelect', worldId: 'w1' }],
   ['settings', { screen: 'settings', confirmingReset: false }],
   ['reset question', { screen: 'settings', confirmingReset: true }],

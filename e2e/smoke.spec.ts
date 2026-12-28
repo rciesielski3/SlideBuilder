@@ -316,12 +316,16 @@ test.describe('menus', () => {
     await page.goto('/');
     await expectMenu(page, { screen: 'home' });
     await tapMenu(page, 'play');
-    await expectMenu(page, { screen: 'worldMap' });
+    await expectMenu(page, { screen: 'worldMap', page: 0, pages: 2 });
+    await tapMenu(page, 'page:next');
+    await expectMenu(page, { screen: 'worldMap', page: 1 });
     const soon = (await menuState(page))?.items.find((i) => i.id === 'soon');
     expect(soon).toMatchObject({ look: 'soon', tappable: false });
     expect((await menuState(page))?.items.filter((i) => i.look === 'soon')).toHaveLength(1);
     await tapMenu(page, 'soon');
-    await expectMenu(page, { screen: 'worldMap' });
+    await expectMenu(page, { screen: 'worldMap', page: 1 });
+    await tapMenu(page, 'page:prev');
+    await expectMenu(page, { screen: 'worldMap', page: 0 });
 
     await tapMenu(page, 'world:w1');
     await expectMenu(page, { screen: 'levelSelect' });

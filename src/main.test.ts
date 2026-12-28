@@ -271,7 +271,7 @@ describe('app navigation wiring', () => {
     const { nav, ride } = wired();
     startFirstLevel(nav);
     ride.onNextWorld();
-    expect(nav.state()).toEqual({ screen: 'worldMap' });
+    expect(nav.state()).toEqual({ screen: 'worldMap', page: 0 });
   });
 
   it('hands Android back to the ride scene while a level is open and to the menu otherwise', () => {

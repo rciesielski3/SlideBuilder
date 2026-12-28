@@ -20,6 +20,7 @@ import { dpSize, ratioOf, toDp } from '../utils/density';
 import { css, PALETTE, TEXT_SIZE, textStyle, UI } from '../theme';
 import { HINT_EVENT } from './RideScene';
 import { homeLayout, MENU_HORIZON_DP, type Rect } from '../utils/layout';
+import { mapCardCount, mapPageCount } from '../utils/mapPages';
 import { handlesBack, type MenuEvent } from '../utils/menuFlow';
 import type { MenuItem, MenuLayer, MenuScenery, TextSpec } from '../ui/types';
 import { activeLayer, hitItem, layerTexts, menuView, tapEvent } from '../utils/menuView';
@@ -345,6 +346,10 @@ export class MenuScene extends Phaser.Scene {
       scene: 'menu',
       screen: state.screen,
       ...(state.screen === 'levelSelect' && { worldId: state.worldId }),
+      ...(state.screen === 'worldMap' && {
+        page: state.page,
+        pages: mapPageCount(mapCardCount(this.deps.worlds, this.deps.teaser)),
+      }),
       ...(view.scenery && { theme: view.scenery.theme }),
       progress: this.progress,
       labels: labels.map(({ text }) => text),

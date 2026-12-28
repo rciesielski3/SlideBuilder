@@ -24,7 +24,7 @@ const YEAR = 2026;
 const step = (state: MenuState, event: MenuEvent, progress: Progress = fresh): MenuState =>
   reduceMenu(state, event, worlds, progress, YEAR);
 
-const worldMap: MenuState = { screen: 'worldMap' };
+const worldMap: MenuState = { screen: 'worldMap', page: 0 };
 const select: MenuState = { screen: 'levelSelect', worldId: 'tw' };
 const playing: MenuState = { screen: 'level', ref: { worldId: 'tw', levelIndex: 1 } };
 
@@ -492,5 +492,62 @@ describe('keys screen flow', () => {
     expect(effect(off, { type: 'retryPrices' })).toBe('prices');
     expect(effect(ready, { type: 'retryPrices' })).toBeUndefined();
     expect(effect(settings, { type: 'keys' })).toBeUndefined();
+  });
+});
+
+describe('world map pages', () => {
+  const many: readonly WorldDef[] = Array.from({ length: 7 }, (_, i) => ({
+    ...TEST_WORLD,
+    id: `m${String(i + 1)}`,
+    order: i + 1,
+    unlock: { minStars: i < 5 ? 0 : 99 },
+  }));
+  const at = (page: number): MenuState => ({ screen: 'worldMap', page });
+  const go = (state: MenuState, event: MenuEvent, lastWorldId?: string, teaser = true): MenuState =>
+    reduceMenu(state, event, many, freshProgress(), 2026, { teaser, lastWorldId });
+
+  it('opens on the page of the furthest unlocked world when nothing was played', () => {
+    expect(go(HOME, { type: 'play' })).toEqual(at(1));
+  });
+
+  it('opens on the page of the last played world', () => {
+    expect(go(HOME, { type: 'play' }, 'm2')).toEqual(at(0));
+  });
+
+  it('ignores a remembered world that is locked', () => {
+    expect(go(HOME, { type: 'play' }, 'm7')).toEqual(at(1));
+  });
+
+  it('turns the page, clamped to the real number of cards', () => {
+    expect(go(at(0), { type: 'mapPage', page: 1 })).toEqual(at(1));
+    expect(go(at(0), { type: 'mapPage', page: 9 })).toEqual(at(2));
+    expect(go(at(1), { type: 'mapPage', page: -1 })).toEqual(at(0));
+  });
+
+  it('counts the new-world card as one that can open a page of its own', () => {
+    const six = many.slice(0, 6);
+    const turn = (teaser: boolean): MenuState =>
+      reduceMenu(at(1), { type: 'mapPage', page: 2 }, six, freshProgress(), 2026, { teaser });
+    expect(turn(true)).toEqual(at(2));
+    expect(turn(false)).toEqual(at(1));
+  });
+
+  it('keeps the state when the page does not change, and ignores a page turn elsewhere', () => {
+    const first = at(0);
+    expect(go(first, { type: 'mapPage', page: -1 })).toBe(first);
+    expect(go(HOME, { type: 'mapPage', page: 1 })).toBe(HOME);
+  });
+
+  it('comes back from the level select to the page of that world, whatever was played', () => {
+    expect(go({ screen: 'levelSelect', worldId: 'm4' }, { type: 'back' }, 'm1')).toEqual(at(1));
+  });
+
+  it('shows the page of the world left behind when the next one is locked', () => {
+    const last: MenuState = { screen: 'level', ref: { worldId: 'm5', levelIndex: 0 } };
+    expect(go(last, { type: 'nextWorld' }, 'm1')).toEqual(at(1));
+  });
+
+  it('goes home with Back from any page', () => {
+    expect(go(at(2), { type: 'back' })).toEqual(HOME);
   });
 });

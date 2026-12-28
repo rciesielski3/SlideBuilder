@@ -60,7 +60,7 @@ describe('hit test', () => {
 
 describe('world map view', () => {
   it('lists the worlds in order, then one greyed soon card without an event', () => {
-    const list = items({ screen: 'worldMap' });
+    const list = items({ screen: 'worldMap', page: 0 });
     expect(list.map((i) => i.id)).toEqual(['back', 'title', 'total', 'world:tw', 'world:w2', 'soon']);
     const soon = byId(list, 'soon');
     expect(soon.event).toBeUndefined();
@@ -74,7 +74,7 @@ describe('world map view', () => {
   });
 
   it('shows the missing stars on a locked world, counting every earlier world', () => {
-    const locked = byId(items({ screen: 'worldMap' }, progressOf({ t1: 2, t2: 1 })), 'world:w2');
+    const locked = byId(items({ screen: 'worldMap', page: 0 }, progressOf({ t1: 2, t2: 1 })), 'world:w2');
     expect(locked.look).toBe('locked');
     expect(locked.missing).toBe(2);
     expect(locked.texts.map((t) => t.text)).toContain(STRINGS.starCount(3, 5));
@@ -87,13 +87,13 @@ describe('world map view', () => {
   });
 
   it('keeps the tap event of a locked world, so the card reacts to a press', () => {
-    const locked = byId(items({ screen: 'worldMap' }), 'world:w2');
+    const locked = byId(items({ screen: 'worldMap', page: 0 }), 'world:w2');
     expect(locked.look).toBe('locked');
     expect(locked.event).toEqual({ type: 'world', worldId: 'w2' });
   });
 
   it('shows the collected stars of an unlocked world and opens it on tap', () => {
-    const card = byId(items({ screen: 'worldMap' }, progressOf({ t1: 3, t2: 2 })), 'world:tw');
+    const card = byId(items({ screen: 'worldMap', page: 0 }, progressOf({ t1: 3, t2: 2 })), 'world:tw');
     expect(card.look).toBe('card');
     expect(card.stars).toBe(5);
     expect(card.texts.map((t) => t.text)).toContain(STRINGS.starCount(5, 9));
@@ -102,16 +102,16 @@ describe('world map view', () => {
   });
 
   it('unlocks the next world once the threshold is reached', () => {
-    expect(byId(items({ screen: 'worldMap' }, progressOf({ t1: 3, t2: 2 })), 'world:w2').look).toBe('card');
+    expect(byId(items({ screen: 'worldMap', page: 0 }, progressOf({ t1: 3, t2: 2 })), 'world:w2').look).toBe('card');
   });
 
   it('shows the stars of all worlds as one number in the header', () => {
-    const view = menuView({ screen: 'worldMap' }, worlds, progressOf({ t1: 3 }), screen, safe);
+    const view = menuView({ screen: 'worldMap', page: 0 }, worlds, progressOf({ t1: 3 }), screen, safe);
     expect(layerTexts(view.base).map((t) => t.text)).toContain('3');
   });
 
   it('moves the texts of the pressed item down 4 dp and no other text', () => {
-    const { base } = menuView({ screen: 'worldMap' }, worlds, freshProgress(), screen, safe);
+    const { base } = menuView({ screen: 'worldMap', page: 0 }, worlds, freshProgress(), screen, safe);
     const target = base.items.find((item) => item.event !== undefined && item.texts.length > 0);
     if (!target) throw new Error('no tappable item with text');
     const plain = layerTexts(base);
@@ -124,7 +124,7 @@ describe('world map view', () => {
   });
 
   it('shows only the soon card when no world exists yet', () => {
-    expect(items({ screen: 'worldMap' }, freshProgress(), []).map((i) => i.id)).toEqual([
+    expect(items({ screen: 'worldMap', page: 0 }, freshProgress(), []).map((i) => i.id)).toEqual([
       'back',
       'title',
       'total',
@@ -134,7 +134,7 @@ describe('world map view', () => {
 
   it('names the new world card in English without naming a world', () => {
     setLocale('en');
-    expect(byId(items({ screen: 'worldMap' }), 'soon').texts.map((t) => t.text)).toEqual([
+    expect(byId(items({ screen: 'worldMap', page: 0 }), 'soon').texts.map((t) => t.text)).toEqual([
       '?',
       'New World',
       'Coming soon',
@@ -142,13 +142,13 @@ describe('world map view', () => {
   });
 
   it('does not react to a tap on the soon card', () => {
-    const view = menuView({ screen: 'worldMap' }, worlds, freshProgress(), screen, safe, TEASER);
+    const view = menuView({ screen: 'worldMap', page: 0 }, worlds, freshProgress(), screen, safe, TEASER);
     const soon = byId([...view.base.items], 'soon');
     expect(tapEvent(view, { x: soon.rect.x + 1, y: soon.rect.y + 1 })).toBeUndefined();
   });
 
   it('shows no teaser when there is no world coming', () => {
-    const view = menuView({ screen: 'worldMap' }, worlds, freshProgress(), screen, safe);
+    const view = menuView({ screen: 'worldMap', page: 0 }, worlds, freshProgress(), screen, safe);
     expect(view.base.items.some((i) => i.look === 'soon')).toBe(false);
   });
 });
@@ -196,9 +196,9 @@ describe('English menu', () => {
     const texts = (state: Parameters<typeof menuView>[0]): string[] =>
       layerTexts(menuView(state, worlds, freshProgress(), screen, safe).base).map((t) => t.text);
     expect(texts(HOME)).toEqual(expect.arrayContaining(['Play']));
-    expect(texts({ screen: 'worldMap' })).toEqual(expect.arrayContaining(['Worlds']));
+    expect(texts({ screen: 'worldMap', page: 0 })).toEqual(expect.arrayContaining(['Worlds']));
     expect(texts({ screen: 'levelSelect', worldId: 'tw' })).toContain(TEST_WORLD.name);
-    expect(texts({ screen: 'worldMap' })).toContain('Park');
+    expect(texts({ screen: 'worldMap', page: 0 })).toContain('Park');
   });
 });
 
@@ -257,7 +257,7 @@ describe('level select look', () => {
 
 describe('world card look', () => {
   const map = (size: { width: number; height: number }, progress = freshProgress()): readonly MenuItem[] =>
-    menuView({ screen: 'worldMap' }, worlds, progress, size, safe, TEASER).base.items;
+    menuView({ screen: 'worldMap', page: 0 }, worlds, progress, size, safe, TEASER).base.items;
 
   // the star's mitred tip and its drop shade reach about 3 dp below its radius
   const STAR_BELOW = 3;
@@ -270,9 +270,14 @@ describe('world card look', () => {
       { size: { width: 844, height: 390 }, insets: safe },
     ])('keeps the star counter clear above the progress bar on $size.width dp', ({ size, insets }) => {
       setLocale(locale);
-      const cards = menuView({ screen: 'worldMap' }, worlds, freshProgress(), size, insets, TEASER).base.items.filter(
-        (i) => i.id.startsWith('world:'),
-      );
+      const cards = menuView(
+        { screen: 'worldMap', page: 0 },
+        worlds,
+        freshProgress(),
+        size,
+        insets,
+        TEASER,
+      ).base.items.filter((i) => i.id.startsWith('world:'));
       expect(cards).toHaveLength(2);
       for (const card of cards) {
         const star = card.icons.find((icon) => icon.kind === 'star');
@@ -290,7 +295,7 @@ describe('world card look', () => {
     { width: 640, height: 360 },
     { width: 844, height: 390 },
   ])('keeps the counters on the cards and in the header 6 dp clear of their stars on $width dp', (size) => {
-    const view = menuView({ screen: 'worldMap' }, worlds, freshProgress(), size, safe, TEASER);
+    const view = menuView({ screen: 'worldMap', page: 0 }, worlds, freshProgress(), size, safe, TEASER);
     const counted = [...view.base.items].filter((i) => i.id.startsWith('world:') || i.id === 'total');
     expect(counted.length).toBeGreaterThan(1);
     for (const item of counted) {
@@ -314,7 +319,7 @@ describe('world card look', () => {
     expect(at640.texts.map((t) => t.size)).toEqual([20, 15]);
     expect(at640.texts[1]?.at.y).toBeGreaterThan(at640.texts[0]?.at.y ?? 0);
     const narrow = menuView(
-      { screen: 'worldMap' },
+      { screen: 'worldMap', page: 0 },
       worlds,
       freshProgress(),
       { width: 568, height: 320 },
@@ -349,7 +354,14 @@ describe('world card look', () => {
   });
 
   it('puts two dots in every gap between the cards and lightens the backdrop', () => {
-    const view = menuView({ screen: 'worldMap' }, worlds, freshProgress(), { width: 844, height: 390 }, safe, TEASER);
+    const view = menuView(
+      { screen: 'worldMap', page: 0 },
+      worlds,
+      freshProgress(),
+      { width: 844, height: 390 },
+      safe,
+      TEASER,
+    );
     expect(view.base.icons.filter((i) => i.kind === 'dot')).toHaveLength(4);
     expect(view.base.wash).toBe(true);
   });
@@ -362,7 +374,7 @@ describe('menu scenery', () => {
 
   it('shows the showcase slide on home only', () => {
     expect(scenery(HOME)).toEqual({ theme: TEST_WORLD.theme, showcase: true });
-    expect(scenery({ screen: 'worldMap' })).toEqual({ theme: TEST_WORLD.theme, showcase: false });
+    expect(scenery({ screen: 'worldMap', page: 0 })).toEqual({ theme: TEST_WORLD.theme, showcase: false });
   });
 
   it('paints the level select in the colours of its own world', () => {

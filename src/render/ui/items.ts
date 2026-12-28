@@ -7,7 +7,7 @@ import type { IconSpec, MenuItem, TextSpec } from './types';
 
 const TEXT_INSET = 12;
 const TEXT_SLACK = 5;
-const LINE_HEIGHT = 1.35;
+export const LINE_HEIGHT = 1.35;
 // the mitred outline of a star's side tip reaches about 3 dp past its radius
 const STAR_TIP = 3;
 export const STAR_TEXT_GAP = 6;

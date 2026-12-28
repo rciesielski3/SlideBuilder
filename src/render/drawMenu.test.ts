@@ -240,3 +240,28 @@ describe('settings looks', () => {
     expect(calls.find(([name]) => name === 'fillStyle')?.[1]).toBe(PALETTE.goalEarned);
   });
 });
+
+describe('world map pager icons', () => {
+  const at = { x: 40, y: 20 };
+
+  it.each([
+    { current: true, radius: 8, fill: PALETTE.star },
+    { current: false, radius: 6, fill: PALETTE.surface },
+  ])('draws a page dot, current $current, outlined in ink', ({ current, radius, fill }) => {
+    expect(iconCalls({ kind: 'pageDot', at, current })).toEqual([
+      ['fillStyle', fill, 1],
+      ['fillCircle', 40, 20, radius],
+      ['lineStyle', 2.5, PALETTE.ink, 1],
+      ['strokeCircle', 40, 20, radius],
+    ]);
+  });
+
+  it('draws the forward arrow as the mirror image of the back arrow', () => {
+    const xs = (kind: 'back' | 'forward'): number[] =>
+      iconCalls({ kind, at })
+        .filter(([name]) => name === 'fillCircle')
+        .map((call) => Number(call[1]) - at.x);
+    expect(xs('back')).toHaveLength(3);
+    expect(xs('forward')).toEqual(xs('back').map((x) => -x));
+  });
+});

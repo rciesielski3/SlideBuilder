@@ -13,14 +13,15 @@ import type { Insets } from '../../platform/safeArea';
 import { STRINGS } from '../strings';
 import { PALETTE, TEXT_SIZE, UI } from '../theme';
 import { cardItem } from '../ui/card';
-import { afterStar, buttonItem, centre, centred, rowBox } from '../ui/items';
+import { afterStar, buttonItem, centre, centred, LINE_HEIGHT, rowBox } from '../ui/items';
 import { screenHeader } from '../ui/screen';
 import type { IconSpec, MenuItem, MenuLayer, MenuView, TextSpec } from '../ui/types';
 import { gearRect, lookRect } from './settingsLayout';
 import { keysView } from './keysView';
 import { lookView, unlockDialog } from './lookView';
 import { aboutView, adultsView, gateDialog, pageView, resetDialog, settingsView } from './settingsView';
-import { homeLayout, levelSelectLayout, worldMapLayout, type MenuGridLayout, type Rect } from './layout';
+import { homeLayout, levelSelectLayout, worldMapLayout, type Rect } from './layout';
+import { CARDS_PER_PAGE, clampMapPage, mapCardCount, mapPageCount } from './mapPages';
 import type { MenuEvent, MenuState } from './menuFlow';
 import type { Size } from './view';
 
@@ -33,26 +34,9 @@ const ROOMY_CARD = 220;
 const FULL_NAME_CARD = 160;
 const NAME_SIZE = { full: 20, small: 15 } as const;
 const COUNT_SIZE = 15;
-// four cards on a screen with side notches are narrower than the longest names and "Coming soon" at the usual sizes
-const TIGHT_CARDS = [
-  { width: 130, name: NAME_SIZE.small, count: COUNT_SIZE, inset: BAR.inset },
-  { width: 110, name: 13, count: 13, inset: BAR.inset },
-  { width: 0, name: 12, count: 13, inset: BAR.inset - 2 },
-] as const;
-interface CardText {
-  readonly name: number;
-  readonly count: number;
-  readonly inset: number;
-  readonly lines: number;
-}
-const cardText = (width: number): CardText =>
-  width >= FULL_NAME_CARD
-    ? { name: NAME_SIZE.full, count: COUNT_SIZE, inset: BAR.inset, lines: 1 }
-    : {
-        ...(TIGHT_CARDS.find((tier) => width >= tier.width) ?? TIGHT_CARDS[2]),
-        lines: width >= TIGHT_CARDS[0].width ? 1 : 2,
-      };
-const SIGN_SIZE = 56;
+const nameSize = (width: number): number => (width >= FULL_NAME_CARD ? NAME_SIZE.full : NAME_SIZE.small);
+// `room` is what the "?" keeps free of its frame, above and below together
+const SIGN = { size: 56, room: 8 } as const;
 const COUNT = { star: 9, roomyStar: 72, narrowStar: 24, roomyWidth: 84 } as const;
 const BODY_ROWS = { roomy: { name: 22, bar: 45 }, narrow: { name: 19, count: 44, bar: 66 }, soon: 50 } as const;
 // three stars at `pitch` radii apart take `fit` radii of the cell's width, with a margin
@@ -141,8 +125,8 @@ interface CardBody {
 }
 
 // the box a text stays in keeps the same distance from the card's edge on both sides, `inset` less the room the text keeps
-const narrowBox = (rect: Rect, inset: number, y: number, size: number, lines = 1): Rect =>
-  rowBox(rect.x + inset - UI.radius / 2, rect.width - 2 * (inset - UI.radius / 2), y, size, lines);
+const narrowBox = (rect: Rect, y: number, size: number): Rect =>
+  rowBox(rect.x + BAR.inset - UI.radius / 2, rect.width - 2 * (BAR.inset - UI.radius / 2), y, size);
 
 // name and star counter under the preview: on one row on a roomy card, stacked on a narrow one
 const cardBody = (rect: Rect, name: string, count: string, colour: number, filledStar: boolean): CardBody => {
@@ -174,16 +158,16 @@ const cardBody = (rect: Rect, name: string, count: string, colour: number, fille
       bar: barRect(BODY_ROWS.roomy.bar),
     };
   }
-  const { name: size, count: countSize, inset } = cardText(rect.width);
+  const size = nameSize(rect.width);
   const { name: nameY, count: countY, bar } = BODY_ROWS.narrow;
-  const box = (y: number, textSize: number): Rect => narrowBox(rect, inset, top + y, textSize);
+  const box = (y: number, textSize: number): Rect => narrowBox(rect, top + y, textSize);
   return {
     texts: [
-      leftText(name, size, box(nameY, size), rect.x + inset, top + nameY, colour),
+      leftText(name, size, box(nameY, size), nameX, top + nameY, colour),
       leftText(
         count,
-        countSize,
-        box(countY, countSize),
+        COUNT_SIZE,
+        box(countY, COUNT_SIZE),
         afterStar(rect.x + COUNT.narrowStar, COUNT.star),
         top + countY,
         colour,
@@ -237,56 +221,88 @@ const teaserCard = (rect: Rect): MenuItem => {
   const top = rect.y + rect.height - bodyHeight(rect);
   const nameY = top + (rect.width >= ROOMY_CARD ? BODY_ROWS.roomy.name : BODY_ROWS.narrow.name);
   const soonY = top + BODY_ROWS.soon;
-  const { name: size, count: countSize, inset, lines } = cardText(rect.width);
-  const x = rect.x + inset;
+  const size = nameSize(rect.width);
+  const x = rect.x + BAR.inset;
   const sign = previewRect(rect);
   return cardItem({
     id: 'soon',
     rect,
     state: 'soon',
     texts: [
-      centred('?', SIGN_SIZE, sign, centre(sign), PALETTE.muted),
-      leftText(STRINGS.newWorld, size, narrowBox(rect, inset, nameY, size), x, nameY, PALETTE.muted),
-      {
-        ...centred(
-          STRINGS.soon,
-          countSize,
-          narrowBox(rect, inset, soonY, countSize, lines),
-          { x, y: soonY },
-          PALETTE.muted,
-          lines,
-        ),
-        originX: 0,
-      },
+      centred(
+        '?',
+        Math.min(SIGN.size, Math.floor((sign.height - SIGN.room) / LINE_HEIGHT)),
+        sign,
+        centre(sign),
+        PALETTE.muted,
+      ),
+      leftText(STRINGS.newWorld, size, narrowBox(rect, nameY, size), x, nameY, PALETTE.muted),
+      leftText(STRINGS.soon, COUNT_SIZE, narrowBox(rect, soonY, COUNT_SIZE), x, soonY, PALETTE.muted),
     ],
     icons: [],
   });
 };
 
 // two dots in each gap between neighbouring cards, at half their height
-const dotsBetween = ({ slots, gap }: MenuGridLayout): IconSpec[] =>
+const dotsBetween = (slots: readonly Rect[], gap: number): IconSpec[] =>
   slots.slice(1).flatMap((slot) => {
     const x = slot.x - gap / 2;
     const y = slot.y + slot.height / 2;
     return [-1, 1].map((side) => ({ kind: 'dot' as const, at: { x: x + side * DOT.spread, y } }));
   });
 
-const worldMapView = (
+/** What one page of the world map holds; the header and the pager stay put around it. */
+export const worldMapPage = (
   worlds: readonly WorldDef[],
   progress: Progress,
   screen: Size,
   safe: Insets,
   teaser: boolean,
+  page: number,
 ): MenuLayer => {
-  const layout = worldMapLayout(screen, safe, worlds.length + (teaser ? 1 : 0));
-  const head = screenHeader(layout.header, STRINGS.worlds, String(totalStars(progress, worlds)));
-  const cards = worlds.flatMap((world, i) => {
-    const rect = layout.slots[i];
-    return rect ? [worldCard(world, rect, worlds, progress)] : [];
+  const count = mapCardCount(worlds, teaser);
+  const { slots, gap } = worldMapLayout(screen, safe, count);
+  const first = clampMapPage(page, count) * CARDS_PER_PAGE;
+  const items = slots.flatMap((rect, i) => {
+    const world = worlds[first + i];
+    if (world) return [worldCard(world, rect, worlds, progress)];
+    return teaser && first + i === worlds.length ? [teaserCard(rect)] : [];
   });
-  const soon = layout.slots[worlds.length];
-  const teasers = teaser && soon ? [teaserCard(soon)] : [];
-  return { ...head, items: [...head.items, ...cards, ...teasers], icons: dotsBetween(layout), wash: true };
+  return { items, texts: [], icons: dotsBetween(slots.slice(0, items.length), gap) };
+};
+
+const pageArrow = (id: string, rect: Rect, page: number, kind: 'back' | 'forward'): MenuItem =>
+  buttonItem(id, rect, { type: 'mapPage', page }, [], [{ kind, at: centre(rect) }]);
+
+export const worldMapChrome = (
+  worlds: readonly WorldDef[],
+  progress: Progress,
+  screen: Size,
+  safe: Insets,
+  teaser: boolean,
+  page: number,
+): MenuLayer => {
+  const count = mapCardCount(worlds, teaser);
+  const { header, pager } = worldMapLayout(screen, safe, count);
+  const head = screenHeader(header, STRINGS.worlds, String(totalStars(progress, worlds)));
+  if (!pager) return { ...head, wash: true };
+  const current = clampMapPage(page, count);
+  const arrows = [
+    ...(current > 0 ? [pageArrow('page:prev', pager.prev, current - 1, 'back')] : []),
+    ...(current < mapPageCount(count) - 1 ? [pageArrow('page:next', pager.next, current + 1, 'forward')] : []),
+  ];
+  return {
+    items: [...head.items, ...arrows],
+    texts: [],
+    icons: pager.dots.map((at, i) => ({ kind: 'pageDot', at, current: i === current })),
+    wash: true,
+  };
+};
+
+const worldMapView = (...args: Parameters<typeof worldMapPage>): MenuLayer => {
+  const chrome = worldMapChrome(...args);
+  const page = worldMapPage(...args);
+  return { ...chrome, items: [...chrome.items, ...page.items], icons: [...page.icons, ...chrome.icons] };
 };
 
 const cellStars = (rect: Rect, stars: number): IconSpec[] => {
@@ -396,7 +412,7 @@ export const menuView = (
     case 'home':
       return view(homeView(screen, safe));
     case 'worldMap':
-      return view(worldMapView(worlds, progress, screen, safe, teaser));
+      return view(worldMapView(worlds, progress, screen, safe, teaser, state.page));
     case 'levelSelect':
       return view(levelSelectView(worlds, state.worldId, progress, screen, safe));
     case 'level':

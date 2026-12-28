@@ -593,7 +593,7 @@ describe('menu layouts', () => {
       expect(titleBox.x + titleBox.width).toBeLessThanOrEqual(stage.x);
     });
 
-    it.each([1, 2, 4])('fits %i world cards in a row below the header', (count) => {
+    it.each([1, 2, 3])('fits %i world cards in a row below the header', (count) => {
       const { header, slots } = worldMapLayout(size, insets, count);
       expect(slots).toHaveLength(count);
       for (const rect of [...slots, header.back, header.title, header.total])
