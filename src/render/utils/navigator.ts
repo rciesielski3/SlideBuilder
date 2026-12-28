@@ -50,6 +50,7 @@ export interface NavigatorDeps {
   readonly openLink: (link: ExternalLink) => void;
   readonly year: () => number;
   readonly purchases: Purchases;
+  readonly teaser?: boolean;
 }
 
 const sceneOf = (state: MenuState): SceneKey => (state.screen === 'level' ? 'ride' : 'menu');
@@ -63,9 +64,14 @@ export const createNavigator = ({
   openLink,
   year,
   purchases,
+  teaser = false,
 }: NavigatorDeps): Navigator => {
   let state: MenuState = HOME;
   let progress = initial;
+  // kept for the session only: the world map opens where the player last played
+  let lastWorldId: string | undefined;
+  const reduce = (event: MenuEvent): MenuState =>
+    reduceMenu(state, event, worlds, progress, year(), { teaser, lastWorldId });
   // buy and restore calls still unanswered, also those of a keys screen the player has left
   let inFlight = 0;
   // a purchase started since the last resume: the Play sheet that just closed is what the resume belongs to
@@ -99,7 +105,7 @@ export const createNavigator = ({
   };
 
   const settle = (event: MenuEvent): void => {
-    state = reduceMenu(state, event, worlds, progress, year());
+    state = reduce(event);
     changed();
   };
 
@@ -159,11 +165,12 @@ export const createNavigator = ({
     dispatch: (event): boolean => {
       if ((event.type === 'buy' || event.type === 'restore') && inFlight > 0) return false;
       const effect = effectOf(state, event);
-      const next = reduceMenu(state, event, worlds, progress, year());
+      const next = reduce(event);
       if (event.type === 'language' && effect === 'language') pickLanguage(event.locale);
       if (event.type === 'open' && effect === 'open') openLink(event.link);
       if (effect === 'reset') {
         progress = resetProgress(progress);
+        lastWorldId = undefined;
         saveProgress(progress);
       }
       if (effect === 'wear') {
@@ -189,9 +196,10 @@ export const createNavigator = ({
       if (next === state) return effect !== undefined;
       const previous = sceneOf(state);
       state = next;
+      if (next.screen === 'level') lastWorldId = next.ref.worldId;
       if (shop) {
         // coming back to the screen while an earlier purchase is still open keeps its buttons shut
-        if (shop === 'prices' && inFlight > 0) state = reduceMenu(state, { type: 'working' }, worlds, progress, year());
+        if (shop === 'prices' && inFlight > 0) state = reduce({ type: 'working' });
         carryOut(shop, event);
       }
       if (sceneOf(next) !== previous) show(sceneOf(next), previous);

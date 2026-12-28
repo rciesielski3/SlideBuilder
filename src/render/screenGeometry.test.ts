@@ -205,7 +205,7 @@ describe.each(SCREENS)('screen geometry on $name dp', ({ name, size, safe }) => 
   });
 
   it('keeps the world map where it was', () => {
-    expect(layerLines(view({ screen: 'worldMap' }).base)).toEqual(pinned('worldMap'));
+    expect(layerLines(view({ screen: 'worldMap', page: 0 }).base)).toEqual(pinned('worldMap'));
   });
 
   it('keeps the level select where it was', () => {

@@ -721,3 +721,60 @@ describe('navigator purchases', () => {
     expect(setup.fake.log.filter((call) => call === 'sync')).toHaveLength(2);
   });
 });
+
+describe('navigator world map page', () => {
+  const many: readonly WorldDef[] = Array.from({ length: 4 }, (_, i) => ({
+    ...TEST_WORLD,
+    id: `m${String(i + 1)}`,
+    order: i + 1,
+    unlock: { minStars: 0 },
+  }));
+  const create = (worlds = many): Navigator =>
+    createNavigator({
+      worlds,
+      progress: freshProgress(),
+      show: vi.fn(),
+      pickLanguage: vi.fn(),
+      saveProgress: vi.fn(),
+      openLink: vi.fn(),
+      year: () => YEAR,
+      purchases: fakePurchases().purchases,
+      teaser: true,
+    });
+  const run = (nav: Navigator, ...events: Parameters<Navigator['dispatch']>[0][]): void => {
+    for (const event of events) nav.dispatch(event);
+  };
+  const playInFirstWorld: Parameters<Navigator['dispatch']>[0][] = [
+    { type: 'play' },
+    { type: 'mapPage', page: 0 },
+    { type: 'world', worldId: 'm1' },
+    { type: 'level', index: 0 },
+    { type: 'back' },
+    { type: 'back' },
+    { type: 'back' },
+  ];
+
+  it('opens where a level was last entered, not where a world was only looked at', () => {
+    const nav = create();
+    run(nav, { type: 'play' }, { type: 'mapPage', page: 0 }, { type: 'world', worldId: 'm1' });
+    run(nav, { type: 'back' }, { type: 'back' }, { type: 'play' });
+    expect(nav.state()).toEqual({ screen: 'worldMap', page: 1 });
+    run(nav, { type: 'back' });
+    run(nav, ...playInFirstWorld, { type: 'play' });
+    expect(nav.state()).toEqual({ screen: 'worldMap', page: 0 });
+  });
+
+  it('can turn to a page that only the new-world card fills', () => {
+    const nav = create(many.slice(0, 3));
+    run(nav, { type: 'play' }, { type: 'mapPage', page: 1 });
+    expect(nav.state()).toEqual({ screen: 'worldMap', page: 1 });
+  });
+
+  it('forgets the last played world when the progress is reset', () => {
+    const nav = create();
+    nav.setProgress({ ...freshProgress(), levels: { t1: { stars: 1, bestScore: 0, attempts: 1 } } });
+    run(nav, ...playInFirstWorld);
+    run(nav, { type: 'settings' }, { type: 'askReset' }, { type: 'reset' }, { type: 'back' }, { type: 'play' });
+    expect(nav.state()).toEqual({ screen: 'worldMap', page: 1 });
+  });
+});

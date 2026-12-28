@@ -19,7 +19,7 @@ import {
 } from './ui/marks';
 import type { IconSpec, ItemLook, MenuItem, MenuLayer } from './ui/types';
 import { dashedOutline } from './utils/dashes';
-import type { Rect } from './utils/layout';
+import { PAGER, type Rect } from './utils/layout';
 import { APP_ICON_SIZE } from './utils/settingsLayout';
 import type { Size } from './utils/view';
 
@@ -97,6 +97,13 @@ const drawSwitch = (gfx: Gfx, { x, y }: Point, on: boolean): void => {
   gfx.strokeCircle(centre, y, knob);
 };
 
+const drawPageDot = (gfx: Gfx, { x, y }: Point, current: boolean): void => {
+  const { dot } = PAGER;
+  const radius = current ? dot.current : dot.other;
+  gfx.fillStyle(current ? PALETTE.star : PALETTE.surface, 1).fillCircle(x, y, radius);
+  gfx.lineStyle(dot.line, PALETTE.ink, 1).strokeCircle(x, y, radius);
+};
+
 const drawMenuIcon = (gfx: Gfx, icon: IconSpec): void => {
   switch (icon.kind) {
     case 'star':
@@ -120,6 +127,12 @@ const drawMenuIcon = (gfx: Gfx, icon: IconSpec): void => {
       return;
     case 'back':
       drawBack(gfx, icon.at);
+      return;
+    case 'forward':
+      drawBack(gfx, icon.at, -1);
+      return;
+    case 'pageDot':
+      drawPageDot(gfx, icon.at, icon.current);
       return;
     case 'play':
       drawIcon(gfx, 'play', icon.at);

@@ -48,6 +48,7 @@ const boot = async (): Promise<void> => {
     },
     year: () => new Date().getFullYear(),
     purchases: debugPurchases() ?? createPurchases(),
+    teaser: TEASER,
   });
   void nav.sync();
   onAppResume(nav.resume);

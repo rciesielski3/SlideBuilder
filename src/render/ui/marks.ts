@@ -26,8 +26,9 @@ export const drawStar = (gfx: Gfx, { x, y }: Point, filled: boolean, radius: num
   gfx.lineStyle(line, filled ? PALETTE.ink : PALETTE.lockedLine, 1).strokePoints(at(0), true);
 };
 
-export const drawBack = (gfx: Gfx, { x, y }: Point): void => {
-  const { reach, lean, width } = BACK;
+export const drawBack = (gfx: Gfx, { x, y }: Point, direction: 1 | -1 = 1): void => {
+  const { reach, width } = BACK;
+  const lean = direction * BACK.lean;
   gfx.lineStyle(width, PALETTE.ink, 1);
   gfx.lineBetween(x + lean, y - reach, x - lean, y).lineBetween(x - lean, y, x + lean, y + reach);
   gfx.fillStyle(PALETTE.ink, 1);

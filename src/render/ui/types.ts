@@ -21,6 +21,7 @@ export interface TextSpec {
 
 export type IconSpec =
   | { readonly kind: 'star'; readonly at: Point; readonly filled: boolean; readonly radius: number }
+  | { readonly kind: 'pageDot'; readonly at: Point; readonly current: boolean }
   | { readonly kind: 'gift'; readonly at: Point; readonly size: number }
   | { readonly kind: 'switch'; readonly at: Point; readonly on: boolean }
   | { readonly kind: 'key'; readonly at: Point; readonly scale?: number }
@@ -35,7 +36,8 @@ export type IconSpec =
       readonly faded: boolean;
     }
   | {
-      readonly kind: 'back' | 'chevron' | 'play' | 'dot' | 'gear' | 'check' | 'shirt' | 'worn' | 'erase' | 'close';
+      readonly kind:
+        'back' | 'forward' | 'chevron' | 'play' | 'dot' | 'gear' | 'check' | 'shirt' | 'worn' | 'erase' | 'close';
       readonly at: Point;
     };
 

@@ -4,6 +4,7 @@ import type { Locale } from '../locale';
 import { isAdultYear, YEAR_DIGITS } from './ageGate';
 import type { UiKey } from '../uiStrings';
 import type { LookTab } from './lookLayout';
+import { clampMapPage, mapCardCount, mapPageOfWorld } from './mapPages';
 import { buyMessage, priceState, restoreMessage, type PriceState } from './shop';
 import { CATALOGUE } from '../../content/skins';
 import {
@@ -20,7 +21,7 @@ import {
 
 export type MenuState =
   | { readonly screen: 'home' }
-  | { readonly screen: 'worldMap' }
+  | { readonly screen: 'worldMap'; readonly page: number }
   | { readonly screen: 'levelSelect'; readonly worldId: string }
   | { readonly screen: 'level'; readonly ref: LevelRef }
   | { readonly screen: 'settings'; readonly confirmingReset: boolean }
@@ -41,6 +42,7 @@ export type MenuEvent =
   | { readonly type: 'world'; readonly worldId: string }
   | { readonly type: 'level'; readonly index: number }
   | { readonly type: 'nextWorld' }
+  | { readonly type: 'mapPage'; readonly page: number }
   | { readonly type: 'back' }
   | { readonly type: 'settings' | 'askReset' | 'reset' | 'about' | 'look' }
   | { readonly type: 'keys' | 'retryPrices' | 'restore' | 'working' | 'leaveArea' }
@@ -66,6 +68,28 @@ export const worldAfter = (worlds: readonly WorldDef[], worldId: string): WorldD
 export const HOME: MenuState = { screen: 'home' };
 const SETTINGS: MenuState = { screen: 'settings', confirmingReset: false };
 const LOOK: MenuState = { screen: 'look', tab: 'head' };
+
+export interface MapContext {
+  /** Whether the new-world card takes a place on the map. */
+  readonly teaser?: boolean;
+  /** The world a level was last entered in, this session. */
+  readonly lastWorldId?: string | undefined;
+}
+
+const mapAt = (worlds: readonly WorldDef[], worldId: string | undefined): MenuState => ({
+  screen: 'worldMap',
+  page: mapPageOfWorld(worlds, worldId),
+});
+
+// opened from home: where the player last played, otherwise as far as they have got
+const openingWorld = (
+  worlds: readonly WorldDef[],
+  progress: Progress,
+  lastWorldId: string | undefined,
+): string | undefined =>
+  lastWorldId !== undefined && isWorldUnlocked(worlds, lastWorldId, progress)
+    ? lastWorldId
+    : worlds.findLast((w) => isWorldUnlocked(worlds, w.id, progress))?.id;
 
 // an open confirmation blocks everything under it
 const inSettings = (state: MenuState): boolean => state.screen === 'settings' && !state.confirmingReset;
@@ -123,10 +147,16 @@ export const reduceMenu = (
   progress: Progress,
   // the current year; without it nobody passes the gate
   year = Number.NaN,
+  map: MapContext = {},
 ): MenuState => {
   switch (event.type) {
     case 'play':
-      return state.screen === 'home' ? { screen: 'worldMap' } : state;
+      return state.screen === 'home' ? mapAt(worlds, openingWorld(worlds, progress, map.lastWorldId)) : state;
+    case 'mapPage': {
+      if (state.screen !== 'worldMap') return state;
+      const page = clampMapPage(event.page, mapCardCount(worlds, map.teaser));
+      return page === state.page ? state : { screen: 'worldMap', page };
+    }
     case 'world':
       return state.screen === 'worldMap' && isWorldUnlocked(worlds, event.worldId, progress)
         ? { screen: 'levelSelect', worldId: event.worldId }
@@ -141,7 +171,7 @@ export const reduceMenu = (
       const following = worldAfter(worlds, state.ref.worldId);
       return following && isWorldUnlocked(worlds, following.id, progress)
         ? { screen: 'levelSelect', worldId: following.id }
-        : { screen: 'worldMap' };
+        : mapAt(worlds, state.ref.worldId);
     }
     case 'settings':
       return state.screen === 'home' ? SETTINGS : state;
@@ -219,7 +249,7 @@ export const reduceMenu = (
         case 'worldMap':
           return HOME;
         case 'levelSelect':
-          return { screen: 'worldMap' };
+          return mapAt(worlds, state.worldId);
         case 'level':
           return { screen: 'levelSelect', worldId: state.ref.worldId };
         case 'settings':

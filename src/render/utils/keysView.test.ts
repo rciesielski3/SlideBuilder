@@ -223,7 +223,7 @@ describe('prices outside the keys screen', () => {
   // a new screen without an entry here fails to compile, so it cannot slip past the check
   const OTHER_SCREENS = {
     home: [{ screen: 'home' }],
-    worldMap: [{ screen: 'worldMap' }],
+    worldMap: [{ screen: 'worldMap', page: 0 }],
     levelSelect: [{ screen: 'levelSelect', worldId: 'w1' }],
     level: [{ screen: 'level', ref: { worldId: 'w1', levelIndex: 0 } }],
     settings: [
