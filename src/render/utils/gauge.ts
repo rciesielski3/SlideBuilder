@@ -1,6 +1,6 @@
 import { DISMOUNT_MAX_SPEED } from '../../core';
 import { PALETTE } from '../theme';
-import { toKmh } from './speed';
+import { toKmh } from '../../core/utils/speed';
 
 export const GAUGE = { radius: 52, arcRadius: 40, arcWidth: 10, outline: 3, labelOffset: 25 } as const;
 export const GAUGE_MAX_KMH = 60;

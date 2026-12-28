@@ -1,7 +1,7 @@
 import type { Goal, Outcome, Reward } from '../core';
 import { REWARD_NAMES, WORLD_NAMES, type LocalizedName } from '../content/names';
 import { getLocale } from './locale';
-import { toKmh } from './utils/speed';
+import { toKmh } from '../core/utils/speed';
 import { t } from './uiStrings';
 
 const named = (names: Readonly<Record<string, LocalizedName>>, id: string, fallback: string): string =>

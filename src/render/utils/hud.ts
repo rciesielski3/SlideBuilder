@@ -3,7 +3,7 @@ import { getLocale, type Locale } from '../locale';
 import { STRINGS } from '../strings';
 import type { FlowState } from './flow';
 import type { GameState } from './game';
-import { toKmh } from './speed';
+import { toKmh } from '../../core/utils/speed';
 
 export interface GoalView {
   readonly goal: Goal;
