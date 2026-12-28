@@ -3,6 +3,7 @@ import {
   type Playback,
   type Point,
   type Pose,
+  riderAt,
   type Ragdoll,
   type RagdollPose,
   type RideResult,
@@ -14,8 +15,16 @@ export const DRAW_ORDER = ['arm2', 'leg', 'torso', 'arm', 'head'] as const;
 export type PartName = (typeof DRAW_ORDER)[number];
 export type Parts = Readonly<Record<PartName, Pose>>;
 
+/** What a rider getting to their feet in the air adds: the legs come apart and the head grows. */
+export interface GettingUp {
+  readonly farLeg: Pose;
+  readonly headScale: number;
+}
+
 export type Figure =
-  { readonly kind: 'seated' | 'ragdoll'; readonly parts: Parts } | { readonly kind: 'standing'; readonly at: Point };
+  | { readonly kind: 'seated'; readonly parts: Parts; readonly landing?: GettingUp }
+  | { readonly kind: 'ragdoll'; readonly parts: Parts }
+  | { readonly kind: 'standing'; readonly at: Point };
 
 /** Angles of the torso from vertical (+ leans back) and of the arms from straight down (+ forward). */
 export interface Springs {
@@ -37,8 +46,11 @@ const MIN_RIDER_RADIUS_DP = 42;
 const SEAT_SINK_DP = 3;
 
 const BLEND_RATE = 9;
+// the pose is complete this long before touchdown, so that the last frame of the flight already shows it
+const SETTLE_TIME = 1 / 60;
 const ARM_HALF = 0.17;
-const RISE_TIME = 0.25;
+// the last stretch of the flight in which the rider gets to their feet; the longer, the less any part moves against it
+const RISE_TIME = 0.4;
 const LEG_RAISE = 0.08;
 const LEG_REACH = 0.21;
 const TORSO_REACH = 0.2;
@@ -67,8 +79,22 @@ export const PART_BOUNDS: Readonly<Record<Exclude<PartName, 'head'>, Bounds>> = 
   leg: { left: -37, top: -108, right: 67, bottom: 94 },
 };
 
-// the middle of the standing figure's body above its feet, in rider radii
-const STANDING_TORSO_HEIGHT = 181 * STANDING_UNIT;
+// where the standing art has things, in standing units from the middle between the feet, y up
+const STANDING = {
+  torsoHeight: 181,
+  headHeight: 352,
+  hand: { x: 137, y: 340 },
+  // from the straight down of a hanging arm to the line from the standing shoulder to the hand
+  armAngle: Math.PI - Math.atan2(81, 110),
+  footX: 32,
+  // puts the outline of the shoe on the ground
+  legPivot: 94,
+} as const;
+const HAND_REACH = 56 * STANDING_UNIT;
+/** How much bigger the standing head is than the seated one. */
+export const STANDING_HEAD_SCALE = (100 * STANDING_UNIT) / HEAD_RADIUS;
+// the far leg's place beside the near one in the art of the two legs, y down
+const FAR_LEG = { x: 20, y: -13 } as const;
 
 /** A circle of a part's outline: centre from the pivot with y down, and radius, in standing units. */
 type Circle = readonly [x: number, y: number, r: number];
@@ -88,6 +114,8 @@ const shoeAt = (x: number, sole: number): Circle[] =>
     [42, 0],
   ].map(([dx = 0, dy = 0]) => [x + dx, sole + dy, 5] as const);
 
+const NEAR_LEG_OUTLINE: readonly Circle[] = [...trouser(0, 0), ...shoeAt(0, 89)];
+
 const ARM_OUTLINE: readonly Circle[] = [
   [0, -48, 29],
   [0, 34, 29],
@@ -102,7 +130,7 @@ const PART_OUTLINES: Readonly<Record<Exclude<PartName, 'head'>, readonly Circle[
   ],
   arm: ARM_OUTLINE,
   arm2: ARM_OUTLINE,
-  leg: [...trouser(20, -13), ...trouser(0, 0), ...shoeAt(20, 76), ...shoeAt(0, 89)],
+  leg: [...trouser(FAR_LEG.x, FAR_LEG.y), ...shoeAt(FAR_LEG.x, 89 + FAR_LEG.y), ...NEAR_LEG_OUTLINE],
 };
 
 /** dp per metre the rider is drawn at: bigger than the world, so that it reads on a phone. */
@@ -191,13 +219,7 @@ export const rideMotion = (ride: RideResult): Motion => {
   };
 };
 
-/** `legAngle` is the direction the legs point in; by default just above the slide. */
-export const seatedParts = (
-  at: RiderPosition,
-  springs: Springs,
-  scale: number,
-  legAngle = at.heading + LEG_RAISE,
-): Parts => {
+export const seatedParts = (at: RiderPosition, springs: Springs, scale: number): Parts => {
   const f = riderRadius(scale) / scale;
   const h = at.heading;
   const up = (from: Point, angle: number, length: number): Point => ({
@@ -206,6 +228,7 @@ export const seatedParts = (
   });
   const hip = up({ x: at.x, y: at.y - SEAT_SINK_DP / scale }, h, 0.075);
   const shoulder = up(hip, springs.torso, 0.34);
+  const legAngle = h + LEG_RAISE;
   const hand = (angle: number): Pose => ({
     x: shoulder.x + Math.sin(angle) * ARM_HALF * f,
     y: shoulder.y - Math.cos(angle) * ARM_HALF * f,
@@ -257,12 +280,14 @@ const bottomOf = (name: PartName, { y, angle }: Pose, f: number): number => {
   return y + (Math.min(left * sin, right * sin) + Math.min(-top * cos, -bottom * cos)) * STANDING_UNIT * f;
 };
 
-const outlineBottomOf = (name: PartName, pose: Pose, f: number): number => {
-  if (name === 'head') return bottomOf(name, pose, f);
-  const sin = Math.sin(pose.angle);
-  const cos = Math.cos(pose.angle);
-  return pose.y + Math.min(...PART_OUTLINES[name].map(([x, y, r]) => x * sin - y * cos - r)) * STANDING_UNIT * f;
+const circlesBottom = (circles: readonly Circle[], { y, angle }: Pose, f: number): number => {
+  const sin = Math.sin(angle);
+  const cos = Math.cos(angle);
+  return y + Math.min(...circles.map(([dx, dy, r]) => dx * sin - dy * cos - r)) * STANDING_UNIT * f;
 };
+
+const outlineBottomOf = (name: PartName, pose: Pose, f: number): number =>
+  name === 'head' ? bottomOf(name, pose, f) : circlesBottom(PART_OUTLINES[name], pose, f);
 
 const liftNeeded = (parts: Parts, groundY: number, f: number, bottom = bottomOf): number =>
   Math.max(0, groundY - Math.min(...DRAW_ORDER.map((name) => bottom(name, parts[name], f))));
@@ -322,42 +347,99 @@ const groundedParts = (at: RiderPosition, springs: Springs, groundY: number, sca
   return lifted(parts, liftNeeded(parts, groundY, riderRadius(scale) / scale));
 };
 
-/** The leg direction at which the shoes of a rider with the torso at standing height just reach the ground. */
-const touchdownLeg = (torso: number): number => {
-  const hipHeight = STANDING_TORSO_HEIGHT - Math.cos(torso) * TORSO_REACH;
-  let below = -Math.PI / 2;
-  let above = 0;
-  for (let i = 0; i < 24; i++) {
-    const angle = (below + above) / 2;
-    const leg = { x: 0, y: Math.sin(angle) * LEG_REACH, angle: angle + Math.PI / 2 };
-    if (hipHeight + outlineBottomOf('leg', leg, 1) < 0) below = angle;
-    else above = angle;
-  }
-  return above;
-};
+const smooth = (k: number): number => k * k * (3 - 2 * k);
+
+const mix = (a: Point, b: Point, k: number): Point => ({ x: lerp(a.x, b.x, k), y: lerp(a.y, b.y, k) });
+
+/** The point `length` from `from` in the direction of a hanging limb turned by `angle`. */
+const along = ({ x, y }: Point, angle: number, length: number): Point => ({
+  x: x + Math.sin(angle) * length,
+  y: y - Math.cos(angle) * length,
+});
 
 /**
- * The seated pose of a ride that ends on the feet. Just before touchdown the legs swing down and the rider moves towards
- * where the standing figure appears, so that the change of figure does not jump.
+ * The seated pose of a ride that ends on the feet. Late in the flight the joints move to where the standing art has
+ * them, measured from the falling rider, so that the change of figure does not jump and the fall goes on.
  */
-const landingParts = (
+const landingFigure = (
   { ride, motion, groundY }: RideFigure,
   at: RiderPosition,
   elapsed: number,
   airtime: number,
   scale: number,
-): Parts => {
+): Figure => {
   const f = riderRadius(scale) / scale;
-  const window = Math.min(RISE_TIME, airtime);
-  const k = Math.min(1, Math.max(0, (elapsed - (ride.time - window)) / window));
-  const share = k * k * (3 - 2 * k);
-  let legAngle = at.heading + LEG_RAISE;
-  if (share > 0) legAngle += share * wrapAngle(touchdownLeg(motion(ride.time).torso) - legAngle);
-  const parts = seatedParts(at, motion(elapsed), scale, legAngle);
-  const across = share * (at.x - parts.torso.x);
-  const towards = share * (groundY + STANDING_TORSO_HEIGHT * f - parts.torso.y);
-  const rise = Math.max(towards, liftNeeded(parts, groundY, f, outlineBottomOf));
-  return mapParts((name) => ({ ...parts[name], x: parts[name].x + across, y: parts[name].y + rise }));
+  const u = STANDING_UNIT * f;
+  // Progress is counted in height fallen, not in time: nothing then rises faster than the rider falls.
+  const heightAt = (t: number): number => riderAt(ride, t).y;
+  const start = ride.time - Math.min(RISE_TIME, airtime);
+  const from = heightAt(start);
+  const fallen = (from - at.y) / (from - heightAt(ride.time - SETTLE_TIME));
+  // a rider still on the way up has been this low before the window opens
+  const k = elapsed < start ? 0 : Math.min(1, Math.max(0, fallen));
+  const share = smooth(k);
+  const springs = motion(elapsed);
+  const seated = seatedParts(at, springs, scale);
+  if (share === 0) {
+    return { kind: 'seated', parts: lifted(seated, liftNeeded(seated, groundY, f, outlineBottomOf)) };
+  }
+
+  const standing = (x: number, y: number): Point => ({ x: at.x + x * u, y: at.y + y * u });
+  const lean = lerp(springs.torso, 0, share);
+  const hip = mix(
+    along(seated.torso, springs.torso, TORSO_REACH * f),
+    standing(0, STANDING.torsoHeight - TORSO_REACH / STANDING_UNIT),
+    share,
+  );
+  const arm = (seatedArm: Pose, side: 1 | -1): Pose => {
+    const raised = side * STANDING.armAngle;
+    const hand = standing(side * STANDING.hand.x, STANDING.hand.y);
+    const angle = lerp(seatedArm.angle, raised, share);
+    const shoulder = mix(
+      along(seatedArm, seatedArm.angle, -ARM_HALF * f),
+      along(hand, raised, -(HAND_REACH + ARM_HALF) * f),
+      share,
+    );
+    return { ...along(shoulder, angle, ARM_HALF * f), angle };
+  };
+
+  // the legs turn before they slide up behind the body, or their tops would show behind the back
+  const legAngle = lerp(at.heading + LEG_RAISE, -Math.PI / 2, smooth(Math.min(1, k * 1.25)));
+  const rest = (STANDING.torsoHeight - STANDING.legPivot) * u - TORSO_REACH * f;
+  const legReach = lerp(LEG_REACH * f, rest, share * share);
+  const turned: Pose = {
+    x: hip.x + Math.cos(legAngle) * legReach - STANDING.footX * u * share,
+    y: 0,
+    angle: legAngle + Math.PI / 2,
+  };
+  const apart = { x: lerp(FAR_LEG.x, 2 * STANDING.footX, share) * u, y: lerp(FAR_LEG.y, 0, share) * u };
+  const sin = Math.sin(turned.angle);
+  const cos = Math.cos(turned.angle);
+  const rise = apart.x * sin - apart.y * cos;
+  // The legs are placed by their soles, not from the hip: these go from where they were to the point under the falling
+  // rider, so they reach the ground with it and never before. Not eased, so that on a steep fall they never move up.
+  const soles = lerp(Math.max(groundY, circlesBottom(PART_OUTLINES.leg, seated.leg, f)), at.y, k);
+  const bottom = Math.min(
+    circlesBottom(NEAR_LEG_OUTLINE, turned, f),
+    circlesBottom(NEAR_LEG_OUTLINE, turned, f) + rise,
+  );
+  const leg: Pose = { ...turned, y: soles - bottom };
+  const farLeg: Pose = { x: leg.x + apart.x * cos + apart.y * sin, y: leg.y + rise, angle: leg.angle };
+
+  return {
+    kind: 'seated',
+    parts: {
+      arm2: arm(seated.arm2, -1),
+      leg,
+      torso: { ...along(hip, lean, -TORSO_REACH * f), angle: lean },
+      arm: arm(seated.arm, 1),
+      head: { ...mix(seated.head, standing(0, STANDING.headHeight), share), angle: 0 },
+    },
+    landing: {
+      farLeg,
+      headScale: lerp(1, STANDING_HEAD_SCALE, share),
+    },
+  };
 };
 
 /** `held` is how long the screen has been waiting for the ragdoll at the end of the ride. */
@@ -370,11 +452,10 @@ export const figureAt = (
 ): Figure => {
   const { ride, crash, motion, groundY } = input;
   if (playback.phase === 'ride') {
-    const parts =
-      ride.dismount?.result === 'landed'
-        ? landingParts(input, playback.rider, elapsed, ride.dismount.airtime, scale)
-        : groundedParts(playback.rider, motion(elapsed), groundY, scale);
-    return { kind: 'seated', parts };
+    if (ride.dismount?.result === 'landed') {
+      return landingFigure(input, playback.rider, elapsed, ride.dismount.airtime, scale);
+    }
+    return { kind: 'seated', parts: groundedParts(playback.rider, motion(elapsed), groundY, scale) };
   }
   const end = motion(ride.time + held);
   if (crash && 'pose' in playback && playback.pose) {
