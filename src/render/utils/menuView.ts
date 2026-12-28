@@ -13,7 +13,18 @@ import type { Insets } from '../../platform/safeArea';
 import { STRINGS } from '../strings';
 import { PALETTE, TEXT_SIZE, UI } from '../theme';
 import { cardItem } from '../ui/card';
-import { afterStar, buttonItem, centre, centred, rowBox } from '../ui/items';
+import {
+  afterStar,
+  buttonItem,
+  centre,
+  centred,
+  FRAME,
+  giftExtent,
+  LOCK_REACH,
+  MARK_GAP,
+  rowBox,
+  starExtent,
+} from '../ui/items';
 import { screenHeader } from '../ui/screen';
 import type { IconSpec, MenuItem, MenuLayer, MenuView, TextSpec } from '../ui/types';
 import { gearRect, lookRect } from './settingsLayout';
@@ -69,13 +80,10 @@ const CELL = {
 // the gift waits in the top corner, above the number; it is `share` of the card height up to `compact` tall, then
 // grows by `growth` per dp of extra height, capped at `max`
 export const GIFT = {
-  top: 3,
-  right: 6,
   share: 0.15,
   compact: 85,
   growth: 0.3,
   max: 27,
-  spread: 0.58,
   star: 0.38,
   gap: 3,
 } as const;
@@ -301,12 +309,6 @@ const cellStars = (rect: Rect, stars: number): IconSpec[] => {
   }));
 };
 
-// the padlock's drawn extent about its centre: shackle and its stroke above, body below, scaled as a whole
-const LOCK_REACH = {
-  above: UI.lock.height / 2 + UI.lock.shackle + UI.lock.stroke / 2,
-  below: UI.lock.height - UI.lock.corner,
-} as const;
-
 const lockIcon = (rect: Rect, numberBottom: number): IconSpec => {
   const { above, below } = LOCK_REACH;
   const top = numberBottom + LOCK_GAP.number;
@@ -320,11 +322,20 @@ const giftIcons = (level: LevelDef | undefined, rect: Rect, progress: Progress):
   const { reward } = level ?? {};
   if (!reward || progress.rewards.includes(rewardKey(reward))) return [];
   const size = giftSize(rect.height);
-  const at = { x: rect.x + rect.width - GIFT.right - GIFT.spread * size, y: rect.y + GIFT.top + size / 2 };
   const radius = size * GIFT.star;
+  const { side, above, lidAbove } = giftExtent(size);
+  const star = starExtent(radius);
+  const clear = FRAME.flat.line / 2 + MARK_GAP;
+  // the gift and the star share a line, with or without the star, so every gift hangs at the same height
+  const y = rect.y + clear + Math.max(above, star.above);
+  // near the top the frame curves in, so the square corner of the lid has to stand further from the side
+  const curve = UI.radius - clear;
+  const sunk = Math.max(0, UI.radius - (y - lidAbove - rect.y));
+  const right = UI.radius - Math.sqrt(curve ** 2 - sunk ** 2);
+  const at = { x: rect.x + rect.width - right - side, y };
   const gift: IconSpec = { kind: 'gift', at, size };
   if (reward.when !== 'threeStars') return [gift];
-  const x = at.x - GIFT.spread * size - GIFT.gap - radius;
+  const x = at.x - side - GIFT.gap - star.side;
   return [{ kind: 'star', filled: true, radius, at: { x, y: at.y } }, gift];
 };
 

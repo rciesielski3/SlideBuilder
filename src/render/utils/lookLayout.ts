@@ -1,7 +1,7 @@
 import type { Point } from '../../core';
 import type { Insets } from '../../platform/safeArea';
 import { UI } from '../theme';
-import { ICON_GAP, KEY_REACH, starReach } from '../ui/items';
+import { FRAME, ICON_GAP, KEY_REACH, LOCK_REACH, MARK_GAP, starExtent, starReach, WORN_BADGE } from '../ui/items';
 import { floored, headerLayout, MIN_TARGET, type HeaderLayout, type Rect } from './layout';
 import type { Size } from './view';
 
@@ -24,10 +24,39 @@ const TALL_PANEL = 260;
 const PICTURE_INSET = 8;
 const CARD_PAD = 4;
 const LABEL_BOTTOM = 6;
+const FLAT_CLEAR = FRAME.flat.line / 2 + MARK_GAP;
+const WORN_CLEAR = FRAME.worn.line / 2 + MARK_GAP;
+const BADGE_REACH = WORN_BADGE.radius + WORN_BADGE.line / 2;
+export const LOCK_SCALE = 0.7;
+/** From the card's top left corner to the padlock. */
+export const LOCK_AT = {
+  x: FLAT_CLEAR + LOCK_REACH.side * LOCK_SCALE,
+  y: FLAT_CLEAR + LOCK_REACH.above * LOCK_SCALE,
+} as const;
+/** From the card's top right corner to the worn badge: `x` leftwards, `y` down. */
+export const BADGE_AT = { x: WORN_CLEAR + BADGE_REACH, y: WORN_CLEAR + BADGE_REACH } as const;
+// the stars of a trophy stand in a line, down the right edge or along the top; a card too short for the
+// column takes them one over two, smaller
+const GOLD_STAR = { radius: 6, pitch: 13 } as const;
+const CLUSTER = { radius: 5.5, pitch: 10 } as const;
+const GOLD = starExtent(GOLD_STAR.radius);
+const SMALL = starExtent(CLUSTER.radius);
+// the side tip of the top star reaches as far out as a mark may, so it has to sit below the corner's curve
+const LINE_TOP = UI.radius + GOLD.tipRise;
+const CLUSTER_TOP = FLAT_CLEAR + SMALL.above;
+const COLUMN_BOTTOM = LINE_TOP + 2 * GOLD_STAR.pitch + GOLD.below;
 // the lock, the stars and the badge stand in these columns, so the drawing never lies under them
-export const MARK_COLUMN = 24;
+const MARK_COLUMN = Math.ceil(
+  Math.max(
+    LOCK_AT.x + LOCK_REACH.side * LOCK_SCALE,
+    BADGE_AT.x + BADGE_REACH,
+    FLAT_CLEAR + 2 * SMALL.side + CLUSTER.pitch,
+  ),
+);
 // a tall, narrow card gives the marks a row of their own, so the drawing takes the whole width below it
-export const MARK_ROW = 24;
+const MARK_ROW = Math.ceil(
+  Math.max(LOCK_AT.y + LOCK_REACH.below * LOCK_SCALE, BADGE_AT.y + BADGE_REACH, LINE_TOP + GOLD.below),
+);
 const SWATCH = { radius: 21, ring: 30, touch: 60, pitch: 76 } as const;
 export const LABEL_SIZE = { roomy: 13, compact: 11 } as const;
 // a card this wide holds the longest name on one line, so the picture gets the room of the second
@@ -46,6 +75,8 @@ export interface CardLayout {
   readonly labelSize: number;
   readonly labelLines: 1 | 2;
   readonly marks: 'columns' | 'row';
+  /** Where the three stars of a trophy stand. */
+  readonly trophy: { readonly radius: number; readonly at: readonly Point[] };
 }
 
 export interface LookLayout {
@@ -85,6 +116,29 @@ const swatchCells = (card: Rect, count: number): LookLayout['swatches'] =>
     const at = { x: card.x + (i % 2) * width + width / 2, y: card.y + Math.floor(i / 2) * height + height / 2 };
     return { at, touch: touchAround(at, Math.max(MIN_TARGET, width), Math.max(MIN_TARGET, height)) };
   });
+
+const trophyStars = (rect: Rect, marks: CardLayout['marks'], room: number): CardLayout['trophy'] => {
+  const right = rect.x + rect.width - FLAT_CLEAR;
+  const { radius, pitch } = GOLD_STAR;
+  if (marks === 'row') {
+    const at = [2, 1, 0].map((i) => ({ x: right - GOLD.side - i * pitch, y: rect.y + LINE_TOP }));
+    return { radius, at };
+  }
+  if (COLUMN_BOTTOM <= room) {
+    const at = [0, 1, 2].map((i) => ({ x: right - GOLD.side, y: rect.y + LINE_TOP + i * pitch }));
+    return { radius, at };
+  }
+  const x = right - SMALL.side;
+  const low = rect.y + CLUSTER_TOP + CLUSTER.pitch;
+  return {
+    radius: CLUSTER.radius,
+    at: [
+      { x: x - CLUSTER.pitch / 2, y: rect.y + CLUSTER_TOP },
+      { x: x - CLUSTER.pitch, y: low },
+      { x, y: low },
+    ],
+  };
+};
 
 export const lookLayout = (screen: Size, safeArea: Insets, tab: LookTab, colours: number): LookLayout => {
   const safe = floored(safeArea);
@@ -141,10 +195,11 @@ export const lookLayout = (screen: Size, safeArea: Insets, tab: LookTab, colours
       width: rect.width - 2 * MARK_COLUMN,
       height: labelTop - rect.y - CARD_PAD,
     };
-    const marks = beside.width < beside.height ? 'row' : 'columns';
+    const marks = rect.width < rect.height ? 'row' : 'columns';
     return {
       rect,
       marks,
+      trophy: trophyStars(rect, marks, labelTop - rect.y),
       picture:
         marks === 'row'
           ? {

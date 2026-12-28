@@ -57,6 +57,18 @@ const contains = (outer: Rect, inner: Rect): boolean =>
   inner.x + inner.width <= outer.x + outer.width &&
   inner.y + inner.height <= outer.y + outer.height;
 
+const toolsOf = <T extends { readonly id: string }>(buttons: readonly T[]): T[] =>
+  buttons.filter((b) => b.id !== 'ride' && b.id !== 'clear');
+
+// the block the pieces and undo stand in, gaps included
+const around = (rects: readonly Rect[]): Rect => {
+  const x = Math.min(...rects.map((r) => r.x));
+  const y = Math.min(...rects.map((r) => r.y));
+  const right = Math.max(...rects.map((r) => r.x + r.width));
+  const bottom = Math.max(...rects.map((r) => r.y + r.height));
+  return { x, y, width: right - x, height: bottom - y };
+};
+
 describe.each(cases)('HUD on a $width x $height screen with insets $safe', ({ width, height, safe }) => {
   const size = { width, height };
   const hud = hudLayout(size, safe);
@@ -79,7 +91,7 @@ describe.each(cases)('HUD on a $width x $height screen with insets $safe', ({ wi
       'ride',
     ]);
     for (const b of hud.barButtons) expect(contains(hud.bottomBar, b)).toBe(true);
-    expect(contains(hud.bottomBar, hud.barPanel)).toBe(true);
+    expect(contains(hud.bottomBar, around(toolsOf(hud.barButtons)))).toBe(true);
   });
 
   it('keeps every target at least 48 dp, apart and inside the safe area', () => {
@@ -104,7 +116,7 @@ describe.each(cases)('HUD on a $width x $height screen with insets $safe', ({ wi
     expect([ride.width, ride.height]).toEqual([80, 80]);
     expect(ride.x + ride.width).toBe(inSafeArea.x + inSafeArea.width);
     for (const b of tools) expect(ride.x - (b.x + b.width)).toBeGreaterThanOrEqual(RIDE_GAP);
-    expect(overlap(ride, hud.barPanel)).toBe(false);
+    expect(overlap(ride, around(toolsOf(hud.barButtons)))).toBe(false);
   });
 
   it('sets Clear apart at the left, away from the tools and Ride', () => {
@@ -116,7 +128,7 @@ describe.each(cases)('HUD on a $width x $height screen with insets $safe', ({ wi
     for (const b of hud.barButtons.filter((t) => t.id !== 'clear' && t.id !== 'ride')) {
       expect(b.x - (clear.x + clear.width)).toBeGreaterThanOrEqual(CLEAR_GAP);
     }
-    expect(overlap(clear, hud.barPanel)).toBe(false);
+    expect(overlap(clear, around(toolsOf(hud.barButtons)))).toBe(false);
   });
 
   it('centres the confirmation inside the safe area, the deleting button left of the safe one', () => {

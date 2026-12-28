@@ -12,14 +12,14 @@ import { FONT_FAMILY, TEXT_SIZE, UI } from '../src/render/theme';
 import { FONT_SAMPLE, UI_FONT } from '../src/render/utils/fonts';
 import { HOME, type MenuState } from '../src/render/utils/menuFlow';
 import { TEASER } from '../src/content/teaser';
-import type { TextSpec } from '../src/render/ui/types';
+import type { IconSpec, TextSpec } from '../src/render/ui/types';
 import { GAUGE } from '../src/render/utils/gauge';
 import { NEAR_SCORE } from '../src/render/utils/hud';
 import { menuView, layerTexts } from '../src/render/utils/menuView';
 import { lookLayout } from '../src/render/utils/lookLayout';
 import { unlockDialog } from '../src/render/utils/lookView';
 import { UNLOCK_STAR_RADIUS } from '../src/render/utils/lookLayout';
-import { ICON_GAP, KEY_REACH, starReach } from '../src/render/ui/items';
+import { ICON_GAP, KEY_REACH, LOCK_REACH, starExtent, starReach, WORN_BADGE } from '../src/render/ui/items';
 import { keyExtent } from '../src/render/ui/keyShape';
 import { KEY_PILL, screenHeader } from '../src/render/ui/screen';
 import { skinSource, visibleSkins } from '../src/core';
@@ -311,7 +311,7 @@ const menuStates: readonly (readonly [string, MenuState])[] = [
   ['licences', { screen: 'licences' }],
 ];
 
-const expectTextsFit = async (page: Page, texts: readonly TextSpec[]): Promise<void> => {
+const expectTextsFit = async (page: Page, texts: readonly TextSpec[]): Promise<Metrics> => {
   const wraps = (spec: TextSpec): boolean => spec.maxLines > 1 && spec.wrapWidth !== undefined;
   const metrics = await measureAll(
     page,
@@ -332,6 +332,7 @@ const expectTextsFit = async (page: Page, texts: readonly TextSpec[]): Promise<v
     expect(at.y - half - box.y, `${spec.text} top`).toBeGreaterThanOrEqual(MIN_SLACK / 2);
     expect(box.y + box.height - (at.y + half), `${spec.text} bottom`).toBeGreaterThanOrEqual(MIN_SLACK / 2);
   }
+  return metrics;
 };
 
 test.describe('menu screens', () => {
@@ -359,16 +360,65 @@ const everyReward = {
   ),
 };
 
+const overlaps = (a: Rect, b: Rect): boolean =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+const markRect = (icon: IconSpec): Rect => {
+  const around = (side: number, above: number, below: number): Rect => ({
+    x: icon.at.x - side,
+    y: icon.at.y - above,
+    width: 2 * side,
+    height: above + below,
+  });
+  if (icon.kind === 'lock') {
+    const scale = icon.scale ?? 1;
+    return around(LOCK_REACH.side * scale, LOCK_REACH.above * scale, LOCK_REACH.below * scale);
+  }
+  if (icon.kind === 'star') {
+    const { side, above, below } = starExtent(icon.radius);
+    return around(side, above, below);
+  }
+  if (icon.kind !== 'worn') throw new Error(`no extent for ${icon.kind}`);
+  const reach = WORN_BADGE.radius + WORN_BADGE.line / 2;
+  return around(reach, reach, reach);
+};
+const lookVariants = [{ name: '568x320', size: { width: 568, height: 320 }, insets: noInsets }, ...screenVariants];
+
 test.describe('look screen', () => {
-  for (const { name, size, insets } of screenVariants) {
+  for (const { name, size, insets } of lookVariants) {
     for (const tab of ['head', 'top', 'hair'] as const) {
       for (const locale of LOCALES) {
         test(`fits every ${locale} text of the ${tab} tab with room to spare on ${name}`, async ({ page }) => {
           setLocale(locale);
-          const texts = [freshProgress(), everyReward].flatMap((progress) =>
-            layerTexts(menuView({ screen: 'look', tab }, allWorlds, progress, size, insets).base),
+          const worn = visibleSkins(CATALOGUE, allWorlds)
+            .filter((skin) => skin.slot === tab)
+            .map((skin) => ({
+              ...everyReward,
+              look: { ...everyReward.look, [tab]: skin.id },
+            }));
+          const layers = [freshProgress(), everyReward, ...worn].map(
+            (progress) => menuView({ screen: 'look', tab }, allWorlds, progress, size, insets).base,
           );
-          await expectTextsFit(page, texts);
+          const metrics = await expectTextsFit(
+            page,
+            layers.flatMap((layer) => layerTexts(layer)),
+          );
+          const cards = layers.flatMap((layer) => layer.items.filter((item) => item.id.startsWith('skin:')));
+          for (const { id, texts, icons, picture } of cards) {
+            const [spec] = texts;
+            if (!spec || !picture) throw new Error(`${id} has no name or picture`);
+            const rows =
+              spec.maxLines > 1 && spec.wrapWidth !== undefined
+                ? metrics.lines(spec.text, spec.size, spec.wrapWidth)
+                : [spec.text];
+            const width = Math.max(...rows.map((row) => metrics.width(row, spec.size)));
+            const height = rows.length * spec.size * LINE_HEIGHT;
+            const label = { x: spec.at.x - width * spec.originX, y: spec.at.y - height / 2, width, height };
+            for (const icon of icons) {
+              const mark = markRect(icon);
+              expect(overlaps(mark, label), `${id} ${icon.kind} on ${spec.text}`).toBe(false);
+              expect(overlaps(mark, picture.rect), `${id} ${icon.kind} on the picture`).toBe(false);
+            }
+          }
         });
       }
     }
@@ -400,8 +450,6 @@ test.describe('trash dialog', () => {
   }
 });
 
-const overlaps = (a: Rect, b: Rect): boolean =>
-  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 const inside = (inner: Rect, outer: Rect, slack = 0): boolean =>
   inner.x >= outer.x + slack &&
   inner.y >= outer.y + slack &&

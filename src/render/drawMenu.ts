@@ -4,6 +4,7 @@ import { drawIcon } from './drawHud';
 import { PALETTE, UI } from './theme';
 import { drawDialog } from './ui/dialog';
 import { drawFace, faceColour } from './ui/face';
+import { FRAME } from './ui/items';
 import {
   drawBack,
   drawBar,
@@ -23,7 +24,6 @@ import { APP_ICON_SIZE } from './utils/settingsLayout';
 import type { Size } from './utils/view';
 
 const MENU = {
-  flatLine: 3,
   dash: { length: 9, gap: 7 },
   disc: { radius: 27, line: 3, lock: 1.25 },
   dot: 2.5,
@@ -32,7 +32,6 @@ const MENU = {
   // the face is lower than the touch area around it
   segment: { radius: 12, line: 2.5, margin: 4 },
   appIcon: { radius: 22, line: 3 },
-  worn: { radius: 13, line: 4 },
   close: { reach: 7 },
   erase: { half: 10, tip: 16, cross: 4 },
 } as const;
@@ -159,7 +158,7 @@ const drawMenuBar = (gfx: Gfx, { rect, fraction }: NonNullable<MenuItem['bar']>,
 const drawFlat = (gfx: Gfx, { x, y, width, height }: Rect, fill: number, dashed: boolean): void => {
   const full = { x, y, width, height: height + UI.lip };
   gfx.fillStyle(fill, 1).fillRoundedRect(x, y, width, full.height, UI.radius);
-  gfx.lineStyle(MENU.flatLine, PALETTE.lockedLine, 1);
+  gfx.lineStyle(FRAME.flat.line, PALETTE.lockedLine, 1);
   if (!dashed) {
     gfx.strokeRoundedRect(x, y, width, full.height, UI.radius);
     return;
@@ -173,7 +172,7 @@ const drawDisc = (gfx: Gfx, { x, y, width }: Rect): void => {
 };
 
 const drawWorn = (gfx: Gfx, { x, y, width, height }: Rect): void => {
-  const { radius, line } = MENU.worn;
+  const { radius, line } = FRAME.worn;
   gfx.fillStyle(PALETTE.goalEarned, 1).fillRoundedRect(x, y, width, height, radius);
   gfx.lineStyle(line, PALETTE.ink, 1).strokeRoundedRect(x, y, width, height, radius);
 };

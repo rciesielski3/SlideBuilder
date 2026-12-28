@@ -47,10 +47,6 @@ export interface ButtonLook {
   readonly main?: ButtonId | undefined;
 }
 
-export const drawPanel = (gfx: Gfx, { x, y, width, height }: Rect): void => {
-  gfx.fillStyle(PALETTE.surface, UI.panelAlpha).fillRoundedRect(x, y, width, height, UI.radius);
-};
-
 export const drawStrips = (gfx: Gfx, strips: readonly Rect[]): void => {
   gfx.fillStyle(PALETTE.strip, 1);
   for (const { x, y, width, height } of strips) gfx.fillRect(x, y, width, height);

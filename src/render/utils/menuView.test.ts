@@ -6,7 +6,7 @@ import { PALETTE, TEXT_SIZE, UI } from '../theme';
 import { TEST_WORLD } from '../testFixtures';
 import { TEASER } from '../../content/teaser';
 import { HOME } from './menuFlow';
-import { STAR_TEXT_GAP } from '../ui/items';
+import { giftExtent, STAR_TEXT_GAP } from '../ui/items';
 import type { IconSpec, MenuItem } from '../ui/types';
 import { GIFT, giftSize, hitItem, layerTexts, menuView, tapEvent } from './menuView';
 
@@ -418,7 +418,9 @@ describe('gift on a level card', () => {
   it('gets a small star beside the gift on a trophy for three stars only', () => {
     const list = cells(freshProgress());
     const stars = (cell: MenuItem | undefined): IconSpec[] =>
-      (cell?.icons ?? []).filter((i) => i.kind === 'star' && i.filled && i.at.y < (cell?.rect.y ?? 0) + 20);
+      (cell?.icons ?? []).filter(
+        (i) => i.kind === 'star' && i.filled && i.at.y < (cell?.rect.y ?? 0) + (cell?.rect.height ?? 0) / 2,
+      );
     expect(stars(list[2])).toHaveLength(0);
     const [star] = stars(list[9]);
     const [gift] = gifts(list[9]);
@@ -473,11 +475,11 @@ describe('gift on a level card', () => {
   });
 
   describe.each(['pl', 'en'] as const)('in %s', (locale) => {
-    // a digit is at most this wide in the card font, and the line is as tall as the number is big
+    // measured in Chromium, as shares of the font size: a digit's ink width and its reach above and below the centre
     const opened = progressOf(
       Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`t${String(i + 1)}`, 1 as const])),
     );
-    const DIGIT_WIDTH = 0.62;
+    const DIGIT = { width: 0.62, above: 0.34, below: 0.4 };
     const INK_PAD = 3;
     it.each([
       { size: { width: 568, height: 320 }, insets: safe },
@@ -494,19 +496,19 @@ describe('gift on a level card', () => {
         const number = cell.texts[0];
         if (number?.text !== '10') throw new Error('expected the number 10');
         const numberBox = {
-          left: number.at.x - (DIGIT_WIDTH * number.size * 2) / 2,
-          right: number.at.x + (DIGIT_WIDTH * number.size * 2) / 2,
-          top: number.at.y - number.size / 2,
-          bottom: number.at.y + number.size / 2,
+          left: number.at.x - (DIGIT.width * number.size * 2) / 2,
+          right: number.at.x + (DIGIT.width * number.size * 2) / 2,
+          top: number.at.y - DIGIT.above * number.size,
+          bottom: number.at.y + DIGIT.below * number.size,
         };
         const [giftStar, ...rowStars] = cell.icons.filter((i) => i.kind === 'star').sort((a, b) => a.at.y - b.at.y);
         const [gift] = gifts(cell);
         if (giftStar?.kind !== 'star' || gift?.kind !== 'gift') throw new Error('expected a gift and its star');
         const shapes = [
           {
-            left: gift.at.x - GIFT.spread * gift.size - 1,
-            right: gift.at.x + GIFT.spread * gift.size + 1,
-            top: gift.at.y - gift.size / 2 - 1,
+            left: gift.at.x - giftExtent(gift.size).side,
+            right: gift.at.x + giftExtent(gift.size).side,
+            top: gift.at.y - giftExtent(gift.size).above,
             bottom: gift.at.y + gift.size / 2 + 1,
           },
           {
