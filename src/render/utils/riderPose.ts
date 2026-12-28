@@ -379,7 +379,11 @@ const landingFigure = (
   const k = elapsed < start ? 0 : Math.min(1, Math.max(0, fallen));
   const share = smooth(k);
   const springs = motion(elapsed);
-  const seated = seatedParts(at, springs, scale);
+  // The far arm has the furthest to go, from in front to behind, so it goes evenly through the whole flight.
+  const takeoff = ride.time - airtime;
+  const raising = Math.min(1, (elapsed - takeoff) / (airtime - SETTLE_TIME));
+  const farAngle = raising < 0 ? springs.arm2 : lerp(motion(takeoff).arm2, -STANDING.armAngle, raising);
+  const seated = seatedParts(at, { ...springs, arm2: farAngle }, scale);
   if (share === 0) {
     return { kind: 'seated', parts: lifted(seated, liftNeeded(seated, groundY, f, outlineBottomOf)) };
   }
@@ -391,10 +395,9 @@ const landingFigure = (
     standing(0, STANDING.torsoHeight - TORSO_REACH / STANDING_UNIT),
     share,
   );
-  const arm = (seatedArm: Pose, side: 1 | -1): Pose => {
+  const arm = (seatedArm: Pose, side: 1 | -1, angle: number): Pose => {
     const raised = side * STANDING.armAngle;
     const hand = standing(side * STANDING.hand.x, STANDING.hand.y);
-    const angle = lerp(seatedArm.angle, raised, share);
     const shoulder = mix(
       along(seatedArm, seatedArm.angle, -ARM_HALF * f),
       along(hand, raised, -(HAND_REACH + ARM_HALF) * f),
@@ -429,10 +432,10 @@ const landingFigure = (
   return {
     kind: 'seated',
     parts: {
-      arm2: arm(seated.arm2, -1),
+      arm2: arm(seated.arm2, -1, farAngle),
       leg,
       torso: { ...along(hip, lean, -TORSO_REACH * f), angle: lean },
-      arm: arm(seated.arm, 1),
+      arm: arm(seated.arm, 1, lerp(seated.arm.angle, STANDING.armAngle, share)),
       head: { ...mix(seated.head, standing(0, STANDING.headHeight), share), angle: 0 },
     },
     landing: {

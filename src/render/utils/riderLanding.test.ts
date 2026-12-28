@@ -267,13 +267,12 @@ describe('landing on the feet', () => {
   // Per frame step while falling, along the flight: how fast a spot may go back (dp/s) and how slow it may get (share of
   // the rider's speed). Raising the arms and swinging the legs under the body go against the flight, so only the torso
   // and head never turn back. The bounds are the measured worst, rounded outwards.
-  const LIMITS: Readonly<Record<Name, { back: number; slowest: number }>> = {
+  const LIMITS: Readonly<Record<Exclude<Name, 'farHand'>, { back: number; slowest: number }>> = {
     torso: { back: 0, slowest: 0.4 },
     head: { back: 0, slowest: 0.25 },
     farShoe: { back: 10, slowest: 0.2 },
     nearShoe: { back: 110, slowest: 0.15 },
     nearHand: { back: 110, slowest: 0.2 },
-    farHand: { back: 1000, slowest: 0 },
   };
 
   it('keeps the torso and head falling while the rider gets up, and bounds how far hands and shoes turn back', () => {
@@ -310,11 +309,42 @@ describe('landing on the feet', () => {
       }
     }
     for (const name of NAMES) {
+      // the far hand sweeps right round the body; only the speed of that is held, below
+      if (name === 'farHand') continue;
       expect(worst.get(name)?.back, name).toBeLessThanOrEqual(LIMITS[name].back);
       expect(worst.get(name)?.slowest, name).toBeGreaterThanOrEqual(LIMITS[name].slowest);
     }
     // dp a frame: the soles may be drawn up this little as the flight steepens
     expect(soleRise).toBeLessThanOrEqual(0.5);
+  });
+
+  it('raises the far hand evenly, from the takeoff to the touchdown', () => {
+    let short = 0;
+    let long = 0;
+    for (const run of RUNS) {
+      const airtime = airtimeOf(run);
+      for (const scale of SCALES) {
+        const draw = drawer(run, scale);
+        for (const phase of PHASES) {
+          let before: Point | undefined;
+          // from the last frame on the slide on
+          for (let t = run.ride.time - airtime + (phase - 1) / 60; t < run.ride.time; t += 1 / 60) {
+            const rider = riderAtTime(run, t);
+            const hand = pointsOf(draw(t), scale).farHand;
+            const now = { x: hand.x - rider.x, y: hand.y - rider.y };
+            if (before) {
+              const step = Math.hypot(now.x - before.x, now.y - before.y) * scale;
+              if (airtime > 0.3) long = Math.max(long, step);
+              else short = Math.max(short, step);
+            }
+            before = now;
+          }
+        }
+      }
+    }
+    // dp a frame at 60 fps, the flight left out; a short drop has to hurry to be up at the touchdown
+    expect(long).toBeLessThanOrEqual(8.5);
+    expect(short).toBeLessThanOrEqual(18);
   });
 
   it('keeps every part above the ground all through the flight', () => {
