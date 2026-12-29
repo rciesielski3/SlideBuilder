@@ -94,6 +94,31 @@ test('switches the language at once, without a reload, and keeps it after a rest
   expect(await texts(page)).toContain('Play');
 });
 
+test('keeps the sound and vibration switches apart, across a language change and a restart', async ({ page }) => {
+  await page.goto('/');
+  await open(page, ['settings', 'settings']);
+  expect((await menu(page)).settings).toEqual({ sound: true, vibration: true });
+  await tap(page, 'sound');
+  await expect.poll(async () => (await menu(page)).settings).toEqual({ sound: false, vibration: true });
+  await expectScreen(page, 'settings');
+  await expect.poll(() => stored(page, SETTINGS_KEY)).toMatchObject({ sound: false });
+
+  await page.reload();
+  await open(page, ['settings', 'settings']);
+  expect((await menu(page)).settings).toEqual({ sound: false, vibration: true });
+
+  await tap(page, 'vibration');
+  await expect.poll(async () => (await menu(page)).settings).toEqual({ sound: false, vibration: false });
+  await tap(page, 'language:1');
+  await expect.poll(() => texts(page)).toContain('Sounds');
+  expect((await menu(page)).settings).toEqual({ sound: false, vibration: false });
+
+  await page.reload();
+  await open(page, ['settings', 'settings']);
+  expect((await menu(page)).settings).toEqual({ sound: false, vibration: false });
+  expect(await stored(page, SETTINGS_KEY)).toEqual({ locale: 'en', sound: false, vibration: false });
+});
+
 test('asks before a reset; Keep it changes nothing', async ({ page }) => {
   await seed(page);
   await open(page, ['settings', 'settings']);

@@ -10,7 +10,7 @@ declare global {
   }
 }
 
-const DEBUG = import.meta.env.DEV || import.meta.env.MODE === 'e2e';
+export const DEBUG = import.meta.env.DEV || import.meta.env.MODE === 'e2e';
 
 /** A fake Google Play the e2e specs plant before the app boots; production builds never look for one. */
 export const debugPurchases = (): Purchases | undefined => (DEBUG ? window.slideBuilderPurchases : undefined);

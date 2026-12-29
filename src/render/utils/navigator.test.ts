@@ -3,6 +3,7 @@ import { freshProgress, keysAvailable, recordResult, type Progress, type WorldDe
 import { fakePurchases, TEST_WORLD, type FakePurchases } from '../testFixtures';
 import type { ExternalLink } from '../../platform/externalLinks';
 import type { SyncOutcome } from '../../platform/purchases';
+import type { AudioSettings } from './settingsView';
 import { createNavigator, type Navigator } from './navigator';
 
 const YEAR = 2026;
@@ -12,15 +13,18 @@ type Show = Mock<(next: string, previous: string) => void>;
 interface Setup {
   readonly show: Show;
   readonly pickLanguage: Mock<(locale: string) => void>;
+  readonly saveSetting: Mock<(patch: Partial<AudioSettings>) => void>;
   readonly saveProgress: Mock<(progress: Progress) => void>;
   readonly openLink: Mock<(link: ExternalLink) => void>;
   readonly nav: Navigator;
 }
 
-const setup = (progress: Progress = freshProgress()): Setup => {
+const setup = (progress: Progress = freshProgress(), audio?: AudioSettings): Setup => {
   const deps = {
     show: vi.fn(),
     pickLanguage: vi.fn(),
+    saveSetting: vi.fn(),
+    ...(audio && { audio }),
     saveProgress: vi.fn(),
     openLink: vi.fn(),
     year: (): number => YEAR,
@@ -89,6 +93,40 @@ describe('navigator', () => {
     expect(nav.dispatch({ type: 'language', locale: 'en' })).toBe(true);
     expect(pickLanguage.mock.calls).toEqual([['en'], ['en']]);
     expect(nav.state()).toEqual({ screen: 'settings', confirmingReset: false });
+  });
+
+  describe('sound and vibration switches', () => {
+    const ON = { sound: true, vibration: true };
+
+    it('flip at once, save only the changed one, and stay on the settings screen', () => {
+      const { nav, saveSetting } = setup(freshProgress(), ON);
+      nav.dispatch({ type: 'settings' });
+      expect(nav.dispatch({ type: 'toggle', setting: 'sound' })).toBe(true);
+      expect(nav.audio()).toEqual({ sound: false, vibration: true });
+      expect(nav.dispatch({ type: 'toggle', setting: 'vibration' })).toBe(true);
+      expect(nav.dispatch({ type: 'toggle', setting: 'sound' })).toBe(true);
+      expect(nav.audio()).toEqual({ sound: true, vibration: false });
+      expect(saveSetting.mock.calls).toEqual([[{ sound: false }], [{ vibration: false }], [{ sound: true }]]);
+      expect(nav.state()).toEqual({ screen: 'settings', confirmingReset: false });
+    });
+
+    it('flip nothing outside the settings or under the reset question', () => {
+      const { nav, saveSetting } = setup(played, ON);
+      expect(nav.dispatch({ type: 'toggle', setting: 'sound' })).toBe(false);
+      nav.dispatch({ type: 'settings' });
+      nav.dispatch({ type: 'askReset' });
+      expect(nav.dispatch({ type: 'toggle', setting: 'sound' })).toBe(false);
+      expect(nav.audio()).toEqual(ON);
+      expect(saveSetting).not.toHaveBeenCalled();
+    });
+
+    it('are hidden and save nothing when the build gives no values', () => {
+      const { nav, saveSetting } = setup();
+      nav.dispatch({ type: 'settings' });
+      nav.dispatch({ type: 'toggle', setting: 'sound' });
+      expect(nav.audio()).toBeUndefined();
+      expect(saveSetting).not.toHaveBeenCalled();
+    });
   });
 
   it('picks no language outside the settings or under the reset question', () => {
