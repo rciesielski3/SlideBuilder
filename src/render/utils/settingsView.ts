@@ -24,6 +24,7 @@ import type { Size } from './view';
 const RESET_SIZE = 17;
 const VERSION_SIZE = 14;
 const NARROW_LABEL = 15;
+const COMPACT_LABEL = 14;
 
 interface BrandLine {
   readonly y: number;
@@ -120,7 +121,7 @@ export const settingsView = (
     options: LOCALES.map((locale) => ({ label: locale.toUpperCase(), event: { type: 'language', locale } as const })),
     selected: LOCALES.indexOf(getLocale()),
   } as const;
-  const label = layout.compact ? NARROW_LABEL : undefined;
+  const label = layout.compact ? COMPACT_LABEL : undefined;
   const layer = screenLayer(layout.header, t('settings'), [
     panelItem(layout.panel),
     ...rowItems('language', layout.language, t('language'), languages),
