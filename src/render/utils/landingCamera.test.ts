@@ -90,13 +90,15 @@ describe.each([
 ])('the camera over a %s fall in low gravity', (_name, run) => {
   const end = run.ride.time + (run.crash?.crashEnd ?? 0);
   // a tumble, or a drop back onto the slide after a hop, jerks harder than a feet landing; falls at normal gravity reach this
-  const maxInFall = 130;
-
-  it.each([60, 120])('goes back only as a rider who rolls back does, and changes speed gently, at %i fps', (fps) => {
+  it.each([
+    [60, 70],
+    [120, 130],
+  ])('goes back only as a rider who rolls back does, and changes speed gently, at %i fps', (fps, maxInFall) => {
     const landing = between(frames(run, fps, end), run.ride.time - 1, end);
     const rider = landing.map((f) => ({ ...f, x: f.rider }));
     expect(run.crash).toBeDefined();
     const riderSteps = stepsOf(rider, fps);
+    expect(Math.min(...stepsOf(landing, fps))).toBeGreaterThanOrEqual(Math.min(0, ...riderSteps));
     for (const [i, step] of stepsOf(landing, fps).entries()) {
       // the camera lags, so the roll back it follows may be up to half a second old
       const recent = Math.min(...riderSteps.slice(Math.max(0, i - fps / 2), i + 1));
