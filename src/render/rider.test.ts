@@ -103,6 +103,20 @@ const seated = deckFigure(start, view.scale);
 const parts = seated.kind === 'standing' ? undefined : seated.parts;
 if (!parts) throw new Error('no parts');
 
+/** The images of the parts in drawing order, the spare leg and the standing figure left out. */
+const partImages = (images: FakeImage[]): FakeImage[] =>
+  DRAW_ORDER.map((name) => {
+    const found = images.find((i) => i.key === `ride:rider:${name}`);
+    if (!found) throw new Error(`no ${name}`);
+    return found;
+  });
+
+const landing: Figure = {
+  kind: 'seated',
+  parts,
+  landing: { farLeg: { x: 1, y: 2, angle: 0.5 }, headScale: 1.2 },
+};
+
 const shown = (images: FakeImage[]): [string, number][] => images.filter((i) => i.visible).map((i) => [i.key, i.depth]);
 
 class FakePath {
@@ -162,10 +176,11 @@ describe('Rider', () => {
   it('places and turns each part with its pose', () => {
     const { rider, images } = setup();
     rider.draw(seated, view);
+    const found = partImages(images);
     DRAW_ORDER.forEach((name, i) => {
       const { x, y } = view.toScreen(parts[name]);
-      expect(images[i]?.position).toEqual([x, y]);
-      expect(images[i]?.rotation).toBe(-parts[name].angle);
+      expect(found[i]?.position).toEqual([x, y]);
+      expect(found[i]?.rotation).toBe(-parts[name].angle);
     });
     rider.draw({ kind: 'standing', at: start }, view);
     const feet = view.toScreen(start);
@@ -189,7 +204,7 @@ describe('Rider', () => {
     rider.draw(seated, view);
     expect(images[0]?.key).toBe('ride:rider:hair');
     expect(shown(images).map(([key]) => key)).toEqual(['hair', ...DRAW_ORDER].map((n) => `ride:rider:${n}`));
-    expect(images[0]?.position).toEqual(images[DRAW_ORDER.length]?.position);
+    expect(images[0]?.position).toEqual(partImages(images).at(-1)?.position);
     expect(new Set(shown(images).map(([, depth]) => depth))).toEqual(new Set([RIDER_DEPTH.seated]));
     rider.draw({ kind: 'ragdoll', parts }, view);
     expect(images[0]?.depth).toBe(RIDER_DEPTH.ragdoll);
@@ -216,7 +231,9 @@ describe('Rider', () => {
   it('keeps exactly the textures of the current look, however often the look changes', () => {
     const { rider, keys } = setup();
     const expected = (loose: boolean): string[] =>
-      [...DRAW_ORDER, 'headSurprised', 'standing', ...(loose ? ['hair'] : [])].map((n) => `ride:rider:${n}`).sort();
+      [...DRAW_ORDER, 'legSingle', 'headSurprised', 'standing', ...(loose ? ['hair'] : [])]
+        .map((n) => `ride:rider:${n}`)
+        .sort();
     const hairs = ['long', 'short', 'ponytail', 'bald', 'long', 'ponytail', 'emo'];
     for (let round = 0; round < 3; round += 1) {
       hairs.forEach((hair, i) => {
@@ -231,16 +248,17 @@ describe('Rider', () => {
     const { rider, images, keys } = setup();
     rider.draw(seated, view);
     rider.draw(seated, view);
-    expect(images).toHaveLength(DRAW_ORDER.length + 1);
-    expect(keys.size).toBe(7);
+    expect(images).toHaveLength(DRAW_ORDER.length + 2);
+    expect(keys.size).toBe(8);
     rider.destroy();
     expect(keys.size).toBe(0);
   });
 
   it('sets the part depths only when the figure kind changes', () => {
     const { rider, images } = setup();
-    const calls = (): number[] => images.slice(0, DRAW_ORDER.length).map((i) => i.depthCalls);
     rider.draw(seated, view);
+    const drawnParts = partImages(images);
+    const calls = (): number[] => drawnParts.map((i) => i.depthCalls);
     rider.draw(seated, view);
     expect(calls()).toEqual(DRAW_ORDER.map(() => 1));
     rider.draw({ kind: 'ragdoll', parts }, view);
@@ -255,13 +273,11 @@ describe('Rider', () => {
     screen.zoom = 0.25;
     rider.draw(seated, view);
     const fresh = images.slice(old.length);
-    expect(keys.size).toBe(7);
+    expect(keys.size).toBe(8);
     expect(old.every((i) => i.destroyed)).toBe(true);
     expect(fresh).toHaveLength(old.length);
     expect(fresh.some((i) => i.destroyed)).toBe(false);
-    expect(shown(fresh.slice(0, DRAW_ORDER.length))).toEqual(
-      DRAW_ORDER.map((n) => [`ride:rider:${n}`, RIDER_DEPTH.seated]),
-    );
+    expect(shown(fresh)).toEqual(DRAW_ORDER.map((n) => [`ride:rider:${n}`, RIDER_DEPTH.seated]));
   });
 
   it('hides every part until the next draw shows the figure again', () => {
@@ -272,6 +288,31 @@ describe('Rider', () => {
     rider.hide();
     expect(images.every((i) => !i.visible)).toBe(true);
     rider.draw(seated, view);
-    expect(images.slice(0, DRAW_ORDER.length).every((i) => i.visible)).toBe(true);
+    expect(partImages(images).every((i) => i.visible)).toBe(true);
+  });
+
+  it('parts the legs, grows the head and comes in front of the slide while the rider gets to their feet', () => {
+    const { rider, images } = setup();
+    rider.setLook({ ...DEFAULT_LOOK, hair: 'long' });
+    rider.draw(seated, view);
+    const of = (name: string): FakeImage | undefined => images.find((i) => i.key === `ride:rider:${name}`);
+    const [hair, head, leg, spare] = [of('hair'), of('head'), of('leg'), of('legSingle')];
+    const base = head?.scale ?? 0;
+    expect(spare?.visible).toBe(false);
+    expect(base).toBeLessThan(of('torso')?.scale ?? 0);
+
+    rider.draw(landing, view);
+    expect(leg?.key).toBe('ride:rider:legSingle');
+    expect(spare?.visible).toBe(true);
+    expect(spare?.rotation).toBe(-0.5);
+    expect(images.findIndex((i) => i === spare)).toBeLessThan(images.findIndex((i) => i === leg));
+    expect([head?.scale, hair?.scale]).toEqual([base * 1.2, base * 1.2]);
+    expect([hair, spare, head, leg].map((i) => i?.depth)).toEqual(Array(4).fill(RIDER_DEPTH.standing));
+
+    rider.draw(seated, view);
+    expect(leg?.key).toBe('ride:rider:leg');
+    expect(spare?.visible).toBe(false);
+    expect([head?.scale, hair?.scale]).toEqual([base, base]);
+    expect([hair, spare, head, leg].map((i) => i?.depth)).toEqual(Array(4).fill(RIDER_DEPTH.seated));
   });
 });

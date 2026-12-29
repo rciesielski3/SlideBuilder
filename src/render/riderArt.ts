@@ -19,7 +19,8 @@ export interface Art {
   readonly paint: Paint;
 }
 
-export type ArtName = PartName | 'headSurprised' | 'standing';
+/** `legSingle` is one of the two legs, for when they come apart before a landing. */
+export type ArtName = PartName | 'legSingle' | 'headSurprised' | 'standing';
 /** `hair` is the loose hair behind the body, on the head's pose; only some hairdos have it, and then the heads leave it out. */
 export type RiderArt = Readonly<Record<ArtName, Art>> & { readonly hair?: Art };
 
@@ -223,6 +224,10 @@ const riderArtFor = (look: Look): RiderArt => {
     leg: partArt(PART_BOUNDS.leg, (ctx) => {
       roundEnds(ctx);
       sideLegs(ctx);
+    }),
+    legSingle: partArt(PART_BOUNDS.leg, (ctx) => {
+      roundEnds(ctx);
+      sideLeg(ctx, 0, 0);
     }),
     torso: partArt(PART_BOUNDS.torso, (ctx) => {
       sideTorso(ctx, shirt);
