@@ -133,6 +133,11 @@ export const UI_STRINGS = {
   privacyOnline: entry('Polityka prywatności w internecie', 'Privacy policy online'),
   appName: entry('Slide Builder', 'Slide Builder'),
   tagline: entry('Zbuduj. Zjedź. Wyląduj!', 'Build. Ride. Land it!'),
+  'bootError.title': entry('Nie udało się uruchomić gry', 'The game could not start'),
+  'bootError.advice': entry(
+    'Zaktualizuj Android System WebView i spróbuj ponownie.',
+    'Update Android System WebView and try again.',
+  ),
   copyright: entry('© 2026 Adateo Rafał Ciesielski', '© 2026 Adateo Rafał Ciesielski'),
   noAds: entry('Bez reklam i bez kont', 'No ads, no accounts'),
   offline: entry('Gra działa bez internetu', 'Works offline'),

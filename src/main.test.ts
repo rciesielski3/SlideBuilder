@@ -26,6 +26,8 @@ const mocks = vi.hoisted(() => ({
   resizeCanvas: vi.fn<(width: number, height: number) => void>(),
   observe: vi.fn<(target: unknown) => void>(),
   activeScenes: vi.fn<() => unknown[]>(),
+  fail: vi.fn<(error: unknown) => void>(),
+  disarm: vi.fn<() => void>(),
 }));
 const fakeFonts = { load: vi.fn(), ready: Promise.resolve() };
 const host = { clientWidth: 862.857, clientHeight: 360 };
@@ -61,6 +63,7 @@ vi.mock('phaser', () => ({
   },
 }));
 vi.mock('./fonts.css', () => ({}));
+vi.mock('./bootGuard', () => ({ fail: mocks.fail, disarm: mocks.disarm }));
 vi.mock('./render/utils/fonts', () => ({ loadUiFonts: mocks.loadUiFonts }));
 vi.mock('./platform/orientation', () => ({ lockLandscape: mocks.lockLandscape }));
 vi.mock('./platform/backButton', () => ({ registerBackToExit: mocks.registerBackToExit }));
@@ -164,10 +167,22 @@ describe('app bootstrap', () => {
     mocks.activeScenes.mockReturnValue([]);
     listeners.get('postrender')?.();
     expect(canvas.style.visibility).toBe('hidden');
+    expect(mocks.disarm).not.toHaveBeenCalled();
     mocks.activeScenes.mockReturnValue([{}]);
     listeners.get('postrender')?.();
     expect(canvas.style.visibility).toBe('');
     expect(listeners.has('postrender')).toBe(false);
+    expect(mocks.disarm).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a failed boot to the guard', async () => {
+    const failure = new Error('fonts unavailable');
+    mocks.loadUiFonts.mockRejectedValue(failure);
+    vi.resetModules();
+    await import('./main');
+    await vi.waitFor(() => {
+      expect(mocks.fail).toHaveBeenCalledWith(failure);
+    });
   });
 
   it('paints the canvas with the theme background', () => {
