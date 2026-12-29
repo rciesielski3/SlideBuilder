@@ -78,11 +78,11 @@ const airtimeOf = ({ ride }: DraftRun): number => ride.dismount?.airtime ?? 0;
 const drawer = (run: DraftRun, scale: number): ((t: number) => Figure) => {
   const { ride, nodes } = run;
   const input = { ride, crash: undefined, motion: rideMotion(ride), groundY: groundYOf(nodes) };
-  return (t) => figureAt(input, playbackAt(ride, undefined, t), t, 0, scale);
+  return (t) => figureAt(input, playbackAt(ride, undefined, t, run.params.gravity), t, 0, scale);
 };
 
-const riderAtTime = ({ ride }: DraftRun, t: number): Point & { heading: number } => {
-  const playback = playbackAt(ride, undefined, t);
+const riderAtTime = ({ ride, params }: DraftRun, t: number): Point & { heading: number } => {
+  const playback = playbackAt(ride, undefined, t, params.gravity);
   if (playback.phase !== 'ride') throw new Error('past the ride');
   return playback.rider;
 };

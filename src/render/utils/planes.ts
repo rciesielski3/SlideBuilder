@@ -68,7 +68,8 @@ export const archFrame = ({ radius, band }: SkyArch, bands: number): ArchFrame =
   const x = Math.cos(ARCH_END) * middle;
   const y = -Math.sin(ARCH_END) * middle - ARCH_CLOUD.lift;
   const halfWidth = Math.max(radius + band / 2, x + ARCH_CLOUD.side);
-  const top = radius + band / 2;
+  // the stroke is a little wider than a band
+  const top = radius + band / 2 + 1;
   return {
     width: halfWidth * 2,
     height: top + Math.max(0, y + ARCH_CLOUD.below),

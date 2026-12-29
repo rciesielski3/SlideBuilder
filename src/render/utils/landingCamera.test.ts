@@ -89,7 +89,7 @@ describe.each([
   ['bumpy', runOf(['bump', 'bump', 'bump'], lowGravityContext())],
 ])('the camera over a %s fall in low gravity', (_name, run) => {
   const end = run.ride.time + (run.crash?.crashEnd ?? 0);
-  // a tumbling body jerks harder than a landing one; falls at normal gravity reach this much
+  // a tumble, or a drop back onto the slide after a hop, jerks harder than a feet landing; falls at normal gravity reach this
   const maxInFall = 130;
 
   it.each([60, 120])('goes back only as a rider who rolls back does, and changes speed gently, at %i fps', (fps) => {

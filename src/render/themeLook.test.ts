@@ -344,13 +344,14 @@ describe('striped piece icons', () => {
   it('are 10 wide on a button, with a connector of radius 5 at each end', () => {
     const drawn = buttonCalls(striped);
     expect(widths(drawn).slice(-9)).toEqual([14, ...Array<number>(6).fill(10 / 6 + 0.3), 2, 2]);
-    expect(radii(drawn)).toEqual([5, 5]);
+    // the ink round the end of the piece, then the connector on it
+    expect(radii(drawn).slice(-4)).toEqual([7, 7, 5, 5]);
     expect(colours(drawn)).toEqual(expect.arrayContaining([0xe8322f, 0x8b3fd6, 0x2f8fe8]));
   });
 
   it('are 8 wide in the piece counter, with a connector of radius 3.6', () => {
     expect(widths(pill)).toContain(12);
-    expect(radii(pill).slice(-2)).toEqual([3.6, 3.6]);
+    expect(radii(pill).slice(-4)).toEqual([6, 6, 3.6, 3.6]);
   });
 
   it('fade every colour of a disabled piece into the bar', () => {

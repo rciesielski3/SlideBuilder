@@ -93,13 +93,16 @@ const drawPiece = (
     return;
   }
   gfx.lineStyle(striped + STRIPED.outline, tone(PALETTE.ink), 1).strokePoints(points);
+  const ends = [...at.slice(0, 1), ...at.slice(-1)];
+  // Phaser strokes have no round caps, so the ink goes round each end on its own
+  gfx.fillStyle(tone(PALETTE.ink), 1);
+  for (const end of ends) gfx.fillCircle(end.x, end.y, (striped + STRIPED.outline) / 2);
   const band = striped / stripes.length;
   stripes.forEach((colour, i) => {
     const line = offsetLine(at, (i + 0.5) * band - striped / 2);
     gfx.lineStyle(band + STRIPED.overlap, tone(colour), 1).strokePoints(vectors(line));
   });
-  for (const end of [at[0], at.at(-1)]) {
-    if (!end) continue;
+  for (const end of ends) {
     gfx.fillStyle(tone(jointColour(track)), 1).fillCircle(end.x, end.y, dot);
     gfx.lineStyle(STRIPED.dotOutline, tone(PALETTE.ink), 1).strokeCircle(end.x, end.y, dot);
   }
