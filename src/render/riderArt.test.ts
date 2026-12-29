@@ -91,7 +91,7 @@ describe('every thing of the look', () => {
 
   it('draws the pattern of a top on the seated rider', () => {
     const plain = drawn(wearing({ top: 'tshirt' }), 'torso').length;
-    for (const top of ['striped-tee', 'hoodie', 'explorer-jacket', 'ski-jacket']) {
+    for (const top of ['striped-tee', 'hoodie', 'explorer-jacket', 'ski-jacket', 'hawaiian-shirt']) {
       expect(drawn(wearing({ top }), 'torso').length, top).toBeGreaterThan(plain);
     }
   });
@@ -139,7 +139,7 @@ describe('every thing of the look', () => {
     };
     const BACK = 'M-60 -90 Q-132 -40';
     const TUCKED = 'M-70 -10 Q-112 4';
-    for (const head of ['helmet', 'cap', 'explorer-hat', 'pompom-hat']) {
+    for (const head of ['helmet', 'cap', 'explorer-hat', 'pompom-hat', 'propeller-cap', 'top-hat']) {
       expect(behind(head, 'long'), head).toContain(TUCKED);
       expect(behind(head, 'long'), head).not.toContain(BACK);
     }
@@ -190,7 +190,7 @@ describe('every thing of the look', () => {
     const hat = trimmed(wearing({ head: 'explorer-hat', hair: 'long' }));
     expect(hat?.clip).toBe('M-250 -12 H250 V400 H-250 Z');
     expect(hat?.inside).toBeGreaterThan(0);
-    for (const head of ['helmet', 'cap', 'crown', 'none', 'pompom-hat']) {
+    for (const head of ['helmet', 'cap', 'crown', 'none', 'pompom-hat', 'propeller-cap']) {
       expect(trimmed(wearing({ head, hair: 'long' })), head).toBeUndefined();
     }
   });
@@ -204,7 +204,7 @@ describe('every thing of the look', () => {
   });
 
   it('keeps the ponytail inside the box it is drawn in, under a hat or not', () => {
-    for (const head of ['none', 'helmet', 'cap', 'explorer-hat', 'pompom-hat', 'crown']) {
+    for (const head of ['none', 'helmet', 'cap', 'explorer-hat', 'pompom-hat', 'crown', 'propeller-cap', 'top-hat']) {
       const art = riderArt(wearing({ head, hair: 'ponytail' })).head;
       const { hair } = riderArt(wearing({ head, hair: 'ponytail' }));
       if (!hair) throw new Error('expected loose hair');
@@ -218,6 +218,17 @@ describe('every thing of the look', () => {
         expect(y, `${head} ${point}`).toBeGreaterThanOrEqual(art.top);
         expect(y, `${head} ${point}`).toBeLessThanOrEqual(art.top + art.height);
       }
+    }
+  });
+
+  it.each([
+    ['top-hat', 217],
+    ['propeller-cap', 172],
+  ])('leaves room above the face for the whole of the %s in every picture', (head, reachUp) => {
+    const look = wearing({ head });
+    const pictures = lookPictures(look);
+    for (const art of [riderArt(look).head, riderArt(look).standing, pictures.head, pictures.relaxed]) {
+      expect(art.top, head).toBeLessThanOrEqual(-reachUp);
     }
   });
 
