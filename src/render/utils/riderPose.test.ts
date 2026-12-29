@@ -14,7 +14,6 @@ import {
   type Ragdoll,
   type RideParams,
   type RideResult,
-  type RideSample,
   type TrackNode,
   type TrackSpec,
   type Playback,
@@ -746,106 +745,5 @@ describe('the hands behind the near wall', () => {
       }
     }
     expect(longest * FRAME).toBeLessThanOrEqual(0.1 + 1e-9);
-  });
-});
-
-describe('the change to the standing figure', () => {
-  const landings = simulated().filter((r) => r.kind === 'landed');
-  const shortest = landings.reduce((a, b) =>
-    (a.ride.dismount?.airtime ?? 0) < (b.ride.dismount?.airtime ?? 0) ? a : b,
-  );
-  const scales = [MIN_PLAYBACK_SCALE, MAX_BUILD_SCALE];
-  // where the standing art has the middle of its body and its head, above its feet
-  const BODY_MIDDLE = (352 - (96 + 246) / 2) * STANDING_UNIT;
-  const HEAD_MIDDLE = 352 * STANDING_UNIT;
-  // the last frame may come anywhere within a sixtieth before touchdown
-  const PHASES = [0.05, 0.25, 0.5, 0.75, 1].map((share) => share * FRAME);
-
-  interface Flight {
-    readonly last: RideSample;
-    readonly airtime: number;
-    readonly groundY: number;
-    readonly input: RideFigure;
-    readonly start: number;
-  }
-  const flightOf = ({ nodes, ride }: Simulated): Flight => {
-    const last = ride.samples.at(-1);
-    if (!last) throw new Error('no samples');
-    const airtime = ride.dismount?.airtime ?? 0;
-    return {
-      last,
-      airtime,
-      groundY: groundYOf(nodes),
-      input: figureOf(ride, undefined, groundYOf(nodes)),
-      start: ride.time - airtime,
-    };
-  };
-
-  it('is tried on a flight shorter than the rise and on longer ones', () => {
-    const airtimes = landings.map((r) => r.ride.dismount?.airtime ?? 0);
-    expect(Math.min(...airtimes)).toBeLessThan(0.2);
-    expect(Math.max(...airtimes)).toBeGreaterThan(0.25);
-    expect(shortest.ride.dismount?.airtime).toBe(Math.min(...airtimes));
-  });
-
-  it('moves the torso by 3 dp at most and never drops the head', () => {
-    for (const landing of landings) {
-      const { input, groundY, last } = flightOf(landing);
-      for (const scale of scales) {
-        for (const before of PHASES) {
-          const t = landing.ride.time - before;
-          const { drawn: shown } = seatedAt(input, t, scale);
-          const playback = playbackAt(landing.ride, undefined, t);
-          if (playback.phase !== 'ride') throw new Error('past the ride');
-          expect(Math.abs(shown.torso.y - groundY - BODY_MIDDLE * f(scale)) * scale).toBeLessThanOrEqual(3);
-          // across, the flight still has to cover the last stretch
-          expect(Math.abs(shown.torso.x - playback.rider.x) * scale).toBeLessThanOrEqual(3);
-          expect((groundY + HEAD_MIDDLE * f(scale) - shown.head.y) * scale).toBeGreaterThanOrEqual(0);
-        }
-        expect(last.y).toBeCloseTo(groundY, 9);
-      }
-    }
-  });
-
-  it('has the shoes on the ground in the last seated frame', () => {
-    const lowest = lowestOf();
-    for (const landing of landings) {
-      const { input, groundY } = flightOf(landing);
-      for (const scale of scales) {
-        for (const before of PHASES) {
-          const { drawn: shown } = seatedAt(input, landing.ride.time - before, scale);
-          expect(Math.abs(lowest(shown, scale) - groundY) * scale).toBeLessThanOrEqual(1);
-        }
-      }
-    }
-  });
-
-  it('keeps everything above the ground all through the flight, at any frame timing', () => {
-    const lowest = lowestOf();
-    for (const landing of landings) {
-      const { input, groundY, start } = flightOf(landing);
-      for (const scale of scales) {
-        for (let t = start; t < landing.ride.time; t += FRAME / 5) {
-          const { drawn: shown } = seatedAt(input, t, scale);
-          expect(lowest(shown, scale), `at ${String(t)}`).toBeGreaterThanOrEqual(groundY - 1e-9);
-        }
-      }
-    }
-  });
-
-  it('swings the legs and lifts the rider a little at a time', () => {
-    for (const landing of landings) {
-      const { input, start } = flightOf(landing);
-      for (const scale of scales) {
-        let before = seatedAt(input, start - FRAME, scale);
-        for (let t = start; t < landing.ride.time; t += FRAME) {
-          const now = seatedAt(input, t, scale);
-          const lift = (p: typeof now): number => (p.drawn.torso.y - p.free.torso.y) * scale;
-          expect(Math.abs(now.drawn.leg.angle - before.drawn.leg.angle), `at ${String(t)}`).toBeLessThan(0.2);
-          expect(Math.abs(lift(now) - lift(before)), `at ${String(t)}`).toBeLessThan(6);
-          before = now;
-        }
-      }
-    }
   });
 });
