@@ -71,7 +71,7 @@ describe('button look', () => {
   const draw = (id: ButtonId, dimmed: boolean, pressed?: ButtonId, main?: ButtonId): unknown[][] =>
     record((gfx) => {
       const button = { id, x: 0, y: 0, width: 64, height: 64 };
-      drawButtons(gfx, [button], { isDimmed: () => dimmed, pressed, slide, main });
+      drawButtons(gfx, [button], { isDimmed: () => dimmed, pressed, track: { slide }, main });
     });
   const styles = (id: ButtonId, dimmed: boolean, pressed?: ButtonId): unknown[][] =>
     draw(id, dimmed, pressed).filter(([name]) => name === 'fillStyle' || name === 'lineStyle');
@@ -148,7 +148,7 @@ describe('button look', () => {
   it('leaves the touch rect of a pressed button untouched', () => {
     const button = Object.freeze({ id: 'ride' as const, x: 10, y: 20, width: 64, height: 64 });
     record((gfx) => {
-      drawButtons(gfx, [button], { isDimmed: () => false, pressed: 'ride', slide });
+      drawButtons(gfx, [button], { isDimmed: () => false, pressed: 'ride', track: { slide } });
     });
     expect(button).toEqual({ id: 'ride', x: 10, y: 20, width: 64, height: 64 });
   });
@@ -207,7 +207,7 @@ describe('button look', () => {
       drawButtons(
         gfx,
         [{ id: 'build', x: 0, y: 0, width: 100, height: 60 }],
-        { isDimmed: () => false, pressed: undefined, slide },
+        { isDimmed: () => false, pressed: undefined, track: { slide } },
         { build: null },
       );
     }).map(([name]) => name);
@@ -276,7 +276,7 @@ describe('build top bar', () => {
     const layout = hudLayout({ width: 640, height: 360 }, NONE);
     const fill = (full: boolean): unknown[][] =>
       record((gfx) => {
-        drawCountPill(gfx, layout, full, 0x2f7fe0);
+        drawCountPill(gfx, layout, full, { slide: 0x2f7fe0 });
       });
     expect(fillsOf(fill(true), PALETTE.full)).toBe(1);
     expect(fillsOf(fill(false), PALETTE.full)).toBe(0);
@@ -289,7 +289,7 @@ describe('piece icons', () => {
       drawButtons(gfx, [{ id: kind, x: 0, y: 0, width: 64, height: 64 }], {
         isDimmed: () => dimmed,
         pressed: undefined,
-        slide,
+        track: { slide },
       });
     })
       .filter(([name]) => name === 'lineStyle')

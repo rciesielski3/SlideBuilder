@@ -1,7 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { freshProgress, needsRagdoll, rideDraft, SLOWMO_SPEED, SLOWMO_WINDOW, type Progress } from '../../core';
+import {
+  freshProgress,
+  levelContext,
+  needsRagdoll,
+  rideDraft,
+  SLOWMO_SPEED,
+  SLOWMO_WINDOW,
+  type playbackAt,
+  type Progress,
+} from '../../core';
+import { themeOf } from '../../content/themes';
 import { STRINGS } from '../strings';
-import { TEST_WORLD } from '../testFixtures';
+import { TEST_WORLD, testSession } from '../testFixtures';
 import { hudLayout, rewardLayout, type Button, type Rect } from '../utils/layout';
 import { DRAW_ORDER, type Figure, type Parts } from '../utils/riderPose';
 import { TAP_SLOP_PX } from '../utils/tap';
@@ -30,6 +40,13 @@ const publishState = vi.hoisted(() =>
     }) => void
   >(),
 );
+
+const playbackSpy = vi.hoisted(() => vi.fn<typeof playbackAt>());
+vi.mock('../../core', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../core')>();
+  playbackSpy.mockImplementation(actual.playbackAt);
+  return { ...actual, playbackAt: playbackSpy };
+});
 
 const insets = vi.hoisted(() => ({ top: 0, right: 0, bottom: 0, left: 0 }));
 const riders = vi.hoisted(
@@ -733,6 +750,22 @@ describe('RideScene', () => {
     expect(draw.drawButtons.mock.lastCall?.[1]).toEqual(
       expect.arrayContaining([expect.objectContaining({ id: 'back' })]),
     );
+  });
+
+  it('gives the piece icons and the counter the whole track look of the world theme', () => {
+    start({ worlds: [{ ...TEST_WORLD, theme: 'rainbow' }] });
+    expect(draw.drawCountPill.mock.lastCall?.[3]).toBe(themeOf('rainbow'));
+    expect(draw.drawButtons.mock.lastCall?.[2]).toHaveProperty('track', themeOf('rainbow'));
+  });
+
+  it('plays the ride back with the gravity of its world', () => {
+    const scene = start({ worlds: [{ ...TEST_WORLD, physics: { gravityScale: 0.5 } }] });
+    tap(scene, 'straight', 'straight', 'ride');
+    playbackSpy.mockClear();
+    frame(scene);
+    expect(playbackSpy.mock.calls.length).toBeGreaterThan(0);
+    const gravity = levelContext({ ...TEST_WORLD, physics: { gravityScale: 0.5 } }, testSession().level).params.gravity;
+    expect(new Set(playbackSpy.mock.calls.map((call) => call[3]))).toEqual(new Set([gravity]));
   });
 
   it('leaves the level from the Back button exactly like Android back', () => {

@@ -1,4 +1,13 @@
-import type { BarrierKind, CloudKind, HorizonKind, PropKind, Theme, TreeKind, TreeSpot } from '../content/themes';
+import type {
+  BarrierKind,
+  CloudKind,
+  FloorKind,
+  HorizonKind,
+  PropKind,
+  Theme,
+  TreeKind,
+  TreeSpot,
+} from '../content/themes';
 import type { Paint } from './paintBackdrop';
 import { PALETTE } from './theme';
 import { disc, fill, GOLDEN, TAU } from './utils/canvas';
@@ -164,6 +173,42 @@ const paintForest =
     ctx.fill();
   };
 
+interface Bank {
+  /** How far the lumps stand above the foot of the tile, in dp. */
+  readonly rise: number;
+  readonly radii: readonly number[];
+  readonly shift: number;
+}
+
+const BANKS = {
+  far: { rise: 62, radii: [44, 26, 58, 30, 40, 24, 52, 28, 36, 46], shift: 0 },
+  near: { rise: 36, radii: [30, 18, 40, 22, 26, 34, 20, 32], shift: 17 },
+  fence: { rise: 20, radii: [20, 14, 24, 16, 18, 22, 13, 21, 15, 19], shift: 9 },
+} as const;
+
+// one seamless tile of a bank of clouds
+const bank = (
+  ctx: CanvasRenderingContext2D,
+  colour: number,
+  width: number,
+  height: number,
+  { rise, radii, shift }: Bank,
+): void => {
+  fill(ctx, colour);
+  const step = width / radii.length;
+  radii.forEach((r, i) => {
+    const x = (i + 0.5) * step + shift;
+    for (const dx of [-width, 0, width]) disc(ctx, x + dx, height - rise + r * 0.35 * (i % 2), r);
+  });
+  ctx.fillRect(0, height - rise + 6, width, rise - 6);
+};
+
+const paintBank =
+  (colour: number, width: number, height: number, shape: Bank): Paint =>
+  (ctx) => {
+    bank(ctx, colour, width, height, shape);
+  };
+
 type Band = (theme: Theme, width: number, height: number) => Paint;
 
 interface Horizon {
@@ -192,6 +237,30 @@ export const HORIZONS: Readonly<Record<HorizonKind, Horizon>> = {
     reflection: { width: 96, height: 16, aboveDp: 50 },
   },
   mountains: { far: paintPeaks, near: paintForest },
+  cloudbanks: {
+    far: (theme, width, height) => paintBank(mix(PALETTE.surface, theme.sky, 0.55), width, height, BANKS.far),
+    near: (theme, width, height) => paintBank(mix(PALETTE.surface, theme.sky, 0.3), width, height, BANKS.near),
+  },
+};
+
+// across one tile of the stage: where a puff sits and its radius; their feet stay above the plain ground drawn below
+const FLOOR_PUFFS: readonly (readonly [number, number])[] = [
+  [4, 24],
+  [40, 17.6],
+];
+const FLOOR_PUFF_DROP = 32;
+
+type Floor = (ctx: CanvasRenderingContext2D, theme: Theme, width: number, height: number, horizon: number) => void;
+
+export const FLOORS: Readonly<Record<FloorKind, Floor>> = {
+  clouds: (ctx, theme, width, height, horizon) => {
+    fill(ctx, theme.ground);
+    ctx.fillRect(0, horizon, width, height - horizon);
+    fill(ctx, mix(theme.ground, theme.sky, 0.4));
+    for (const [x, r] of FLOOR_PUFFS) {
+      for (const dx of [-width, 0, width]) disc(ctx, x + dx, horizon + FLOOR_PUFF_DROP, r);
+    }
+  },
 };
 
 export const paintReflection =
@@ -314,6 +383,9 @@ export const BARRIERS: Readonly<Record<BarrierKind, Barrier>> = {
     }
     ctx.lineTo(width, height);
     ctx.fill();
+  },
+  cloudbank: (ctx, _theme, width, height) => {
+    bank(ctx, PALETTE.surface, width, height, BANKS.fence);
   },
 };
 

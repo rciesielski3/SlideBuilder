@@ -572,11 +572,11 @@ export class RideScene extends Phaser.Scene {
     const { context } = state.session;
     const isDimmed = (id: ButtonId): boolean => !isEnabled(id, state.draft, context);
     const pressed = this.pressed !== undefined && !isDimmed(this.pressed) ? this.pressed : undefined;
-    const { slide } = themeOf(themeId);
-    const look = { isDimmed, pressed, slide };
+    const track = themeOf(themeId);
+    const look = { isDimmed, pressed, track };
     if (state.screen === 'build') {
       drawButtons(gfx, [...layout.barButtons, layout.back], look);
-      drawCountPill(gfx, layout, hud.full, slide);
+      drawCountPill(gfx, layout, hud.full, track);
     }
     drawGoalPills(gfx, pills, hud.goals);
     const confirm = this.confirming ? confirmLayout(screen, safeArea) : undefined;

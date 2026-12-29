@@ -1,9 +1,10 @@
 import * as Phaser from 'phaser';
 import { groundYOf, type PieceKind, type TrackNode } from '../core';
-import { themeOf, type SunAt } from '../content/themes';
+import { themeOf, type SkyArch, type SunAt, type Theme } from '../content/themes';
 import {
   paintPlane,
   paintProps,
+  paintSkyArch,
   paintSun,
   paintTower,
   paintTrackBack,
@@ -15,6 +16,7 @@ import { HORIZONS, paintReflection } from './paintScenery';
 import { addCanvasTexture, sceneKey } from './canvasTexture';
 import { ratioOf } from './utils/density';
 import {
+  archFrame,
   PLANES,
   planeTop,
   skyTop,
@@ -29,11 +31,13 @@ import {
 import { propsCorner, supportOf } from './utils/stageProps';
 import { textureHeightM, towerBox, towerPlacement, TOWER_REF_SCALE } from './utils/tower';
 import { jointsOf, trackBox, trackPlacement, trackStale, type TrackBox, type TrackKey } from './utils/trackLayer';
-import { trackStroke } from './utils/trackStroke';
 import type { Size, ViewTransform } from './utils/view';
 
 export const DEPTH = {
   sun: -9.95,
+  // a sun with an arch stands in front of the far bank, or the bank would hide the arch
+  skyArch: -9.62,
+  archedSun: -9.61,
   planes: -10,
   // on the water of the near plane and behind the fence plane
   reflection: -9.4,
@@ -60,6 +64,8 @@ interface Planes {
   readonly sun: Phaser.GameObjects.Image;
   readonly sunAt: SunAt;
   readonly reflection: { readonly image: Phaser.GameObjects.Image; readonly aboveDp: number } | undefined;
+  // `drop` is how far the middle of the image lies below the sun's centre
+  readonly skyArch: { readonly image: Phaser.GameObjects.Image; readonly drop: number } | undefined;
 }
 
 // the tower and the sandbox; menus that show only the planes never build them
@@ -185,6 +191,7 @@ export class Backdrop {
     }
     const sun = sunCentre(layers.sunAt, this.screen, snap(anchor.y, ratio));
     layers.sun.setPosition(sun.x, sun.y);
+    layers.skyArch?.image.setPosition(sun.x, sun.y + layers.skyArch.drop);
     const { reflection } = layers;
     reflection?.image.setPosition(sun.x, snap(anchor.y - reflection.aboveDp, ratio));
   }
@@ -197,17 +204,16 @@ export class Backdrop {
     const pixels = textureSize(box, texel);
     this.trackSerial += 1;
     const theme = themeOf(themeId);
-    const stroke = trackStroke(nodes, scale);
     const walls = [
       {
         name: 'back',
         depth: DEPTH.trackBack,
-        paint: paintTrackBack(theme, stroke, supportOf(nodes), box, scale),
+        paint: paintTrackBack(theme, nodes, supportOf(nodes), box, scale),
       },
       {
         name: 'front',
         depth: DEPTH.trackFront,
-        paint: paintTrackFront(theme, stroke, jointsOf(pieces, nodes), box, scale),
+        paint: paintTrackFront(theme, nodes, jointsOf(pieces, nodes), box, scale),
       },
     ];
     const previous = this.track;
@@ -250,6 +256,7 @@ export class Backdrop {
     if (!layers) return;
     for (const object of [...layers.planes.map((p) => p.sprite), layers.ground, layers.sun]) object.destroy();
     layers.reflection?.image.destroy();
+    layers.skyArch?.image.destroy();
     for (const key of layers.keys) this.scene.textures.remove(key);
     this.layers = undefined;
     this.screen = { width: 0, height: 0 };
@@ -294,15 +301,28 @@ export class Backdrop {
     };
     const { sunAt } = theme;
     const sunSize = { width: sunAt.size, height: sunAt.size };
-    const sun = picture('sun', sunSize, paintSun(theme, sunAt.size)).setDepth(DEPTH.sun);
+    const sun = picture('sun', sunSize, paintSun(theme, sunAt.size)).setDepth(
+      theme.skyArch ? DEPTH.archedSun : DEPTH.sun,
+    );
     const spot = HORIZONS[theme.horizon].reflection;
     const reflection = spot && {
       image: picture('reflection', spot, paintReflection(theme, spot)).setDepth(DEPTH.reflection),
       aboveDp: spot.aboveDp,
     };
 
-    this.layers = { themeId, ratio, keys, planes, ground, sun, sunAt, reflection };
+    const skyArch = theme.skyArch && this.buildSkyArch(theme, theme.skyArch, picture);
+    this.layers = { themeId, ratio, keys, planes, ground, sun, sunAt, reflection, skyArch };
     return this.layers;
+  }
+
+  private buildSkyArch(
+    theme: Theme,
+    arch: SkyArch,
+    picture: (name: string, size: Size, paint: Paint) => Phaser.GameObjects.Image,
+  ): Planes['skyArch'] {
+    const frame = archFrame(arch, theme.stripes?.length ?? 0);
+    const image = picture('skyArch', frame, paintSkyArch(theme)).setDepth(DEPTH.skyArch);
+    return { image, drop: arch.below - frame.centre.y + frame.height / 2 };
   }
 
   private buildStage(themeId: string, ratio: number, towerHeightM: number): void {

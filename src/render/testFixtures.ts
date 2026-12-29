@@ -4,6 +4,7 @@ import {
   LOOK_SLOTS,
   MAX_PIECES,
   PIECES,
+  type LevelContext,
   type LevelDef,
   type LookSlot,
   type PieceKind,
@@ -109,3 +110,12 @@ export const syntheticCatalogue = (counts: Partial<Record<LookSlot, number>>): S
   ),
   hairColours: HAIR_COLOURS.map((c) => c.id),
 });
+
+/** The first test level ridden with half the gravity, from a gentle start with a push. */
+export const lowGravityContext = (): LevelContext => {
+  const { level } = testSession();
+  return levelContext(
+    { ...TEST_WORLD, physics: { gravityScale: 0.5 } },
+    { ...level, start: { startHeadingDeg: -10, startSpeed: 4 } },
+  );
+};
