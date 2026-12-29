@@ -19,6 +19,7 @@ export class Sheet {
   bake(entries: readonly Phaser.GameObjects.GameObject[], crop?: Rect): void {
     const { width, height } = this.scene.scale;
     const ratio = ratioOf(this.scene.scale);
+    const allocates = this.baked?.texture.width !== width || this.baked.texture.height !== height;
     const baked = this.baked ?? this.make(width, height);
     this.baked = baked;
     baked.texture.setSize(width, height, false);
@@ -27,6 +28,8 @@ export class Sheet {
       .clear()
       .draw([...entries])
       .render();
+    // Android WebView 90 (Adreno 330) loses what a 2D canvas paints next, unless a new framebuffer is flushed first
+    if (allocates) this.flush();
     baked.image.setScale(1 / ratio).setVisible(true);
     this.crop = crop;
     this.applyCrop(0);
@@ -60,6 +63,11 @@ export class Sheet {
     const last = Math.min(width, Math.ceil(right * ratio));
     const bottom = Math.min(height, Math.ceil((whole.y + whole.height) * ratio));
     baked.image.setCrop(first, top, last - first, bottom - top);
+  }
+
+  private flush(): void {
+    const { renderer } = this.scene.game;
+    if ('gl' in renderer) renderer.gl.flush();
   }
 
   // an empty sheet is still a full-screen blend every frame, so it is hidden instead
