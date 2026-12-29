@@ -64,10 +64,11 @@ export const paintPreview =
     const { size: sunSize } = theme.sunAt;
     const sun = sunCentre(theme.sunAt, screen, horizon);
     const reflection = HORIZONS[theme.horizon].reflection;
-    // as in the game, the sun shines through the haze of the clouds but behind the hills
-    PLANES.forEach((spec, i) => {
-      if (i === 1) {
-        const { skyArch } = theme;
+    // as in the game, the sun shines through the haze of the clouds but behind the hills; an arch lifts it past the far ones
+    const { skyArch } = theme;
+    const inFrontOfSun = skyArch ? 'nearHills' : 'highClouds';
+    PLANES.forEach((spec) => {
+      if (spec.id === inFrontOfSun) {
         if (skyArch) {
           const { centre } = archFrame(skyArch, theme.stripes?.length ?? 0);
           at(ctx, sun.x - centre.x, sun.y + skyArch.below - centre.y, 1, paintSkyArch(theme));

@@ -520,14 +520,30 @@ describe('Backdrop sky arch', () => {
   const without = themeOfWorld(0);
   const key = 'ride:backdrop:skyArch';
 
-  it('is one image behind the sun and the cloud banks, over the haze, that follows the sun', () => {
+  const planeDepth = (depths: Map<string, number>, id: string): number => depths.get(`ride:backdrop:${id}`) ?? NaN;
+
+  it('stands with the sun between the far bank and the near one', () => {
+    const { backdrop, depths } = setup();
+    backdrop.drawPlanes(arched, SCREEN, 320);
+    const order = ['farHills', 'skyArch', 'sun', 'nearHills', 'fence'].map((id) => planeDepth(depths, id));
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(new Set(order).size).toBe(order.length);
+  });
+
+  it('leaves the sun of a theme without one behind the high clouds and every hill', () => {
+    const { backdrop, depths } = setup();
+    backdrop.drawPlanes(without, SCREEN, 320);
+    expect(planeDepth(depths, 'sun')).toBeGreaterThan(planeDepth(depths, 'clouds'));
+    expect(planeDepth(depths, 'sun')).toBeLessThan(planeDepth(depths, 'highClouds'));
+    expect(planeDepth(depths, 'sun')).toBe(DEPTH.sun);
+  });
+
+  it('is one image behind the sun that follows it', () => {
     const { backdrop, added, depths, positions } = setup();
     backdrop.drawPlanes(arched, SCREEN, 320);
     expect(added.filter((k) => k === key)).toHaveLength(1);
     const depth = depths.get(key) ?? NaN;
-    expect(depth).toBeGreaterThan(depths.get('ride:backdrop:clouds') ?? NaN);
-    expect(depth).toBeLessThan(DEPTH.sun);
-    expect(depth).toBeLessThan(depths.get('ride:backdrop:farHills') ?? NaN);
+    expect(depth).toBeLessThan(planeDepth(depths, 'sun'));
     const { sunAt, skyArch } = themeOf(arched);
     const sun = sunCentre(sunAt, SCREEN, 320);
     if (!skyArch) throw new Error('no arch');

@@ -158,6 +158,24 @@ describe('world card sun', () => {
     expect(calls).toContainEqual(['translate', sun.x - centre.x, sun.y + skyArch.below - centre.y]);
   });
 
+  it.each([
+    ['with a sky arch after the far bank and before the near one', themeOf('rainbow'), 'farHills', 'nearHills'],
+    ['without one after the low clouds and before the high ones', at('top'), 'clouds', 'highClouds'],
+  ])('paints the sun of a theme %s', (_name, shown, behind, ahead) => {
+    paintPreview(shown, size, { muted: false, rider: false })(recorder().ctx);
+    const orders = (id: string): number[] =>
+      spies.paintPlane.mock.calls.flatMap((call: unknown[], i) =>
+        (call[1] as { id: string }).id === id ? [spies.paintPlane.mock.invocationCallOrder[i] ?? 0] : [],
+      );
+    const suns = [spies.paintSun, ...(shown.skyArch ? [spies.paintSkyArch] : [])].map(
+      (spy) => spy.mock.invocationCallOrder[0] ?? 0,
+    );
+    for (const painted of suns) {
+      expect(painted).toBeGreaterThan(Math.max(...orders(behind)));
+      expect(painted).toBeLessThan(Math.min(...orders(ahead)));
+    }
+  });
+
   it('paints no sky arch for a theme without one', () => {
     paintPreview(at('top'), size, { muted: false, rider: false })(recorder().ctx);
     expect(spies.paintSkyArch).not.toHaveBeenCalled();

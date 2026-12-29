@@ -34,9 +34,10 @@ import { jointsOf, trackBox, trackPlacement, trackStale, type TrackBox, type Tra
 import type { Size, ViewTransform } from './utils/view';
 
 export const DEPTH = {
-  // over the haze of the low clouds and behind the sun
-  skyArch: -9.96,
   sun: -9.95,
+  // a sun with an arch stands in front of the far bank, or the bank would hide the arch
+  skyArch: -9.62,
+  archedSun: -9.61,
   planes: -10,
   // on the water of the near plane and behind the fence plane
   reflection: -9.4,
@@ -300,7 +301,9 @@ export class Backdrop {
     };
     const { sunAt } = theme;
     const sunSize = { width: sunAt.size, height: sunAt.size };
-    const sun = picture('sun', sunSize, paintSun(theme, sunAt.size)).setDepth(DEPTH.sun);
+    const sun = picture('sun', sunSize, paintSun(theme, sunAt.size)).setDepth(
+      theme.skyArch ? DEPTH.archedSun : DEPTH.sun,
+    );
     const spot = HORIZONS[theme.horizon].reflection;
     const reflection = spot && {
       image: picture('reflection', spot, paintReflection(theme, spot)).setDepth(DEPTH.reflection),
