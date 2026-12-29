@@ -372,14 +372,44 @@ describe('sound and vibration switches', () => {
     expect(texts(view)).not.toContain('Wibracje');
   });
 
-  it('keep the other rows where they were when the flag is off', () => {
-    const rows = (audio?: AudioSettings): Rect[] =>
-      ['language', 'about', 'adults', 'reset'].map(
-        (id) => find(viewOf(SETTINGS, SCREENS[0], freshProgress(), audio), id).rect,
-      );
-    expect(rows()).toEqual(rows(undefined));
-    expect(rows(AUDIO)).not.toEqual(rows());
-  });
+  it.each([
+    {
+      size: { width: 832, height: 384 },
+      rects: {
+        panel: { x: 56, y: 66, width: 720, height: 220 },
+        language: { x: 72, y: 82, width: 336, height: 56 },
+        about: { x: 424, y: 82, width: 336, height: 56 },
+        adults: { x: 72, y: 146, width: 336, height: 56 },
+        reset: { x: 424, y: 218, width: 336, height: 48 },
+      },
+    },
+    {
+      size: { width: 568, height: 320 },
+      rects: {
+        panel: { x: 16, y: 66, width: 536, height: 220 },
+        language: { x: 32, y: 82, width: 244, height: 56 },
+        about: { x: 292, y: 82, width: 244, height: 56 },
+        adults: { x: 32, y: 146, width: 244, height: 56 },
+        reset: { x: 292, y: 218, width: 244, height: 48 },
+      },
+    },
+    {
+      size: { width: 390, height: 844 },
+      rects: {
+        panel: { x: 16, y: 66, width: 358, height: 284 },
+        language: { x: 32, y: 82, width: 326, height: 56 },
+        about: { x: 32, y: 146, width: 326, height: 56 },
+        adults: { x: 32, y: 210, width: 326, height: 56 },
+        reset: { x: 203, y: 282, width: 155, height: 48 },
+      },
+    },
+  ])(
+    'keep the rows exactly where the release has them at $size.width x $size.height when the flag is off',
+    ({ size, rects }) => {
+      const view = viewOf(SETTINGS, { size, safe: none });
+      for (const [id, rect] of Object.entries(rects)) expect(find(view, id).rect, id).toEqual(rect);
+    },
+  );
 
   it('show a row each, between the language and the about screen, with the switch as it is set', () => {
     const view = viewOf(SETTINGS, SCREENS[0], freshProgress(), AUDIO);
