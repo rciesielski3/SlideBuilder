@@ -100,12 +100,45 @@ const skiJacket: Top = {
   },
 };
 
+const flower = (ctx: CanvasRenderingContext2D, x: number, y: number, r: number, petal: number): void => {
+  for (let i = 0; i < 5; i++) {
+    const a = (i * 2 * Math.PI) / 5 - Math.PI / 2;
+    oval(ctx, x + Math.cos(a) * r * 0.8, y + Math.sin(a) * r * 0.8, r * 0.62, r * 0.62, outlined(petal, 5));
+  }
+  oval(ctx, x, y, r * 0.5, r * 0.5, outlined(0xffd84d, 4));
+};
+
+const LEAF = 0xd9f27a;
+const ORANGE = 0xff7a1a;
+
+const hawaiian: Top = {
+  body: 0x8ccf2f,
+  sleeve: 0x8ccf2f,
+  short: true,
+  pattern: (ctx) => {
+    shape(ctx, 'M0 138 V244', { stroke: 0xffd84d, width: 14 });
+    flower(ctx, -40, 134, 12, PALETTE.surface);
+    flower(ctx, 42, 168, 15, ORANGE);
+    flower(ctx, -38, 206, 15, ORANGE);
+    flower(ctx, 42, 224, 11, PALETTE.surface);
+    shape(ctx, 'M-40 98 L0 140 L40 98 L22 92 L0 112 L-22 92 Z', outlined(LEAF, 8));
+  },
+  side: (ctx) => {
+    shape(ctx, 'M36 -90 V94', { stroke: 0xffd84d, width: 12 });
+    flower(ctx, -24, -50, 17, ORANGE);
+    flower(ctx, 8, 20, 14, PALETTE.surface);
+    flower(ctx, -30, 52, 16, ORANGE);
+    shape(ctx, 'M6 -100 L34 -50 L62 -76 V-100 Z', outlined(LEAF, 9));
+  },
+};
+
 export const TOPS: Readonly<Record<string, Top>> = {
   tshirt,
   'striped-tee': stripedTee,
   hoodie,
   'explorer-jacket': explorerJacket,
   'ski-jacket': skiJacket,
+  'hawaiian-shirt': hawaiian,
 };
 
 const SLEEVE_END = { short: 172, long: 212 } as const;

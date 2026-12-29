@@ -1,7 +1,7 @@
 import type * as Phaser from 'phaser';
 import { addCanvasTexture, sceneKey } from './canvasTexture';
 import { DEFAULT_LOOK, type Look, type Pose } from '../core';
-import { lookKey, riderArt, type Art, type ArtName } from './riderArt';
+import { deckHeadTop, lookKey, riderArt, type Art, type ArtName } from './riderArt';
 import { ratioOf } from './utils/density';
 import { textureSize } from './utils/planes';
 import { DRAW_ORDER, riderRadius, STANDING_HEAD_SCALE, type Figure, type PartName } from './utils/riderPose';
@@ -40,6 +40,10 @@ export class Rider {
     if (lookKey(look) === lookKey(this.look)) return;
     this.look = look;
     this.destroy();
+  }
+
+  get deckHeadTop(): number {
+    return deckHeadTop(this.look);
   }
 
   private keyOf(name: ArtName | 'hair'): string {

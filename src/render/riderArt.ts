@@ -6,7 +6,15 @@ import { HATS } from './lookArt/hats';
 import { HAIRDOS } from './lookArt/hair';
 import { oval, outlined, paintShape, pill, reach, roundEnds, shape } from './lookArt/paint';
 import { relaxedArm, TOPS, type Top } from './lookArt/tops';
-import { DRAW_ORDER, PART_BOUNDS, STANDING_UNIT, type Bounds, type PartName, type Parts } from './utils/riderPose';
+import {
+  DRAW_ORDER,
+  HELMET_TOP,
+  PART_BOUNDS,
+  STANDING_UNIT,
+  type Bounds,
+  type PartName,
+  type Parts,
+} from './utils/riderPose';
 
 /** A box in art units; the pivot is (0, pivotY) and `unit` is the art unit in rider radii. */
 export interface Art {
@@ -288,6 +296,10 @@ const lookPicturesFor = (look: Look): LookPictures => {
     top: { ...boxOf(TOP_BOX), unit: STANDING_UNIT, pivotY: 0, paint: wear },
   };
 };
+
+/** How far the hat reaches above the head's centre, in rider radii; never less than a helmet. */
+export const deckHeadTop = (look: Look): number =>
+  Math.max(HELMET_TOP, -(pick(HATS, look.head, DEFAULT_LOOK.head).extent?.top ?? 0) * HEAD_UNIT);
 
 export const lookKey = (look: Look): string => [look.head, look.top, look.hair, look.hairColor].join('|');
 

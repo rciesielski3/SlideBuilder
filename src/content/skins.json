@@ -98,6 +98,32 @@
       }
     },
     {
+      "id": "propeller-cap",
+      "slot": "head",
+      "name": {
+        "pl": "Czapka ze śmigiełkiem",
+        "en": "Propeller Cap"
+      },
+      "key": true
+    },
+    {
+      "id": "hawaiian-shirt",
+      "slot": "top",
+      "name": {
+        "pl": "Koszulka hawajska",
+        "en": "Hawaiian Shirt"
+      },
+      "key": true
+    },
+    {
+      "id": "top-hat",
+      "slot": "head",
+      "name": {
+        "pl": "Cylinder",
+        "en": "Top Hat"
+      }
+    },
+    {
       "id": "short",
       "slot": "hair",
       "name": {

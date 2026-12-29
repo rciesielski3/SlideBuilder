@@ -63,6 +63,32 @@ const pompomHat: Hat = {
   },
 };
 
+const propellerCap: Hat = {
+  extent: { top: -176, left: -114, right: 120 },
+  paint: (ctx) => {
+    shape(ctx, 'M-99 -12 A100 100 0 0 1 99 -12 Z', outlined(0x2a6fdb));
+    shape(ctx, 'M-6 -99 A100 100 0 0 1 99 -12 H8 Z', { fill: PALETTE.helmet });
+    shape(ctx, 'M-6 -99 L8 -12', { stroke: PALETTE.ink, width: 9 });
+    paintShape(ctx, pill(-108, -26, 222, 24), outlined(GOLD, 11));
+    shape(ctx, 'M0 -108 V-136', { stroke: PALETTE.ink, width: 20 });
+    shape(ctx, 'M0 -108 V-136', { stroke: PALETTE.surface, width: 8 });
+    oval(ctx, -34, -146, 38, 12, outlined(PALETTE.helmet, 9));
+    oval(ctx, 34, -146, 38, 12, outlined(0x2a6fdb, 9));
+    oval(ctx, 0, -146, 12, 12, outlined(GOLD, 9));
+  },
+};
+
+const topHat: Hat = {
+  brim: -30,
+  extent: { top: -220, left: -126, right: 126 },
+  paint: (ctx) => {
+    paintShape(ctx, rounded(-64, -210, 128, 182, 12), outlined(0x2b2838));
+    shape(ctx, 'M-64 -64 H64 V-24 H-64 Z', outlined(0xe8641e, 11));
+    shape(ctx, 'M-38 -190 V-96', { stroke: 0x4b4760, width: 10 });
+    oval(ctx, 0, -30, 118, 17, outlined(0x2b2838));
+  },
+};
+
 export const HATS: Readonly<Record<string, Hat>> = {
   none: { open: true, paint: () => undefined },
   helmet,
@@ -70,4 +96,6 @@ export const HATS: Readonly<Record<string, Hat>> = {
   crown,
   'explorer-hat': explorerHat,
   'pompom-hat': pompomHat,
+  'propeller-cap': propellerCap,
+  'top-hat': topHat,
 };
