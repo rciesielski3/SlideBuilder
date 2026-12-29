@@ -120,6 +120,28 @@ describe('navigator', () => {
       expect(saveSetting).not.toHaveBeenCalled();
     });
 
+    it('flip nothing on the about screen or the grown-ups gate', () => {
+      const { nav, saveSetting } = setup(freshProgress(), ON);
+      nav.dispatch({ type: 'settings' });
+      for (const step of [{ type: 'about' }, { type: 'back' }, { type: 'gate' }] as const) {
+        nav.dispatch(step);
+        if (step.type === 'back') continue;
+        expect(nav.dispatch({ type: 'toggle', setting: 'vibration' }), nav.state().screen).toBe(false);
+      }
+      expect(nav.audio()).toEqual(ON);
+      expect(saveSetting).not.toHaveBeenCalled();
+    });
+
+    it('stay as they are when the language changes, and the language stays when they flip', () => {
+      const { nav, saveSetting, pickLanguage } = setup(freshProgress(), { sound: false, vibration: true });
+      nav.dispatch({ type: 'settings' });
+      nav.dispatch({ type: 'language', locale: 'en' });
+      expect(nav.audio()).toEqual({ sound: false, vibration: true });
+      expect(saveSetting).not.toHaveBeenCalled();
+      nav.dispatch({ type: 'toggle', setting: 'sound' });
+      expect(pickLanguage.mock.calls).toEqual([['en']]);
+    });
+
     it('are hidden and save nothing when the build gives no values', () => {
       const { nav, saveSetting } = setup();
       nav.dispatch({ type: 'settings' });

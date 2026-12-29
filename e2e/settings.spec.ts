@@ -119,6 +119,23 @@ test('keeps the sound and vibration switches apart, across a language change and
   expect(await stored(page, SETTINGS_KEY)).toEqual({ locale: 'en', sound: false, vibration: false });
 });
 
+test('starts with both switches on when the stored settings are corrupt, and the first flip repairs the record', async ({
+  page,
+}) => {
+  await page.addInitScript(
+    ([key, value]) => {
+      localStorage.setItem(key, value);
+    },
+    [SETTINGS_KEY, '{broken'] as const,
+  );
+  await page.goto('/');
+  await open(page, ['settings', 'settings']);
+  expect((await menu(page)).settings).toEqual({ sound: true, vibration: true });
+  await tap(page, 'vibration');
+  await expect.poll(() => stored(page, SETTINGS_KEY)).toEqual({ vibration: false });
+  expect((await menu(page)).settings).toEqual({ sound: true, vibration: false });
+});
+
 test('asks before a reset; Keep it changes nothing', async ({ page }) => {
   await seed(page);
   await open(page, ['settings', 'settings']);
