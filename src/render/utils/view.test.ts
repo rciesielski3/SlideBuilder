@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildTrack,
+  DEFAULT_LOOK,
   DEMO_TRACK,
   PIECES,
   groundYOf,
@@ -22,6 +23,8 @@ import {
 import { WORLDS } from '../../content/worlds';
 import type { Insets } from '../../platform/safeArea';
 import { hudLayout, worldInsets } from './layout';
+import { HATS } from '../lookArt/hats';
+import { deckHeadTop } from '../riderArt';
 import { deckHeadroom } from './riderPose';
 import { flagPoint, sandboxSpan, sceneExtent } from './stageProps';
 import { SHOWCASE_NODES } from './showcase';
@@ -117,6 +120,33 @@ const runOf = (pieces: readonly PieceKind[]): DraftRun => {
 const straights = (count: number): PieceKind[] => Array.from({ length: count }, (): PieceKind => 'straight');
 
 describe('buildView', () => {
+  it.each([
+    [568, 320],
+    [640, 360],
+    [844, 390],
+    [915, 412],
+  ])('keeps every hat of the deck rider below the HUD strip on every level at %i x %i', (width, height) => {
+    const screen = { width, height };
+    const layout = hudLayout(screen, uniform(0));
+    const insets = worldInsets('build', layout, 24);
+    for (const world of WORLDS) {
+      for (const level of world.levels) {
+        const { start } = levelContext(world, level);
+        for (const pieces of [[], level.reference]) {
+          const nodes = buildTrack({ ...start, pieces });
+          const [first] = nodes;
+          if (!first) throw new Error('no start');
+          for (const head of Object.keys(HATS)) {
+            const hatTop = deckHeadTop({ ...DEFAULT_LOOK, head });
+            const view = buildView(nodes, screen, insets, layout.topBar.height, hatTop);
+            const top = view.toScreen(first).y - deckHeadroom(first, view.scale, hatTop);
+            expect(top, `${level.id} ${head}`).toBeGreaterThanOrEqual(layout.topBar.height);
+          }
+        }
+      }
+    }
+  });
+
   it.each([
     ['empty', nodesOf()],
     ['one piece', nodesOf('straight')],

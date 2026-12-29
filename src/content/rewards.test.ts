@@ -38,13 +38,13 @@ describe('how the worlds hand out the things', () => {
     expect(trophies).toEqual(['w1-l10', 'w2-l10', 'w3-l10']);
   });
 
-  it('lets the key pack open exactly the seven things that levels give for finishing', () => {
+  it('lets the key pack open exactly the things that levels give for finishing, and the rainbow things that no level gives yet', () => {
     const finished = WORLDS.flatMap((w) =>
       w.levels.flatMap((l) => (l.reward?.when === 'complete' ? [l.reward.id] : [])),
     );
     const keyed = CATALOGUE.skins.filter((s) => s.key === true).map((s) => s.id);
-    expect(keyed).toHaveLength(7);
-    expect([...keyed].sort()).toEqual([...finished].sort());
+    expect(finished).toHaveLength(7);
+    expect([...keyed].sort()).toEqual([...finished, 'propeller-cap', 'hawaiian-shirt'].sort());
   });
 });
 

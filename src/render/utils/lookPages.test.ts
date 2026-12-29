@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { freshProgress, type Progress } from '../../core';
+import { CATALOGUE } from '../../content/skins';
+import { WORLDS } from '../../content/worlds';
 import { TEST_WORLD, syntheticCatalogue } from '../testFixtures';
 import { clampLookPage, lookPageCount, shownSkins, wornPage } from './lookPages';
 
@@ -21,6 +23,12 @@ describe('the pages of the look screen', () => {
       skins: [...catalogue.skins, { id: 'later', slot: 'head' as const, name: { pl: 'x', en: 'x' } }],
     };
     expect(shownSkins(hidden, worlds, 'head').map((s) => s.id)).not.toContain('later');
+  });
+
+  it('lists none of the rainbow things in the real wardrobe, even for a player who owns every key', () => {
+    const listed = (['head', 'top'] as const).flatMap((tab) => shownSkins(CATALOGUE, WORLDS, tab).map((s) => s.id));
+    for (const id of ['propeller-cap', 'hawaiian-shirt', 'top-hat']) expect(listed, id).not.toContain(id);
+    expect(listed).toContain('pompom-hat');
   });
 
   it('holds six things on a page of head or top and five of hair', () => {

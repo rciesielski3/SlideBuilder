@@ -197,7 +197,7 @@ describe('a 1.2.x player with key packs', () => {
       }),
     );
     const keyable = CATALOGUE.skins.filter((s) => s.key === true).map((s) => s.id);
-    expect(keyable).toHaveLength(7);
+    expect(keyable).toHaveLength(9);
     for (const id of keyable) expect(ownsSkin(p, CATALOGUE, id), id).toBe(true);
     expect(ownsSkin(p, CATALOGUE, 'pompom-hat')).toBe(true);
     expect(ownsSkin(p, CATALOGUE, 'ski-jacket')).toBe(false);
@@ -214,9 +214,9 @@ describe('the key shop after the playground and the park', () => {
       .flatMap((w) => w.levels)
       .reduce((progress, level) => recordResult(progress, level, 3, 900).progress, load(STORED({}, {})));
 
-  it('shows every key thing and every trophy, with nothing hidden', () => {
+  it('shows every key thing and every trophy that a loaded world gives, and hides the rainbow things', () => {
     const visible = visibleSkins(CATALOGUE, WORLDS);
-    expect(visible).toHaveLength(CATALOGUE.skins.length);
+    expect(visible).toHaveLength(CATALOGUE.skins.length - 3);
     expect(visible.filter((s) => s.key === true)).toHaveLength(7);
     expect(visible.filter((s) => s.key !== true && s.free !== true)).toHaveLength(3);
   });
