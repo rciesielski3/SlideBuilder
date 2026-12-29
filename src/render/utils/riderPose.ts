@@ -376,10 +376,14 @@ export const ragdollParts = (
     },
   };
 
-  const bare = liftNeeded(parts, crash.groundY, f);
-  const dressed = Math.max(bare, crash.groundY - circlesBottom(headOutline, parts.head, f, HEAD_UNIT));
-  // eased in, as the last drawn pose stands on the bare head
-  return lifted(parts, lerp(dressed, bare, decay));
+  const lifts = (of: Parts): { bare: number; dressed: number } => {
+    const bare = liftNeeded(of, crash.groundY, f);
+    return { bare, dressed: Math.max(bare, crash.groundY - circlesBottom(headOutline, of.head, f, HEAD_UNIT)) };
+  };
+  const { bare, dressed } = lifts(parts);
+  // only what the last drawn pose lacks is eased in, as it stands on the bare head
+  const last = lifts(from);
+  return lifted(parts, Math.max(bare, dressed - (last.dressed - last.bare) * decay));
 };
 
 /** dp from the track start up to the top of the helmet, or of a taller hat (`headTop`, in rider radii), of the rider on the deck. */
