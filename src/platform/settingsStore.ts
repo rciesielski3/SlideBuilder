@@ -16,7 +16,6 @@ export const DEFAULT_SETTINGS: Settings = { sound: true, vibration: true };
 export interface SettingsStore {
   load(): Promise<Settings>;
   save(patch: Partial<Settings>): Promise<void>;
-  loadLocale(): Promise<Locale | undefined>;
   saveLocale(locale: Locale): Promise<void>;
 }
 
@@ -63,7 +62,6 @@ export const createSettingsStore = (preferences: PreferencesLike = Preferences):
   return {
     load,
     save,
-    loadLocale: async () => (await load()).locale,
     saveLocale: (locale) => save({ locale }),
   };
 };

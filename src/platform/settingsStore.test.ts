@@ -42,7 +42,7 @@ describe('settings store', () => {
   it('returns the saved language after a restart', async () => {
     const preferences = fakePreferences();
     await createSettingsStore(preferences).saveLocale('en');
-    expect(await createSettingsStore(preferences).loadLocale()).toBe('en');
+    expect(await createSettingsStore(preferences).load()).toEqual({ ...DEFAULT_SETTINGS, locale: 'en' });
   });
 
   it('keeps settings apart from progress, so a reset cannot touch them', async () => {
@@ -57,7 +57,7 @@ describe('settings store', () => {
     async (stored) => {
       const preferences = fakePreferences(stored);
       const set = vi.spyOn(preferences, 'set');
-      expect(await createSettingsStore(preferences).loadLocale()).toBeUndefined();
+      expect((await createSettingsStore(preferences).load()).locale).toBeUndefined();
       expect(set).not.toHaveBeenCalled();
     },
   );
@@ -162,15 +162,9 @@ describe('settings store', () => {
       get: () => Promise.reject(new Error('get')),
       set: () => Promise.reject(new Error('set')),
     });
-    expect(await store.loadLocale()).toBeUndefined();
     expect(await store.load()).toEqual(DEFAULT_SETTINGS);
     await expect(store.saveLocale('en')).resolves.toBeUndefined();
     await expect(store.save({ sound: false })).resolves.toBeUndefined();
-    expect(warned.mock.calls).toEqual([
-      ['settings read failed'],
-      ['settings read failed'],
-      ['settings save failed'],
-      ['settings save failed'],
-    ]);
+    expect(warned.mock.calls).toEqual([['settings read failed'], ['settings save failed'], ['settings save failed']]);
   });
 });
