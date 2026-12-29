@@ -230,7 +230,7 @@ describe('a page that is not shown', () => {
   });
 });
 
-describe.each(SCREENS)('the world map with the three worlds and the new-world card on $name', ({ size, insets }) => {
+describe.each(SCREENS)('the world map with the four worlds and the new-world card on $name', ({ size, insets }) => {
   const pages = mapPageCount(mapCardCount(WORLDS, TEASER));
   const items = Array.from(
     { length: pages },
@@ -238,9 +238,9 @@ describe.each(SCREENS)('the world map with the three worlds and the new-world ca
   ).flat();
   const cards = items.filter(isCard);
 
-  it('shows four cards on two pages, the last one the new-world card', () => {
+  it('shows five cards on two pages, the rainbow and the new-world card on the second', () => {
     expect(pages).toBe(2);
-    expect(cards.map((c) => c.id)).toEqual(['world:w1', 'world:w2', 'world:w3', 'soon']);
+    expect(cards.map((c) => c.id)).toEqual(['world:w1', 'world:w2', 'world:w3', 'world:w4', 'soon']);
   });
 
   it('writes the names in 15 or 20 dp and "Coming soon" on one line', () => {
@@ -250,7 +250,7 @@ describe.each(SCREENS)('the world map with the three worlds and the new-world ca
     expect(card?.texts[0]?.size).toBe((card?.rect.width ?? 0) >= 160 ? 20 : 15);
   });
 
-  it('makes only the three worlds tappable', () => {
-    expect(cards.map((c) => c.event !== undefined)).toEqual([true, true, true, false]);
+  it('makes only the four worlds tappable', () => {
+    expect(cards.map((c) => c.event !== undefined)).toEqual([true, true, true, true, false]);
   });
 });

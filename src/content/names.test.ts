@@ -26,4 +26,15 @@ describe('localised names', () => {
   ])('names reward %s in both languages', (id) => {
     complete(REWARD_NAMES[id]);
   });
+
+  it.each(['pl', 'en'] as const)('gives no two levels of any world the same %s name', (lang) => {
+    const names = WORLDS.flatMap((world) => world.levels.map((level) => LEVEL_NAMES[level.id]?.[lang] ?? ''));
+    expect(names.filter((name, i) => names.indexOf(name) !== i)).toEqual([]);
+  });
+
+  it('names the ninth level of the rainbow Cloud Landing in both languages', () => {
+    const level = WORLDS.find((world) => world.id === 'w4')?.levels[8];
+    expect(level?.id).toBe('w4-l09');
+    expect(LEVEL_NAMES['w4-l09']).toEqual({ pl: 'Lądowanie na chmurze', en: 'Cloud Landing' });
+  });
 });

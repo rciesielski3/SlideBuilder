@@ -214,14 +214,14 @@ describe('the key shop after the playground and the park', () => {
       .flatMap((w) => w.levels)
       .reduce((progress, level) => recordResult(progress, level, 3, 900).progress, load(STORED({}, {})));
 
-  it('shows every key thing and every trophy that a loaded world gives, and hides the rainbow things', () => {
+  it('shows every key thing and every trophy that a loaded world gives', () => {
     const visible = visibleSkins(CATALOGUE, WORLDS);
-    expect(visible).toHaveLength(CATALOGUE.skins.length - 3);
-    expect(visible.filter((s) => s.key === true)).toHaveLength(7);
-    expect(visible.filter((s) => s.key !== true && s.free !== true)).toHaveLength(3);
+    expect(visible).toHaveLength(CATALOGUE.skins.length);
+    expect(visible.filter((s) => s.key === true)).toHaveLength(9);
+    expect(visible.filter((s) => s.key !== true && s.free !== true)).toHaveLength(4);
   });
 
-  it('still sells keys_3 to a player without keys until the first winter reward', () => {
+  it('still sells keys_3 to a player without keys until winter has given its things', () => {
     const p = finished(WORLDS);
     expect(p.rewards).toEqual([
       'skin:cap',
@@ -232,13 +232,12 @@ describe('the key shop after the playground and the park', () => {
       'skin:explorer-jacket',
     ]);
     const before = packOffers(p, CATALOGUE, WORLDS);
-    expect(before.itemsLeft).toBe(3);
+    expect(before.itemsLeft).toBe(5);
     expect(before.offers.keys_3.state).toBe('available');
     expect(before.offers.keys_all.state).toBe('available');
     const winter = WORLDS[2]?.levels ?? [];
-    const first = winter[2];
-    if (!first) throw new Error('no winter level');
-    const after = packOffers(recordResult(p, first, 1, 700).progress, CATALOGUE, WORLDS);
+    const earned = winter.reduce((progress, level) => recordResult(progress, level, 1, 700).progress, p);
+    const after = packOffers(earned, CATALOGUE, WORLDS);
     expect(after.offers.keys_3).toEqual({ state: 'blocked', reason: 'tooFew' });
     expect(after.offers.keys_1.state).toBe('available');
   });
@@ -268,5 +267,46 @@ describe('opening winter', () => {
     expect(nextLevel(WORLDS, { worldId: 'w2', levelIndex: 9 }, p)).toBeUndefined();
     expect(isLevelUnlocked(WORLDS, 'w3', 0, p)).toBe(true);
     expect(isLevelUnlocked(WORLDS, 'w3', 1, p)).toBe(false);
+  });
+});
+
+describe('a 1.3.1 player with the winter played', () => {
+  const rewards = [...ALL_OLD, 'skin:pompom-hat', 'skin:ski-jacket'];
+  const save = STORED(threeStars([...ids('w1'), ...ids('w2'), ...ids('w3')]), {
+    rewards,
+    look: { head: 'pompom-hat', top: 'explorer-jacket', hair: 'bald', hairColor: 'red' },
+    keyUnlocked: ['skin:emo'],
+    packs: ['keys_all'],
+  });
+
+  it('loses no star, thing, look or key', () => {
+    const p = load(save);
+    expect(Object.keys(p.levels)).toHaveLength(30);
+    expect(Object.values(p.levels).every((level) => level.stars === 3)).toBe(true);
+    expect(p.rewards).toEqual(rewards);
+    expect(p.keyUnlocked).toEqual(['skin:emo']);
+    expect(p.packs).toEqual(['keys_all']);
+    expect(resolveLook(p, CATALOGUE, WORLDS)).toEqual({
+      head: 'pompom-hat',
+      top: 'explorer-jacket',
+      hair: 'bald',
+      hairColor: 'red',
+    });
+    unchanged(p);
+  });
+
+  it('has the rainbow open with keys_all owning the two key things of it but not the top hat', () => {
+    const p = load(save);
+    expect(isWorldUnlocked(WORLDS, 'w4', p)).toBe(true);
+    expect(ownsSkin(p, CATALOGUE, 'propeller-cap')).toBe(true);
+    expect(ownsSkin(p, CATALOGUE, 'hawaiian-shirt')).toBe(true);
+    expect(ownsSkin(p, CATALOGUE, 'top-hat')).toBe(false);
+  });
+
+  it('has the first level of the rainbow open and the second one closed', () => {
+    const p = load(save);
+    expect(nextLevel(WORLDS, { worldId: 'w3', levelIndex: 9 }, p)).toBeUndefined();
+    expect(isLevelUnlocked(WORLDS, 'w4', 0, p)).toBe(true);
+    expect(isLevelUnlocked(WORLDS, 'w4', 1, p)).toBe(false);
   });
 });

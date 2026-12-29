@@ -18,6 +18,7 @@ pnpm dev          # http://localhost:5173
 pnpm verify       # the quality gate
 pnpm sim:report   # random-track outcome, score and dismount stats, args: [seed] [count]
 pnpm levels:report   # full enumeration of legal tracks per level: star shares, thresholds, reference, random share = mean 3-star share over lengths 1..budget; args: [level id...] [--suggest]
+pnpm exec jiti scripts/w3-three-star-tracks.ts   # stored 3-star tracks of a world (also w1, w2) in src/content/fixtures; the check that later worlds do not repeat them reads these
 pnpm exec playwright install chromium && pnpm test:e2e
 pnpm measure:crash # crash computation time, needs the Chromium above; --device for a phone, see Android
 ```
