@@ -211,24 +211,15 @@ describe('the neck smoothing', () => {
   });
 });
 
-// what the head paints with a hat and a hairdo on, taken layer by layer, as a test cannot read what is clipped
-const paintedHead = (head: string, hair: string): readonly Spot[] => {
+// what the head paints of itself and the hat
+const paintedHead = (head: string): readonly Spot[] => {
   const hat = HATS[head];
-  const hairdo = HAIRDOS[hair];
-  if (!hat || !hairdo) throw new Error('unknown look');
-  const behind = hat.open === true ? hairdo.back : (hairdo.tucked ?? hairdo.back);
-  const crown = hat.open === true ? hairdo.top : hairdo.fringe;
-  const hairSpots = paintedSpots((ctx) => {
-    roundEnds(ctx);
-    behind?.(ctx, 0);
-    crown?.(ctx, 0);
-  }).filter(({ y }) => y >= (hat.brim ?? Number.NEGATIVE_INFINITY));
-  const rest = paintedSpots((ctx) => {
+  if (!hat) throw new Error('unknown hat');
+  return paintedSpots((ctx) => {
     roundEnds(ctx);
     oval(ctx, 0, 0, 100, 100, outlined(0, HEAD_OUTLINE));
     hat.paint(ctx);
   });
-  return [...hairSpots, ...rest];
 };
 
 // how far below its middle a head turned by `angle` reaches, from shapes with y down
@@ -236,39 +227,66 @@ const depth = (spots: readonly (readonly [number, number, number])[], angle: num
   Math.max(...spots.map(([x, y, r]) => y * Math.cos(angle) - x * Math.sin(angle) + r));
 
 describe('the head on the ground', () => {
-  const looks = Object.keys(HATS).flatMap((head) => Object.keys(HAIRDOS).map((hair) => ({ head, hair })));
-
-  it.each(looks)('is outlined as far as it is painted with $head and $hair', ({ head, hair }) => {
-    const painted = paintedHead(head, hair).map(({ x, y, r }) => [x, y, r] as const);
-    const outline: readonly Circle[] = headOutline({ ...DEFAULT_LOOK, head, hair });
+  it.each(Object.keys(HATS))('is outlined as far as the face and %s are painted', (head) => {
+    const painted = paintedHead(head).map(({ x, y, r }) => [x, y, r] as const);
+    const outline: readonly Circle[] = headOutline({ ...DEFAULT_LOOK, head });
     for (let degrees = 0; degrees < 360; degrees += 3) {
       const off = depth(outline, degrees * RAD) - depth(painted, degrees * RAD);
       expect(Math.abs(off), `at ${String(degrees)}`).toBeLessThanOrEqual(22);
     }
   });
 
-  it.each([
-    { head: 'top-hat', hair: 'long' },
-    { head: 'helmet', hair: 'ponytail' },
-    { head: 'propeller-cap', hair: 'ponytail' },
-    { head: 'crown', hair: 'long' },
-  ])('keeps $head with $hair out of the ground all through the fall, without a jump into the crash', (look) => {
-    const outline = headOutline({ ...DEFAULT_LOOK, ...look });
-    const f = riderRadius(SCALE) / SCALE;
-    for (const { id, ride, crash, input } of sample) {
-      const dressedInput = { ...input, headOutline: outline };
-      const at = (of: RideFigure, t: number): Parts => {
-        const figure = figureAt(of, playbackAt(ride, crash, t), t, 0, SCALE);
-        if (figure.kind !== 'ragdoll') throw new Error('not a ragdoll');
-        return figure.parts;
-      };
-      expect(at(dressedInput, ride.time), id).toEqual(at(input, ride.time));
-      for (const t of [...crash.frames.map((frame) => ride.time + frame.t), Number.POSITIVE_INFINITY]) {
-        const { head } = at(dressedInput, t);
-        const lowest = head.y - depth(outline, head.angle) * HEAD_UNIT * f;
-        // one dp, for what the blend still holds back
-        expect(lowest, `${id} at ${String(t)}`).toBeGreaterThanOrEqual(crash.groundY - 1 / SCALE);
+  it.each(['top-hat', 'helmet', 'propeller-cap', 'crown'])(
+    'keeps the face and %s out of the ground all through the fall, without a jump into the crash',
+    (head) => {
+      const outline = headOutline({ ...DEFAULT_LOOK, head });
+      const f = riderRadius(SCALE) / SCALE;
+      for (const { id, ride, crash, input } of sample) {
+        const dressedInput = { ...input, headOutline: outline };
+        const at = (of: RideFigure, t: number): Parts => {
+          const figure = figureAt(of, playbackAt(ride, crash, t), t, 0, SCALE);
+          if (figure.kind !== 'ragdoll') throw new Error('not a ragdoll');
+          return figure.parts;
+        };
+        expect(at(dressedInput, ride.time), id).toEqual(at(input, ride.time));
+        for (const t of [...crash.frames.map((frame) => ride.time + frame.t), Number.POSITIVE_INFINITY]) {
+          const { head } = at(dressedInput, t);
+          const lowest = head.y - depth(outline, head.angle) * HEAD_UNIT * f;
+          // one dp, for what the blend still holds back
+          expect(lowest, `${id} at ${String(t)}`).toBeGreaterThanOrEqual(crash.groundY - 1 / SCALE);
+        }
       }
+    },
+  );
+});
+
+const sandFall = (): Crashed => {
+  const world = WORLDS.find(({ id }) => id === 'w1');
+  const level = world?.levels.find(({ id }) => id === 'w1-l04');
+  if (!world || !level) throw new Error('no level');
+  const { params, start } = levelContext(world, level);
+  const nodes = buildTrack({ ...start, pieces: ['straight', 'straight', 'curve-up', 'bump'] });
+  const ride = simulateRide(nodes, params);
+  const crash = simulateRagdoll(nodes, ride, undefined, params);
+  if (!crash) throw new Error('no crash');
+  return { id: 'w1-l04', ride, crash, input: { ride, crash, motion: rideMotion(ride), groundY: crash.groundY } };
+};
+
+describe('hair and the ground', () => {
+  const falls = [sandFall(), ...sample.filter((_, i) => i % CRASHES_PER_WORLD === 0)];
+
+  it.each(Object.keys(HATS))('never changes how high the body lies, with %s on the head', (head) => {
+    for (const { id, ride, crash, input } of falls) {
+      const heights = (hair: string): number[] => {
+        const dressedInput = { ...input, headOutline: headOutline({ ...DEFAULT_LOOK, head, hair }) };
+        const playback = playbackAt(ride, crash, Number.POSITIVE_INFINITY);
+        const last = figureAt(dressedInput, playback, Number.POSITIVE_INFINITY, 0, SCALE);
+        if (last.kind !== 'ragdoll') throw new Error('not a ragdoll');
+        const found = { id, ride, crash, input: dressedInput };
+        return [...crash.frames.map((_, i) => crashParts(found, i).torso.y), last.parts.torso.y];
+      };
+      const bald = heights('bald');
+      for (const hair of Object.keys(HAIRDOS)) expect(heights(hair), `${id} ${hair}`).toEqual(bald);
     }
   });
 });
@@ -296,7 +314,7 @@ describe('a hat that hits the ground early in the blend', () => {
     const ride = simulateRide(nodes, params);
     const crash = simulateRagdoll(nodes, ride, undefined, params);
     if (!crash) throw new Error('no crash');
-    const outline = headOutline({ ...DEFAULT_LOOK, head: 'top-hat', hair: 'emo' });
+    const outline = headOutline({ ...DEFAULT_LOOK, head: 'top-hat' });
     const input = { ride, crash, motion: rideMotion(ride), groundY: crash.groundY, headOutline: outline };
     const f = riderRadius(scale) / scale;
     for (const frame of crash.frames) {

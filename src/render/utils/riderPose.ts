@@ -338,7 +338,7 @@ const headFromTorso = (neck: number): Point => {
 
 /**
  * `from` is the last drawn pose; the difference to the first crash frame dies out over about 0.25 s. `headOutline` is
- * what the hat and the hair add around the head, in head art units.
+ * the face and the hat, in head art units.
  */
 export const ragdollParts = (
   crash: Pick<Ragdoll, 'frames' | 'groundY'>,

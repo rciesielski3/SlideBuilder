@@ -304,11 +304,9 @@ const lookPicturesFor = (look: Look): LookPictures => {
 export const deckHeadTop = (look: Look): number =>
   Math.max(HELMET_TOP, -(pick(HATS, look.head, DEFAULT_LOOK.head).extent?.top ?? 0) * HEAD_UNIT);
 
-/** Circles around all that a look's head paints, in head art units; for resting it on the ground. */
+/** Circles around the face and the hat, in head art units, for resting them on the ground; hair may overlap it. */
 export const headOutline = (look: Look): readonly Circle[] => {
-  const { hat, hairdo } = dressed(look);
-  const hair = hat.open === true ? hairdo.outline : (hairdo.tuckedOutline ?? hairdo.outline);
-  return [[0, 0, FACE_RADIUS], ...(hat.outline ?? []), ...(hair ?? [])];
+  return [[0, 0, FACE_RADIUS], ...(pick(HATS, look.head, DEFAULT_LOOK.head).outline ?? [])];
 };
 
 export const lookKey = (look: Look): string => [look.head, look.top, look.hair, look.hairColor].join('|');
