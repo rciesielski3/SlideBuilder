@@ -3,13 +3,14 @@ import type { LevelDef } from '../core/levels';
 import type { PieceKind } from '../core/track';
 import w1Fixture from './fixtures/w1-three-star-tracks.json';
 import w2Fixture from './fixtures/w2-three-star-tracks.json';
+import w3Fixture from './fixtures/w3-three-star-tracks.json';
 import { starsOn } from './starsOn';
 import { WORLDS } from './worlds';
 
 const MAX_SHARED_SHARE = 0.1;
 
 const piecesOf = (track: string): PieceKind[] => track.split(',') as PieceKind[];
-const stored = { ...w1Fixture, ...w2Fixture } as Readonly<Record<string, readonly string[]>>;
+const stored = { ...w1Fixture, ...w2Fixture, ...w3Fixture } as Readonly<Record<string, readonly string[]>>;
 
 const pairs = WORLDS.flatMap((a) => WORLDS.filter((b) => b !== a).map((b) => ({ a, b })));
 
@@ -32,7 +33,7 @@ describe('levels of different worlds make different demands', () => {
     }
   });
 
-  // regenerate with: pnpm exec jiti scripts/w1-three-star-tracks.ts and scripts/w2-three-star-tracks.ts (up to 100 distinct tracks per level; the smallest levels have fewer)
+  // regenerate with: pnpm exec jiti scripts/w1-three-star-tracks.ts, scripts/w2-three-star-tracks.ts and scripts/w3-three-star-tracks.ts (up to 100 distinct tracks per level; the smallest levels have fewer)
   const earlierPairs = pairs.filter(({ a, b }) => a.order < b.order && stored[a.levels[0]?.id ?? ''] !== undefined);
   const tracksOf = (level: LevelDef): PieceKind[][] => (stored[level.id] ?? []).map(piecesOf);
 

@@ -25,35 +25,40 @@ describe('how the worlds hand out the things', () => {
     ]);
   });
 
-  it('has no other reward than the ten of the table', () => {
-    expect(WORLDS.map((w) => w.id)).toEqual(['w1', 'w2', 'w3']);
-    expect(WORLDS.flatMap((w) => w.levels.filter((l) => l.reward)).length).toBe(10);
+  it('gives the rainbow a propeller cap, a Hawaiian shirt and the top hat for three stars', () => {
+    expect(table('w4')).toEqual(['L4 propeller-cap complete', 'L8 hawaiian-shirt complete', 'L10 top-hat threeStars']);
+  });
+
+  it('has no other reward than the thirteen of the table', () => {
+    expect(WORLDS.map((w) => w.id)).toEqual(['w1', 'w2', 'w3', 'w4']);
+    expect(WORLDS.flatMap((w) => w.levels.filter((l) => l.reward)).length).toBe(13);
     expect(
       WORLDS.flatMap((w) => w.levels.flatMap((l) => (l.reward && l.reward.kind !== 'skin' ? [l.id] : []))),
     ).toEqual([]);
   });
 
-  it('has exactly three trophies, one per world, that need three stars', () => {
+  it('has exactly four trophies, one per world, that need three stars', () => {
     const trophies = WORLDS.flatMap((w) => w.levels.flatMap((l) => (l.reward?.when === 'threeStars' ? [l.id] : [])));
-    expect(trophies).toEqual(['w1-l10', 'w2-l10', 'w3-l10']);
+    expect(trophies).toEqual(['w1-l10', 'w2-l10', 'w3-l10', 'w4-l10']);
   });
 
-  it('lets the key pack open exactly the things that levels give for finishing, and the rainbow things that no level gives yet', () => {
+  it('lets the key pack open exactly the things that levels give for finishing', () => {
     const finished = WORLDS.flatMap((w) =>
       w.levels.flatMap((l) => (l.reward?.when === 'complete' ? [l.reward.id] : [])),
     );
     const keyed = CATALOGUE.skins.filter((s) => s.key === true).map((s) => s.id);
-    expect(finished).toHaveLength(7);
-    expect([...keyed].sort()).toEqual([...finished, 'propeller-cap', 'hawaiian-shirt'].sort());
+    expect(finished).toHaveLength(9);
+    expect([...keyed].sort()).toEqual([...finished].sort());
   });
 });
 
 describe('when the worlds open', () => {
-  it('opens winter at 36 stars, the park at 16 and the playground at once', () => {
+  it('opens the rainbow at 54 stars, winter at 36, the park at 16 and the playground at once', () => {
     expect(WORLDS.map((w) => [w.id, w.unlock.minStars])).toEqual([
       ['w1', 0],
       ['w2', 16],
       ['w3', 36],
+      ['w4', 54],
     ]);
   });
 });

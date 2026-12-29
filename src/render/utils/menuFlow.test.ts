@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { WORLDS } from '../../content/worlds';
 import { freshProgress, type Progress, type WorldDef } from '../../core';
 import { syntheticCatalogue, TEST_WORLD } from '../testFixtures';
 import {
@@ -114,6 +115,30 @@ describe('menu flow back table', () => {
       seen.push(state.screen);
     }
     expect(seen).toEqual(['levelSelect', 'worldMap', 'home']);
+  });
+});
+
+describe('menu flow after the last level of the winter', () => {
+  const lastWinter: MenuState = { screen: 'level', ref: { worldId: 'w3', levelIndex: 9 } };
+  const stars = (count: number): Progress => ({
+    ...fresh,
+    levels: Object.fromEntries(
+      WORLDS.slice(0, 3)
+        .flatMap((w) => w.levels)
+        .map((level, i) => [
+          level.id,
+          { stars: Math.max(0, Math.min(3, count - i * 3)) as 0 | 1 | 2 | 3, bestScore: 0, attempts: 1 },
+        ]),
+    ),
+  });
+  const next = (progress: Progress): MenuState => reduceMenu(lastWinter, { type: 'nextWorld' }, WORLDS, progress, YEAR);
+
+  it('opens the level select of the rainbow when it is unlocked', () => {
+    expect(next(stars(54))).toEqual({ screen: 'levelSelect', worldId: 'w4' });
+  });
+
+  it('returns to the world map while the rainbow is still locked', () => {
+    expect(next(stars(53))).toEqual({ screen: 'worldMap', page: 0 });
   });
 });
 

@@ -7,6 +7,7 @@ export const WORLD_NAMES: Readonly<Record<string, LocalizedName>> = {
   w1: { pl: 'Plac zabaw', en: 'Playground' },
   w2: { pl: 'Park', en: 'Park' },
   w3: { pl: 'Zima', en: 'Winter' },
+  w4: { pl: 'Tęcza', en: 'Rainbow' },
 };
 
 export const LEVEL_NAMES: Readonly<Record<string, LocalizedName>> = {
@@ -40,6 +41,16 @@ export const LEVEL_NAMES: Readonly<Record<string, LocalizedName>> = {
   'w3-l08': { pl: 'Zimowy slalom', en: 'Winter Slalom' },
   'w3-l09': { pl: 'Lodowy ekspres', en: 'Ice Express' },
   'w3-l10': { pl: 'Śnieżny szczyt', en: 'Snowy Peak' },
+  'w4-l01': { pl: 'Tęczowy start', en: 'Rainbow Start' },
+  'w4-l02': { pl: 'Pierwsza chmurka', en: 'First Little Cloud' },
+  'w4-l03': { pl: 'Tęczowy sprint', en: 'Rainbow Sprint' },
+  'w4-l04': { pl: 'Dwie chmurki', en: 'Two Little Clouds' },
+  'w4-l05': { pl: 'Podmuch', en: 'Gust' },
+  'w4-l06': { pl: 'Hop bez garbu', en: 'Hop Without a Hump' },
+  'w4-l07': { pl: 'Pędzący obłok', en: 'Racing Cloud' },
+  'w4-l08': { pl: 'Trzy chmurki', en: 'Three Little Clouds' },
+  'w4-l09': { pl: 'Lądowanie na chmurze', en: 'Cloud Landing' },
+  'w4-l10': { pl: 'Cztery chmurki', en: 'Four Little Clouds' },
 };
 
 export const REWARD_NAMES: Readonly<Record<string, LocalizedName>> = {
@@ -53,4 +64,7 @@ export const REWARD_NAMES: Readonly<Record<string, LocalizedName>> = {
   'explorer-jacket': { pl: 'Kurtka odkrywcy', en: 'Explorer Jacket' },
   'pompom-hat': { pl: 'Czapka z pomponem', en: 'Pom-Pom Hat' },
   'ski-jacket': { pl: 'Kurtka narciarska', en: 'Ski Jacket' },
+  'propeller-cap': { pl: 'Czapka ze śmigiełkiem', en: 'Propeller Cap' },
+  'hawaiian-shirt': { pl: 'Koszulka hawajska', en: 'Hawaiian Shirt' },
+  'top-hat': { pl: 'Cylinder', en: 'Top Hat' },
 };

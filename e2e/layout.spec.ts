@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import w1Json from '../src/content/worlds/w1.json' with { type: 'json' };
 import w2Json from '../src/content/worlds/w2.json' with { type: 'json' };
 import w3Json from '../src/content/worlds/w3.json' with { type: 'json' };
+import w4Json from '../src/content/worlds/w4.json' with { type: 'json' };
 import { MAX_PIECES } from '../src/core/draft';
 import type { Outcome } from '../src/core';
 import { parseWorld } from '../src/core/levels';
@@ -66,7 +67,7 @@ const wideVariants = [
   { name: '844x390 notched', size: { width: 844, height: 390 }, insets: { top: 24, right: 0, bottom: 16, left: 48 } },
 ];
 const screenVariants = [...variants, ...wideVariants];
-const allWorlds = [parseWorld(w1Json), parseWorld(w2Json), parseWorld(w3Json)];
+const allWorlds = [parseWorld(w1Json), parseWorld(w2Json), parseWorld(w3Json), parseWorld(w4Json)];
 const levels = allWorlds.flatMap((world) => world.levels);
 const goals = levels.flatMap((level) => level.stars);
 const LINE_HEIGHT = 1.35;
@@ -299,7 +300,7 @@ test.describe('result banners', () => {
 });
 
 const world1 = parseWorld(w1Json);
-// the three worlds of the store build, plus the new-world card
+// the four worlds of the store build, plus the new-world card
 const menuWorlds = allWorlds;
 const fullWorld1 = {
   ...freshProgress(),

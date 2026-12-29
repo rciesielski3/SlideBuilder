@@ -26,4 +26,9 @@ describe('localised names', () => {
   ])('names reward %s in both languages', (id) => {
     complete(REWARD_NAMES[id]);
   });
+
+  it.each(['pl', 'en'] as const)('gives no two levels of any world the same %s name', (lang) => {
+    const names = WORLDS.flatMap((world) => world.levels.map((level) => LEVEL_NAMES[level.id]?.[lang] ?? ''));
+    expect(names.filter((name, i) => names.indexOf(name) !== i)).toEqual([]);
+  });
 });

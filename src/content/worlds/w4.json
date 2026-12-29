@@ -1,0 +1,375 @@
+{
+  "schemaVersion": 1,
+  "id": "w4",
+  "order": 4,
+  "name": "Tęcza",
+  "theme": "rainbow",
+  "pieces": [
+    "straight",
+    "curve-down",
+    "curve-up",
+    "bump"
+  ],
+  "physics": {
+    "gravityScale": 0.5
+  },
+  "unlock": {
+    "minStars": 54
+  },
+  "levels": [
+    {
+      "id": "w4-l01",
+      "name": "Tęczowy start",
+      "budget": 4,
+      "start": {
+        "startHeadingDeg": -10,
+        "startSpeed": 4
+      },
+      "stars": [
+        {
+          "type": "finish"
+        },
+        {
+          "type": "maxTime",
+          "value": 2.6
+        },
+        {
+          "type": "minScore",
+          "value": 320
+        }
+      ],
+      "reference": [
+        "curve-down",
+        "bump",
+        "curve-down",
+        "straight"
+      ]
+    },
+    {
+      "id": "w4-l02",
+      "name": "Pierwsza chmurka",
+      "budget": 4,
+      "start": {
+        "startHeadingDeg": -10,
+        "startSpeed": 4
+      },
+      "pieces": [
+        "straight",
+        "curve-up",
+        "bump"
+      ],
+      "stars": [
+        {
+          "type": "finish"
+        },
+        {
+          "type": "minHops",
+          "value": 1
+        },
+        {
+          "type": "minScore",
+          "value": 545
+        }
+      ],
+      "reference": [
+        "bump",
+        "bump",
+        "curve-up",
+        "bump"
+      ]
+    },
+    {
+      "id": "w4-l03",
+      "name": "Tęczowy sprint",
+      "budget": 6,
+      "start": {
+        "startHeadingDeg": -10,
+        "startSpeed": 4
+      },
+      "stars": [
+        {
+          "type": "finish"
+        },
+        {
+          "type": "maxTime",
+          "value": 4.3
+        },
+        {
+          "type": "minScore",
+          "value": 585
+        }
+      ],
+      "reference": [
+        "bump",
+        "bump",
+        "curve-down",
+        "bump",
+        "curve-down",
+        "straight"
+      ]
+    },
+    {
+      "id": "w4-l04",
+      "name": "Dwie chmurki",
+      "budget": 8,
+      "start": {
+        "startHeadingDeg": -10,
+        "startSpeed": 4
+      },
+      "pieces": [
+        "curve-down",
+        "curve-up",
+        "bump"
+      ],
+      "stars": [
+        {
+          "type": "finish"
+        },
+        {
+          "type": "minHops",
+          "value": 2
+        },
+        {
+          "type": "minScore",
+          "value": 795
+        }
+      ],
+      "reference": [
+        "bump",
+        "bump",
+        "curve-down",
+        "curve-up",
+        "bump",
+        "curve-down",
+        "bump",
+        "bump"
+      ],
+      "reward": {
+        "kind": "skin",
+        "id": "propeller-cap",
+        "when": "complete"
+      }
+    },
+    {
+      "id": "w4-l05",
+      "name": "Podmuch",
+      "budget": 9,
+      "start": {
+        "startHeadingDeg": -10,
+        "startSpeed": 4
+      },
+      "stars": [
+        {
+          "type": "finish"
+        },
+        {
+          "type": "minTopSpeed",
+          "value": 5.5
+        },
+        {
+          "type": "minScore",
+          "value": 845
+        }
+      ],
+      "reference": [
+        "bump",
+        "bump",
+        "straight",
+        "bump",
+        "straight",
+        "bump",
+        "curve-down",
+        "bump",
+        "bump"
+      ]
+    },
+    {
+      "id": "w4-l06",
+      "name": "Hop bez garbu",
+      "budget": 9,
+      "start": {
+        "startHeadingDeg": -10,
+        "startSpeed": 4
+      },
+      "pieces": [
+        "straight",
+        "curve-down",
+        "curve-up"
+      ],
+      "stars": [
+        {
+          "type": "finish"
+        },
+        {
+          "type": "minHops",
+          "value": 1
+        },
+        {
+          "type": "minScore",
+          "value": 680
+        }
+      ],
+      "reference": [
+        "curve-down",
+        "straight",
+        "curve-down",
+        "curve-up",
+        "curve-down",
+        "curve-down",
+        "curve-down",
+        "curve-up",
+        "curve-up"
+      ]
+    },
+    {
+      "id": "w4-l07",
+      "name": "Pędzący obłok",
+      "budget": 10,
+      "start": {
+        "startHeadingDeg": -10,
+        "startSpeed": 4
+      },
+      "stars": [
+        {
+          "type": "finish"
+        },
+        {
+          "type": "minTopSpeed",
+          "value": 5.7
+        },
+        {
+          "type": "minScore",
+          "value": 950
+        }
+      ],
+      "reference": [
+        "bump",
+        "curve-down",
+        "bump",
+        "curve-up",
+        "bump",
+        "bump",
+        "bump",
+        "curve-down",
+        "bump",
+        "bump"
+      ]
+    },
+    {
+      "id": "w4-l08",
+      "name": "Trzy chmurki",
+      "budget": 11,
+      "start": {
+        "startHeadingDeg": -10,
+        "startSpeed": 4
+      },
+      "stars": [
+        {
+          "type": "finish"
+        },
+        {
+          "type": "minHops",
+          "value": 3
+        },
+        {
+          "type": "minScore",
+          "value": 1070
+        }
+      ],
+      "reference": [
+        "bump",
+        "bump",
+        "straight",
+        "bump",
+        "straight",
+        "bump",
+        "curve-down",
+        "bump",
+        "straight",
+        "bump",
+        "bump"
+      ],
+      "reward": {
+        "kind": "skin",
+        "id": "hawaiian-shirt",
+        "when": "complete"
+      }
+    },
+    {
+      "id": "w4-l09",
+      "name": "Lądowanie na chmurze",
+      "budget": 12,
+      "start": {
+        "startHeadingDeg": -10,
+        "startSpeed": 4
+      },
+      "stars": [
+        {
+          "type": "finish"
+        },
+        {
+          "type": "landOnFeet"
+        },
+        {
+          "type": "minScore",
+          "value": 1135
+        }
+      ],
+      "reference": [
+        "bump",
+        "curve-down",
+        "bump",
+        "curve-up",
+        "bump",
+        "bump",
+        "bump",
+        "curve-down",
+        "bump",
+        "straight",
+        "bump",
+        "bump"
+      ]
+    },
+    {
+      "id": "w4-l10",
+      "name": "Cztery chmurki",
+      "budget": 12,
+      "start": {
+        "startHeadingDeg": -10,
+        "startSpeed": 4
+      },
+      "stars": [
+        {
+          "type": "finish"
+        },
+        {
+          "type": "minHops",
+          "value": 4
+        },
+        {
+          "type": "minScore",
+          "value": 1190
+        }
+      ],
+      "reference": [
+        "curve-down",
+        "bump",
+        "curve-up",
+        "bump",
+        "curve-down",
+        "bump",
+        "curve-down",
+        "bump",
+        "bump",
+        "bump",
+        "bump",
+        "bump"
+      ],
+      "reward": {
+        "kind": "skin",
+        "id": "top-hat",
+        "when": "threeStars"
+      }
+    }
+  ]
+}

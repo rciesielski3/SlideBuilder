@@ -25,10 +25,9 @@ describe('the pages of the look screen', () => {
     expect(shownSkins(hidden, worlds, 'head').map((s) => s.id)).not.toContain('later');
   });
 
-  it('lists none of the rainbow things in the real wardrobe, even for a player who owns every key', () => {
+  it('lists the rainbow things in the real wardrobe', () => {
     const listed = (['head', 'top'] as const).flatMap((tab) => shownSkins(CATALOGUE, WORLDS, tab).map((s) => s.id));
-    for (const id of ['propeller-cap', 'hawaiian-shirt', 'top-hat']) expect(listed, id).not.toContain(id);
-    expect(listed).toContain('pompom-hat');
+    for (const id of ['propeller-cap', 'hawaiian-shirt', 'top-hat', 'pompom-hat']) expect(listed, id).toContain(id);
   });
 
   it('holds six things on a page of head or top and five of hair', () => {
