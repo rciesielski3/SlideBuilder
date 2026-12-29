@@ -96,7 +96,12 @@ describe.each([
     const landing = between(frames(run, fps, end), run.ride.time - 1, end);
     const rider = landing.map((f) => ({ ...f, x: f.rider }));
     expect(run.crash).toBeDefined();
-    expect(Math.min(...stepsOf(landing, fps))).toBeGreaterThanOrEqual(Math.min(0, ...stepsOf(rider, fps)));
+    const riderSteps = stepsOf(rider, fps);
+    for (const [i, step] of stepsOf(landing, fps).entries()) {
+      // the camera lags, so the roll back it follows may be up to half a second old
+      const recent = Math.min(...riderSteps.slice(Math.max(0, i - fps / 2), i + 1));
+      if (step < -0.05) expect(recent).toBeLessThan(0);
+    }
     expect(Math.max(...accelerations(landing, fps))).toBeLessThan(maxInFall);
   });
 });

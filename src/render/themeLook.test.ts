@@ -4,7 +4,7 @@ import themesJson from '../content/themes.json';
 import { buildTrack, groundYOf, offsetRight, TRACK_START, type PieceKind, type TrackNode } from '../core';
 import { drawButtons, drawCountPill, type TrackColours } from './drawHud';
 import { paintPlane, paintSkyArch, paintTower, paintTrackBack, paintTrackFront, type Paint } from './paintBackdrop';
-import { BARRIERS, HORIZONS } from './paintScenery';
+import { HORIZONS } from './paintScenery';
 import { recordCalls } from './testFixtures';
 import { PALETTE } from './theme';
 import { faded } from './ui/face';
@@ -249,13 +249,7 @@ describe('a cloud floor', () => {
 describe.each([
   ['far bank of the horizon', 'farHills', plane(striped, 'farHills')],
   ['near bank of the horizon', 'nearHills', plane(striped, 'nearHills')],
-  [
-    'cloud bank instead of a fence',
-    'fence',
-    calls((ctx) => {
-      BARRIERS.cloudbank(ctx, striped, specOf('fence').periodDp, specOf('fence').heightDp);
-    }),
-  ],
+  ['cloud bank instead of a fence', 'fence', plane(striped, 'fence')],
 ] as const)('the %s', (_name, id, painted) => {
   const { periodDp: width, heightDp: height } = specOf(id);
   const puffs = only(painted, 'arc').map((c) => c.args);
