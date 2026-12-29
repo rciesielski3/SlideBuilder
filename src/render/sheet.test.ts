@@ -2,7 +2,15 @@ import { describe, expect, it, vi } from 'vitest';
 import type * as Phaser from 'phaser';
 import { Sheet } from './sheet';
 
-const fakeScene = (): { scene: Phaser.Scene; image: { visible: boolean; crop: unknown[] } } => {
+const fakeScene = (
+  webgl = true,
+): {
+  scene: Phaser.Scene;
+  image: { visible: boolean; crop: unknown[] };
+  calls: string[];
+  resize: (width: number, height: number) => void;
+} => {
+  const calls: string[] = [];
   const image = {
     visible: true,
     crop: [] as unknown[],
@@ -21,19 +29,31 @@ const fakeScene = (): { scene: Phaser.Scene; image: { visible: boolean; crop: un
     destroy: vi.fn(),
   };
   const texture = {
+    width: 1688,
+    height: 780,
     camera: { setOrigin: (): object => texture.camera, setZoom: (): object => texture.camera },
-    setSize: vi.fn(),
+    setSize: (width: number, height: number): void => {
+      Object.assign(texture, { width, height });
+    },
     clear: (): object => texture,
     draw: (): object => texture,
-    render: (): object => texture,
+    render: (): object => {
+      calls.push('render');
+      return texture;
+    },
   };
+  const scale = { width: 1688, height: 780, zoom: 0.5 };
   const scene = {
     sys: { settings: { key: 'ride' } },
-    scale: { width: 1688, height: 780, zoom: 0.5 },
+    scale,
+    game: { renderer: webgl ? { gl: { flush: (): unknown => calls.push('flush') } } : {} },
     textures: { addDynamicTexture: (): object => texture, remove: vi.fn() },
     add: { image: (): object => image },
   };
-  return { scene: scene as unknown as Phaser.Scene, image };
+  const resize = (width: number, height: number): void => {
+    Object.assign(scale, { width, height });
+  };
+  return { scene: scene as unknown as Phaser.Scene, image, calls, resize };
 };
 
 describe('Sheet', () => {
@@ -64,6 +84,36 @@ describe('Sheet', () => {
     expect(image.visible).toBe(false);
     sheet.bake([]);
     expect(image.visible).toBe(true);
+  });
+
+  describe('flushing WebGL', () => {
+    it('flushes after the render that fills a new texture, and not when the same one is baked again', () => {
+      const { scene, calls } = fakeScene();
+      const sheet = new Sheet(scene, 'reward', 1);
+      sheet.bake([]);
+      expect(calls).toEqual(['render', 'flush']);
+      sheet.bake([]);
+      expect(calls).toEqual(['render', 'flush', 'render']);
+    });
+
+    it.each([
+      ['width', 1600, 780],
+      ['height', 1688, 720],
+    ])('flushes again when a new screen %s makes the texture allocate anew', (_side, width, height) => {
+      const { scene, calls, resize } = fakeScene();
+      const sheet = new Sheet(scene, 'hud', 0);
+      sheet.bake([]);
+      calls.length = 0;
+      resize(width, height);
+      sheet.bake([]);
+      expect(calls).toEqual(['render', 'flush']);
+    });
+
+    it('has nothing to flush without WebGL', () => {
+      const { scene, calls } = fakeScene(false);
+      new Sheet(scene, 'hud', 0).bake([]);
+      expect(calls).toEqual(['render']);
+    });
   });
 
   describe('placed under a clip', () => {
