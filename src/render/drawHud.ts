@@ -1,6 +1,7 @@
+import type { Theme } from '../content/themes';
 import type { Goal, PieceKind, Point } from '../core';
 import { vectors, type Gfx } from './draw';
-import { PALETTE, UI } from './theme';
+import { jointColour, PALETTE, UI } from './theme';
 import { drawDialog } from './ui/dialog';
 import { drawFace, faceColour, faded } from './ui/face';
 import { drawBack, drawBar, drawPill, drawStar } from './ui/marks';
@@ -20,14 +21,13 @@ import {
   type Shape,
 } from './utils/iconShapes';
 import type { Button, CardLayout, ConfirmLayout, GoalPill, HudLayout, Rect, ResultRowLayout } from './utils/layout';
-import { pieceIcon } from './utils/pieceIcon';
+import { offsetLine, pieceIcon } from './utils/pieceIcon';
 import type { Size } from './utils/view';
 
 const ICON_SIZE = 48;
 // the Next button carries the Ride triangle at the size of its label
 const ICON_SCALE: Partial<Record<ButtonId, number>> = { next: 0.6 };
 const PILL_STAR = 11;
-const COUNT_PIECE = 26;
 const ROW = { radius: 14, line: 2, star: 10, ring: 9, ringLine: 3 } as const;
 
 const FILLS: Partial<Record<ButtonId, number>> = {
@@ -38,11 +38,15 @@ const FILLS: Partial<Record<ButtonId, number>> = {
   cancel: PALETTE.go,
 };
 
+export type TrackColours = Pick<Theme, 'slide' | 'stripes' | 'joint'>;
+
+export const DEFAULT_TRACK: TrackColours = { slide: PALETTE.track };
+
 export interface ButtonLook {
   readonly isDimmed: (id: ButtonId) => boolean;
   readonly pressed: ButtonId | undefined;
-  // the slide colour of the world, for the piece icons
-  readonly slide: number;
+  // the track of the world, for the piece icons
+  readonly track: TrackColours;
   // the main action of a result is green whichever button it is
   readonly main?: ButtonId | undefined;
 }
@@ -56,23 +60,49 @@ const PIECE_OUTLINE = 12;
 const PIECE_WIDTH = 7.5;
 const PIECE_SHEEN = { width: 1.8, lift: 1.6, mix: 0.5 };
 
+// `size` is the box of the drawing; the rest is for a striped track: its width and the radius of a connector
+interface PieceSize {
+  readonly size: number;
+  readonly striped: number;
+  readonly dot: number;
+}
+
+const BUTTON_PIECE: PieceSize = { size: ICON_SIZE, striped: 10, dot: 5 };
+const COUNT_PIECE: PieceSize = { size: 26, striped: 8, dot: 3.6 };
+const STRIPED = { outline: 4, overlap: 0.3, dotOutline: 2 } as const;
+
 // a disabled piece is blended into the bar like the button behind it, because its outline would show through a translucent line
 const drawPiece = (
   gfx: Gfx,
   kind: PieceKind,
   { x, y }: Point,
-  colour: number,
+  track: TrackColours,
   dimmed: boolean,
-  size = ICON_SIZE,
+  { size, striped, dot }: PieceSize = BUTTON_PIECE,
 ): void => {
   const at = pieceIcon(kind, size).map((p) => ({ x: x + p.x - size / 2, y: y + p.y - size / 2 }));
   const points = vectors(at);
   const tone = (c: number): number => (dimmed ? faded(c) : c);
-  gfx.lineStyle(PIECE_OUTLINE, tone(PALETTE.ink), 1).strokePoints(points);
-  gfx.lineStyle(PIECE_WIDTH, tone(colour), 1).strokePoints(points);
-  gfx
-    .lineStyle(PIECE_SHEEN.width, tone(mix(colour, PALETTE.surface, PIECE_SHEEN.mix)), 1)
-    .strokePoints(vectors(at.map((p) => ({ x: p.x, y: p.y - PIECE_SHEEN.lift }))));
+  const { slide, stripes } = track;
+  if (!stripes) {
+    gfx.lineStyle(PIECE_OUTLINE, tone(PALETTE.ink), 1).strokePoints(points);
+    gfx.lineStyle(PIECE_WIDTH, tone(slide), 1).strokePoints(points);
+    gfx
+      .lineStyle(PIECE_SHEEN.width, tone(mix(slide, PALETTE.surface, PIECE_SHEEN.mix)), 1)
+      .strokePoints(vectors(at.map((p) => ({ x: p.x, y: p.y - PIECE_SHEEN.lift }))));
+    return;
+  }
+  gfx.lineStyle(striped + STRIPED.outline, tone(PALETTE.ink), 1).strokePoints(points);
+  const band = striped / stripes.length;
+  stripes.forEach((colour, i) => {
+    const line = offsetLine(at, (i + 0.5) * band - striped / 2);
+    gfx.lineStyle(band + STRIPED.overlap, tone(colour), 1).strokePoints(vectors(line));
+  });
+  for (const end of [at[0], at.at(-1)]) {
+    if (!end) continue;
+    gfx.fillStyle(tone(jointColour(track)), 1).fillCircle(end.x, end.y, dot);
+    gfx.lineStyle(STRIPED.dotOutline, tone(PALETTE.ink), 1).strokeCircle(end.x, end.y, dot);
+  }
 };
 
 // a disabled icon is blended into the bar like its button, so the parts of one icon stay opaque and match the face behind
@@ -107,7 +137,7 @@ export const drawIcon = (
   icon: IconId,
   centre: Point,
   dimmed = false,
-  slide: number = PALETTE.track,
+  track: TrackColours = DEFAULT_TRACK,
   background: number = PALETTE.surface,
   scale = 1,
 ): void => {
@@ -134,7 +164,7 @@ export const drawIcon = (
       drawBack(gfx, centre);
       return;
     default:
-      drawPiece(gfx, icon, centre, slide, dimmed);
+      drawPiece(gfx, icon, centre, track, dimmed);
   }
 };
 
@@ -142,7 +172,7 @@ export const drawIcon = (
 export const drawButtons = (
   gfx: Gfx,
   buttons: readonly Button[],
-  { isDimmed, pressed, slide, main }: ButtonLook,
+  { isDimmed, pressed, track, main }: ButtonLook,
   icons: Partial<Record<ButtonId, Point | null>> = {},
 ): void => {
   for (const { id, x, y, width, height } of buttons) {
@@ -155,7 +185,7 @@ export const drawButtons = (
     if (!icon || placed === null) continue;
     const centre = placed ?? { x: x + width / 2, y: y + height / 2 };
     const at = state === 'pressed' ? { x: centre.x, y: centre.y + UI.press.shift } : centre;
-    drawIcon(gfx, icon, at, dimmed, slide, faceColour(fill, state), ICON_SCALE[id]);
+    drawIcon(gfx, icon, at, dimmed, track, faceColour(fill, state), ICON_SCALE[id]);
   }
 };
 
@@ -175,9 +205,9 @@ export const drawGoalPills = (gfx: Gfx, pills: readonly GoalPill[], goals: reado
 };
 
 // orange once the budget is used up, as in B4-build-full
-export const drawCountPill = (gfx: Gfx, { count, countIcon }: HudLayout, full: boolean, slide: number): void => {
+export const drawCountPill = (gfx: Gfx, { count, countIcon }: HudLayout, full: boolean, track: TrackColours): void => {
   drawPill(gfx, count, full ? PALETTE.full : PALETTE.surface);
-  drawPiece(gfx, 'straight', countIcon, slide, false, COUNT_PIECE);
+  drawPiece(gfx, 'straight', countIcon, track, false, COUNT_PIECE);
 };
 
 const drawRow = (gfx: Gfx, row: ResultRowLayout, goal: Goal, view: ResultRow): void => {

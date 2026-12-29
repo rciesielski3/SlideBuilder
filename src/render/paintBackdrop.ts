@@ -1,9 +1,9 @@
-import type { Theme } from '../content/themes';
-import { CLOUD_SHAPES, HORIZONS, paintFence } from './paintScenery';
-import { css, PALETTE } from './theme';
+import type { HandrailKind, Theme } from '../content/themes';
+import { CLOUD_SHAPES, FLOORS, HORIZONS, paintFence } from './paintScenery';
+import { css, jointColour, PALETTE } from './theme';
 import { disc, fill, GOLDEN } from './utils/canvas';
 import { mix } from './utils/colour';
-import type { Point, TrackNode } from '../core';
+import { offsetRight, type Point, type TrackNode } from '../core';
 import {
   FLAG_HEIGHT_M,
   FLAG_OFFSET_M,
@@ -15,8 +15,8 @@ import {
 } from './utils/stageProps';
 import { TOWER, TOWER_OUTLINE_DP, TOWER_REF_SCALE, type TowerBox } from './utils/tower';
 import { FAR_WALL_DP, SUPPORT_WIDTH_DP, type TrackBox } from './utils/trackLayer';
-import { TRACK_WIDTH_PX } from './utils/trackStroke';
-import type { PlaneId, PlaneSpec } from './utils/planes';
+import { TRACK_WIDTH_PX, trackStroke } from './utils/trackStroke';
+import { ARCH_END, archFrame, type PlaneId, type PlaneSpec } from './utils/planes';
 
 // Painters draw in dp; the caller scales the context to the texture's pixels.
 export type Paint = (ctx: CanvasRenderingContext2D) => void;
@@ -69,10 +69,13 @@ export const paintHighClouds =
 export const paintStage =
   (theme: Theme, width: number, height: number, horizon: number): Paint =>
   (ctx) => {
-    fill(ctx, mix(theme.ground, theme.hills, 0.5));
-    ctx.fillRect(0, 0, width, horizon);
-    fill(ctx, theme.ground);
-    ctx.fillRect(0, horizon, width, height - horizon);
+    if (theme.floor) FLOORS[theme.floor](ctx, theme, width, height, horizon);
+    else {
+      fill(ctx, mix(theme.ground, theme.hills, 0.5));
+      ctx.fillRect(0, 0, width, horizon);
+      fill(ctx, theme.ground);
+      ctx.fillRect(0, horizon, width, height - horizon);
+    }
     fill(ctx, PALETTE.ink);
     ctx.fillRect(0, horizon - 1.5, width, 3);
   };
@@ -88,12 +91,53 @@ export const paintSun =
     disc(ctx, c, c, c * 0.62);
   };
 
+const ARCH_CLOUD_SCALE = 1.35;
+
+/** The stripes as a faint arch with a solid cloud over each end; its box is `archFrame`. */
+export const paintSkyArch =
+  (theme: Theme): Paint =>
+  (ctx) => {
+    const { skyArch, stripes = [] } = theme;
+    if (!skyArch) return;
+    const { radius, band, alpha } = skyArch;
+    const { centre, ends } = archFrame(skyArch, stripes.length);
+    ctx.globalAlpha = alpha;
+    // a little wider than a band, so that no sky shows between neighbours
+    ctx.lineWidth = band + 0.3;
+    stripes.forEach((colour, i) => {
+      ctx.strokeStyle = css(colour);
+      ctx.beginPath();
+      ctx.arc(centre.x, centre.y, radius - i * band, Math.PI + ARCH_END, Math.PI * 2 - ARCH_END);
+      ctx.stroke();
+    });
+    ctx.globalAlpha = 1;
+    fill(ctx, mix(PALETTE.surface, theme.sky, 0.2));
+    for (const { x, y } of ends) CLOUD_SHAPES[theme.clouds](ctx, x, y, ARCH_CLOUD_SCALE);
+  };
+
 const outlined = (ctx: CanvasRenderingContext2D, colour: number, path: () => void): void => {
   ctx.beginPath();
   path();
   fill(ctx, colour);
   ctx.fill();
   ctx.stroke();
+};
+
+// low enough that the outlined top stays inside the tower box; metres
+const LOOP = { rise: 0.34, radius: 0.17, drop: 0.2 } as const;
+
+/** The path of a handrail that starts at the top of a ladder rail, `m` dp to the metre. */
+const HANDRAILS: Readonly<
+  Record<HandrailKind, (ctx: CanvasRenderingContext2D, x: number, y: number, m: number) => void>
+> = {
+  loops: (ctx, x, y, m) => {
+    const top = y - LOOP.rise * m;
+    const radius = LOOP.radius * m;
+    ctx.moveTo(x, y);
+    ctx.lineTo(x, top);
+    ctx.arc(x + radius, top, radius, Math.PI, Math.PI * 2);
+    ctx.lineTo(x + radius * 2, top + LOOP.drop * m);
+  },
 };
 
 export const paintTower =
@@ -109,6 +153,7 @@ export const paintTower =
     const near = [TOWER.nearLeftX, TOWER.nearRightX];
     const far = near.map((x) => x + TOWER.farShift);
     const farColour = mix(theme.post, PALETTE.ink, 0.35);
+    const rung = theme.rung ?? PALETTE.star;
 
     ctx.lineWidth = TOWER_OUTLINE_DP;
     ctx.lineJoin = 'round';
@@ -118,7 +163,7 @@ export const paintTower =
       outlined(ctx, farColour, () => {
         rect(x - TOWER.farWidth / 2, TOWER.railRise, x + TOWER.farWidth / 2, below);
       });
-    outlined(ctx, PALETTE.star, () => {
+    outlined(ctx, rung, () => {
       rect(
         (far[0] ?? 0) - TOWER.farWidth / 2,
         TOWER.railRise,
@@ -149,14 +194,28 @@ export const paintTower =
     for (let y = TOWER.platformTop - TOWER.rungSpacing; y > bottom; y -= TOWER.rungSpacing) {
       const [a = 0, b = 0] = rails.map((x) => lean(x, y));
       line(a, y, b, y, 7, PALETTE.ink);
-      line(a, y, b, y, 3, PALETTE.star);
+      line(a, y, b, y, 3, rung);
     }
 
     ctx.lineWidth = TOWER_OUTLINE_DP;
     ctx.strokeStyle = css(PALETTE.ink);
-    outlined(ctx, PALETTE.wood, () => {
+    outlined(ctx, theme.deck ?? PALETTE.wood, () => {
       rect(TOWER.platformLeft, TOWER.platformTop, TOWER.platformRight, TOWER.platformTop - TOWER.platformThickness);
     });
+    if (!theme.handrail) return;
+    ctx.lineCap = 'round';
+    for (const x of rails) {
+      for (const [width, colour] of [
+        [railWidth + TOWER_OUTLINE_DP * 2, PALETTE.ink],
+        [railWidth, theme.post],
+      ] as const) {
+        ctx.lineWidth = width;
+        ctx.strokeStyle = css(colour);
+        ctx.beginPath();
+        HANDRAILS[theme.handrail](ctx, px(x), py(TOWER.platformTop), m);
+        ctx.stroke();
+      }
+    }
   };
 
 export const propsBox = (): { width: number; height: number } => ({
@@ -230,7 +289,7 @@ const trackContext = (ctx: CanvasRenderingContext2D, box: TrackBox, scale: numbe
 
 /** Painted in dp at the view scale: the support and the darker far wall, behind the rider. */
 export const paintTrackBack =
-  (theme: Theme, hung: readonly Point[], support: Support | undefined, box: TrackBox, scale: number): Paint =>
+  (theme: Theme, nodes: readonly TrackNode[], support: Support | undefined, box: TrackBox, scale: number): Paint =>
   (ctx) => {
     const at = trackContext(ctx, box, scale);
     if (support) {
@@ -243,27 +302,44 @@ export const paintTrackBack =
       ctx.fillRect(x, top, SUPPORT_WIDTH_DP, bottom - top);
       ctx.strokeRect(x, top, SUPPORT_WIDTH_DP, bottom - top);
     }
+    const hung = trackStroke(nodes, scale);
     strokePath(ctx, hung, TRACK_WIDTH_PX + TOWER_OUTLINE_DP * 2, PALETTE.ink, at, FAR_WALL_DP);
-    strokePath(ctx, hung, TRACK_WIDTH_PX, mix(theme.slide, PALETTE.ink, 0.35), at, FAR_WALL_DP);
+    strokePath(ctx, hung, TRACK_WIDTH_PX, theme.farWall ?? mix(theme.slide, PALETTE.ink, 0.35), at, FAR_WALL_DP);
   };
 
-/** The near wall with its sheen and joints, in front of the rider. */
+// neighbouring stripes overlap by this much, or the sky shows through the seam
+const STRIPE_OVERLAP_DP = 0.35;
+
+/** The near wall with its sheen or stripes and its joints, in front of the rider. */
 export const paintTrackFront =
-  (theme: Theme, hung: readonly Point[], joints: readonly TrackNode[], box: TrackBox, scale: number): Paint =>
+  (theme: Theme, nodes: readonly TrackNode[], joints: readonly TrackNode[], box: TrackBox, scale: number): Paint =>
   (ctx) => {
     const at = trackContext(ctx, box, scale);
-    strokePath(ctx, hung, TRACK_WIDTH_PX + TOWER_OUTLINE_DP * 2, PALETTE.ink, at);
-    strokePath(ctx, hung, TRACK_WIDTH_PX, theme.slide, at);
-    const sheen = mix(theme.slide, PALETTE.surface, 0.55);
-    strokePath(ctx, hung, 2, sheen, at, { x: 0, y: -TRACK_WIDTH_PX / 4 });
+    const wall = theme.trackWidth ?? TRACK_WIDTH_PX;
+    const hung = trackStroke(nodes, scale, wall);
+    strokePath(ctx, hung, wall + TOWER_OUTLINE_DP * 2, PALETTE.ink, at);
+    const { stripes } = theme;
+    if (stripes) {
+      const band = wall / stripes.length;
+      ctx.lineCap = 'butt';
+      stripes.forEach((colour, i) => {
+        strokePath(ctx, offsetRight(nodes, ((i + 0.5) * band) / scale), band + STRIPE_OVERLAP_DP, colour, at);
+      });
+      ctx.lineCap = 'round';
+    } else {
+      strokePath(ctx, hung, wall, theme.slide, at);
+      const sheen = mix(theme.slide, PALETTE.surface, 0.55);
+      strokePath(ctx, hung, 2, sheen, at, { x: 0, y: -wall / 4 });
+    }
+    const clamp = (CLAMP_WIDTH_DP * wall) / TRACK_WIDTH_PX;
     for (const { x, y, heading } of joints) {
       const p = at({ x, y });
       const nx = Math.sin(heading);
       const ny = Math.cos(heading);
-      const reach = [-CLAMP_OVERHANG_DP, TRACK_WIDTH_PX + CLAMP_OVERHANG_DP];
+      const reach = [-CLAMP_OVERHANG_DP, wall + CLAMP_OVERHANG_DP];
       for (const [width, colour] of [
-        [CLAMP_WIDTH_DP + TOWER_OUTLINE_DP * 2, PALETTE.ink],
-        [CLAMP_WIDTH_DP, sheen],
+        [clamp + TOWER_OUTLINE_DP * 2, PALETTE.ink],
+        [clamp, jointColour(theme)],
       ] as const) {
         ctx.lineWidth = width;
         ctx.strokeStyle = css(colour);

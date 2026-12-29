@@ -1,6 +1,6 @@
 import type * as Phaser from 'phaser';
 import { addCanvasTexture, sceneKey } from './canvasTexture';
-import { drawButtons } from './drawHud';
+import { DEFAULT_TRACK, drawButtons } from './drawHud';
 import { paintPicture } from './paintLook';
 import { lookKey } from './riderArt';
 import { Sheet } from './sheet';
@@ -59,7 +59,7 @@ export class RewardDialog {
     drawDialog(gfx, screen, layout.card);
     gfx.fillStyle(PALETTE.goalEarned, 1).fillCircle(disc.x, disc.y, disc.radius);
     gfx.lineStyle(DISC_LINE, PALETTE.ink, 1).strokeCircle(disc.x, disc.y, disc.radius);
-    drawButtons(gfx, layout.buttons, { isDimmed: () => false, pressed, slide: PALETTE.track, main: 'wear' });
+    drawButtons(gfx, layout.buttons, { isDimmed: () => false, pressed, track: DEFAULT_TRACK, main: 'wear' });
     this.sheet.bake([gfx]);
     this.place(view);
     const { title, name, later, wear } = this.texts;

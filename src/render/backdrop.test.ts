@@ -18,6 +18,7 @@ const paints = vi.hoisted(() => {
     paintProps: factory(),
     paintTrackBack: factory(),
     paintTrackFront: factory(),
+    paintSkyArch: factory(),
   };
 });
 
@@ -511,5 +512,46 @@ describe('Backdrop high clouds', () => {
     backdrop.destroy();
     expect(tileOf(tiles).destroyed).toBe(true);
     expect(removed).toContain(key);
+  });
+});
+
+describe('Backdrop sky arch', () => {
+  const arched = 'rainbow';
+  const without = themeOfWorld(0);
+  const key = 'ride:backdrop:skyArch';
+
+  it('is one image behind the sun and the cloud banks, over the haze, that follows the sun', () => {
+    const { backdrop, added, depths, positions } = setup();
+    backdrop.drawPlanes(arched, SCREEN, 320);
+    expect(added.filter((k) => k === key)).toHaveLength(1);
+    const depth = depths.get(key) ?? NaN;
+    expect(depth).toBeGreaterThan(depths.get('ride:backdrop:clouds') ?? NaN);
+    expect(depth).toBeLessThan(DEPTH.sun);
+    expect(depth).toBeLessThan(depths.get('ride:backdrop:farHills') ?? NaN);
+    const { sunAt, skyArch } = themeOf(arched);
+    const sun = sunCentre(sunAt, SCREEN, 320);
+    const at = positions.get(key);
+    expect(at?.x).toBe(sun.x);
+    expect((at?.y ?? 0) - sun.y).toBeLessThan(skyArch?.below ?? 0);
+  });
+
+  it('is not built for a theme without one', () => {
+    const { backdrop, added } = setup();
+    backdrop.drawPlanes(without, SCREEN, 320);
+    expect(added).not.toContain(key);
+    expect(paints.paintSkyArch).not.toHaveBeenCalled();
+  });
+
+  it('is freed with the track when the theme changes, and built again on the way back', () => {
+    const { backdrop, added, removed } = setup();
+    drawOn(backdrop, arched, nodes);
+    drawOn(backdrop, without, nodes);
+    expect(removed).toEqual(expect.arrayContaining([key, 'ride:backdrop:track:front:1']));
+    expect(paints.paintTrackFront.mock.calls.map((call: unknown[]) => call[0])).toEqual([
+      themeOf(arched),
+      themeOf(without),
+    ]);
+    drawOn(backdrop, arched, nodes);
+    expect(added.filter((k) => k === key)).toHaveLength(2);
   });
 });

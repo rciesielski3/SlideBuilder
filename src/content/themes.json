@@ -65,5 +65,30 @@
     ],
     "sunAt": { "anchor": "top", "offset": 100, "size": 80 },
     "snow": true
+  },
+  "rainbow": {
+    "sky": "#b4dcff",
+    "hills": "#e2effd",
+    "ground": "#f4f9ff",
+    "slide": "#7a3fc4",
+    "post": "#2f8fe8",
+    "sun": "#ffd84d",
+    "pit": "#a9d2ff",
+    "clouds": "puffy",
+    "horizon": "cloudbanks",
+    "barrier": "cloudbank",
+    "trees": [],
+    "props": [],
+    "sunAt": { "anchor": "top", "offset": 112, "size": 72 },
+    "snow": false,
+    "stripes": ["#e8322f", "#ff8a00", "#ffd500", "#2fbf4f", "#1f8fff", "#8b3fd6"],
+    "trackWidth": 12,
+    "farWall": "#2662a1",
+    "joint": "#2f8fe8",
+    "rung": "#bfe4ff",
+    "deck": "#ffffff",
+    "handrail": "loops",
+    "floor": "clouds",
+    "skyArch": { "radius": 112, "band": 7, "alpha": 0.28, "below": 48 }
   }
 }

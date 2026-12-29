@@ -14,6 +14,7 @@ const spies = vi.hoisted(() => {
     paintProps: painter(),
     paintTrackBack: painter(),
     paintTrackFront: painter(),
+    paintSkyArch: painter(),
     paintFigure: vi.fn(),
     paintReflection: painter(),
   };
@@ -141,6 +142,23 @@ describe('world card sun', () => {
     const sun = sunCentre(shown.sunAt, screen, screen.height - 22);
     const half = shown.sunAt.size / 2;
     expect(calls).toContainEqual(['translate', sun.x - half, sun.y - half]);
+  });
+
+  it('paints the sky arch behind the sun, under the sun it belongs to', () => {
+    const arched = themeOf('rainbow');
+    const { ctx, calls } = recorder();
+    paintPreview(arched, size, { muted: false, rider: false })(ctx);
+    expect(spies.paintSkyArch.mock.invocationCallOrder[0]).toBeLessThan(
+      spies.paintSun.mock.invocationCallOrder[0] ?? 0,
+    );
+    const sun = sunCentre(arched.sunAt, screen, screen.height - 22);
+    const moved = calls.filter((c) => c[0] === 'translate').map((c) => c[1]);
+    expect(moved.filter((x) => (x as number) < sun.x - arched.sunAt.size)).not.toHaveLength(0);
+  });
+
+  it('paints no sky arch for a theme without one', () => {
+    paintPreview(at('top'), size, { muted: false, rider: false })(recorder().ctx);
+    expect(spies.paintSkyArch).not.toHaveBeenCalled();
   });
 
   it('paints the reflection over the water and before the fence, only where there is water', () => {

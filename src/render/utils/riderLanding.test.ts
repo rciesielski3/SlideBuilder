@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_LOOK,
   groundYOf,
+  MAX_PIECES,
   playbackAt,
   type DraftRun,
   type Look,
@@ -16,6 +17,7 @@ import { SKINS } from '../../content/skins';
 import { WORLDS } from '../../content/worlds';
 import { paintedSpots, recordPaint } from '../lookArt/recordingContext';
 import { riderArt, RIDER_ART, type Art } from '../riderArt';
+import { lowGravityContext } from '../testFixtures';
 import { prepareRide } from './prepareRide';
 import { DRAW_ORDER, figureAt, rideMotion, riderRadius, STANDING_UNIT, type Figure } from './riderPose';
 import { MAX_BUILD_SCALE, MIN_PLAYBACK_SCALE } from './view';
@@ -52,6 +54,24 @@ const landings = (): readonly DraftRun[] =>
   );
 
 const RUNS = landings();
+
+const FLOATING: readonly DraftRun[] = (
+  [
+    ['straight'],
+    ['curve-down'],
+    ['curve-up'],
+    ['bump'],
+    ['curve-down', 'curve-down', 'straight'],
+    ['curve-down', 'bump', 'curve-down', 'straight'],
+    ['curve-up', 'curve-up', 'curve-up'],
+    Array<PieceKind>(6).fill('straight'),
+    Array<PieceKind>(MAX_PIECES).fill('straight'),
+  ] satisfies PieceKind[][]
+).map((pieces) => {
+  const run = prepareRide({ pieces }, lowGravityContext());
+  if (run?.ride.dismount?.result !== 'landed') throw new Error(`${pieces.join(' ')} does not land`);
+  return run;
+});
 
 const airtimeOf = ({ ride }: DraftRun): number => ride.dismount?.airtime ?? 0;
 
@@ -183,22 +203,33 @@ const flightFrames = (run: DraftRun, rate: number, phase: number): number[] => {
   return Array.from({ length: count }, (_, i) => from + (i + phase) / rate).filter((t) => t < run.ride.time);
 };
 
-describe('landing on the feet', () => {
-  it('is tried on all worlds, on the shortest flight and on long ones', () => {
+describe('the landings tried', () => {
+  it('cover all worlds, the shortest flight and long ones', () => {
     const airtimes = RUNS.map(airtimeOf);
     expect(RUNS.length).toBeGreaterThan(100);
     expect(Math.min(...airtimes)).toBeLessThan(0.14);
     expect(Math.max(...airtimes)).toBeGreaterThan(0.4);
   });
 
+  it('cover short and long flights in low gravity', () => {
+    const airtimes = FLOATING.map(airtimeOf);
+    expect(Math.min(...airtimes)).toBeLessThan(0.3);
+    expect(Math.max(...airtimes)).toBeGreaterThan(1);
+  });
+});
+
+describe.each([
+  ['normal gravity', RUNS],
+  ['low gravity', FLOATING],
+])('landing on the feet in %s', (_gravity, runs) => {
   it('shows the standing pose at the instant of touchdown', () => {
-    for (const [i, run] of RUNS.entries()) {
+    for (const [i, run] of runs.entries()) {
       for (const scale of SCALES) expectWithin(swapGap(run, scale, 1e-9), 3, `run ${String(i)}`);
     }
   });
 
   it('shows it already in the last frame of the flight, at 60 and 120 fps', () => {
-    for (const run of RUNS) {
+    for (const run of runs) {
       for (const scale of SCALES) {
         for (const rate of RATES) {
           for (const phase of PHASES) expectWithin(swapGap(run, scale, phase / rate), 3, String(phase / rate));
@@ -213,7 +244,7 @@ describe('landing on the feet', () => {
   );
 
   it('matches the hands, shoes and head of the standing art in every look', () => {
-    const [run] = RUNS;
+    const [run] = runs;
     if (!run) throw new Error('no landing');
     for (const look of looks) {
       const label = [look.head, look.top, look.hair].join(' ');
@@ -230,7 +261,7 @@ describe('landing on the feet', () => {
 
   it('grows the head steadily to the size of the standing one', () => {
     const standingUnits = STANDING_UNIT / RIDER_ART.head.unit;
-    for (const run of RUNS) {
+    for (const run of runs) {
       const draw = drawer(run, MAX_BUILD_SCALE);
       let before = 1;
       for (const t of flightFrames(run, 120, 0.5)) {
@@ -252,7 +283,7 @@ describe('landing on the feet', () => {
     } as const;
     for (const rate of [60, 120] as const) {
       const worst = { torso: 0, head: 0, nearHand: 0, nearShoe: 0, farShoe: 0, legAngle: 0, headScale: 0 };
-      for (const run of RUNS) {
+      for (const run of runs) {
         for (const scale of SCALES) {
           const draw = drawer(run, scale);
           for (const phase of PHASES) {
@@ -287,7 +318,7 @@ describe('landing on the feet', () => {
   });
 
   it('keeps the soles clear of the ground all through the flight, so they touch it only at the change', () => {
-    for (const run of RUNS) {
+    for (const run of runs) {
       const groundY = groundYOf(run.nodes);
       for (const scale of SCALES) {
         const draw = drawer(run, scale);
@@ -322,7 +353,7 @@ describe('landing on the feet', () => {
       NAMES.map((name) => [name, { back: 0, slowest: Number.POSITIVE_INFINITY }]),
     );
     let soleRise = 0;
-    for (const run of RUNS) {
+    for (const run of runs) {
       const from = run.ride.time - Math.min(0.4, airtimeOf(run));
       for (const scale of SCALES) {
         const draw = drawer(run, scale);
@@ -363,7 +394,7 @@ describe('landing on the feet', () => {
   it('raises the far hand evenly, from the takeoff to the touchdown', () => {
     let short = 0;
     let long = 0;
-    for (const run of RUNS) {
+    for (const run of runs) {
       const airtime = airtimeOf(run);
       for (const scale of SCALES) {
         const draw = drawer(run, scale);
@@ -393,7 +424,7 @@ describe('landing on the feet', () => {
     const parts = DRAW_ORDER.filter((name) => name !== 'leg').map(
       (name) => [name, RIDER_ART[name], paintedSpots(RIDER_ART[name].paint)] as const,
     );
-    for (const run of RUNS) {
+    for (const run of runs) {
       const groundY = groundYOf(run.nodes);
       for (const scale of SCALES) {
         const draw = drawer(run, scale);
@@ -416,7 +447,7 @@ describe('landing on the feet', () => {
 
   it('keeps the legs from showing above or behind the body', () => {
     const spots = paintedSpots(RIDER_ART.legSingle.paint);
-    for (const run of RUNS) {
+    for (const run of runs) {
       for (const scale of SCALES) {
         const unit = STANDING_UNIT * (riderRadius(scale) / scale);
         const draw = drawer(run, scale);

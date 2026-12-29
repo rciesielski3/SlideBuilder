@@ -1,8 +1,10 @@
 import themesJson from './themes.json';
 
 const CLOUD_KINDS = ['puffy', 'flat'] as const;
-const HORIZON_KINDS = ['hills', 'lake', 'mountains'] as const;
-const BARRIER_KINDS = ['picket', 'hedge', 'snowfence'] as const;
+const HORIZON_KINDS = ['hills', 'lake', 'mountains', 'cloudbanks'] as const;
+const BARRIER_KINDS = ['picket', 'hedge', 'snowfence', 'cloudbank'] as const;
+const FLOOR_KINDS = ['clouds'] as const;
+const HANDRAIL_KINDS = ['loops'] as const;
 const TREE_KINDS = ['round', 'pine', 'poplar'] as const;
 const PROP_KINDS = ['lamp', 'bench', 'snowman', 'sled'] as const;
 const SUN_ANCHORS = ['top', 'horizon'] as const;
@@ -10,6 +12,8 @@ const SUN_ANCHORS = ['top', 'horizon'] as const;
 export type CloudKind = (typeof CLOUD_KINDS)[number];
 export type HorizonKind = (typeof HORIZON_KINDS)[number];
 export type BarrierKind = (typeof BARRIER_KINDS)[number];
+export type FloorKind = (typeof FLOOR_KINDS)[number];
+export type HandrailKind = (typeof HANDRAIL_KINDS)[number];
 export type TreeKind = (typeof TREE_KINDS)[number];
 export type PropKind = (typeof PROP_KINDS)[number];
 
@@ -35,6 +39,14 @@ export interface SunAt {
   readonly size: number;
 }
 
+/** A faint arch of the stripes round a point `below` dp under the sun's centre; `radius` and `band` in dp. */
+export interface SkyArch {
+  readonly radius: number;
+  readonly band: number;
+  readonly alpha: number;
+  readonly below: number;
+}
+
 export interface Theme {
   readonly sky: number;
   readonly hills: number;
@@ -50,6 +62,19 @@ export interface Theme {
   readonly props: readonly PropSpot[];
   readonly sunAt: SunAt;
   readonly snow: boolean;
+  /** Colours of the track from top to bottom, in place of `slide`. */
+  readonly stripes?: readonly number[];
+  /** Width of the near wall in dp; it grows down from the ride line. */
+  readonly trackWidth?: number;
+  readonly farWall?: number;
+  /** The clamps between pieces. */
+  readonly joint?: number;
+  readonly rung?: number;
+  readonly deck?: number;
+  readonly handrail?: HandrailKind;
+  /** The ground under the horizon line, in place of the band of hills above it. */
+  readonly floor?: FloorKind;
+  readonly skyArch?: SkyArch;
 }
 
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -89,6 +114,23 @@ const list = (id: string, field: string, value: unknown): Readonly<Record<string
 
 const MAX_SCALE = 2;
 const MAX_SUN_DP = 1000;
+// the near wall and its outline have to stay inside the padding of the track image
+const MAX_TRACK_WIDTH = 14;
+
+const colours = (id: string, field: string, value: unknown): number[] => {
+  if (!Array.isArray(value) || value.length === 0) throw new Error(`theme ${id}: ${field} must be a list of colours`);
+  return value.map((item: unknown) => colour(id, field, item));
+};
+
+const skyArch = (id: string, value: unknown): SkyArch => {
+  const o = record(id, value);
+  return {
+    radius: positive(id, 'arch radius', o.radius, MAX_SUN_DP),
+    band: positive(id, 'arch band', o.band, MAX_SUN_DP),
+    alpha: positive(id, 'arch alpha', o.alpha, 1),
+    below: within(id, 'arch below', o.below, MAX_SUN_DP),
+  };
+};
 
 export const parseTheme = (id: string, json: unknown): Theme => {
   const o = record(id, json);
@@ -96,6 +138,7 @@ export const parseTheme = (id: string, json: unknown): Theme => {
   if (typeof snow !== 'boolean') throw new Error(`theme ${id}: snow must be a boolean`);
   const c = (field: string): number => colour(id, field, o[field]);
   const sunAt = record(id, o.sunAt);
+  if (o.skyArch !== undefined && o.stripes === undefined) throw new Error(`theme ${id}: skyArch needs stripes`);
   return {
     sky: c('sky'),
     hills: c('hills'),
@@ -124,6 +167,15 @@ export const parseTheme = (id: string, json: unknown): Theme => {
       size: positive(id, 'sun size', sunAt.size, MAX_SUN_DP),
     },
     snow,
+    ...(o.stripes !== undefined && { stripes: colours(id, 'stripes', o.stripes) }),
+    ...(o.trackWidth !== undefined && { trackWidth: positive(id, 'trackWidth', o.trackWidth, MAX_TRACK_WIDTH) }),
+    ...(o.farWall !== undefined && { farWall: c('farWall') }),
+    ...(o.joint !== undefined && { joint: c('joint') }),
+    ...(o.rung !== undefined && { rung: c('rung') }),
+    ...(o.deck !== undefined && { deck: c('deck') }),
+    ...(o.handrail !== undefined && { handrail: oneOf(id, 'handrail', HANDRAIL_KINDS, o.handrail) }),
+    ...(o.floor !== undefined && { floor: oneOf(id, 'floor', FLOOR_KINDS, o.floor) }),
+    ...(o.skyArch !== undefined && { skyArch: skyArch(id, o.skyArch) }),
   };
 };
 

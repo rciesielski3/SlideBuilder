@@ -1,3 +1,6 @@
+import type { Theme } from '../content/themes';
+import { mix } from './utils/colour';
+
 export const PALETTE = {
   sky: 0xbfe6ff,
   hills: 0xa5d8b0,
@@ -59,6 +62,10 @@ export const UI = {
 export const CONFETTI_COLOURS = [0xffc21a, 0x2fbf71, 0x1f6fd1, 0xe0392f, 0x7b4fc9] as const;
 
 export const css = (colour: number): string => `#${colour.toString(16).padStart(6, '0')}`;
+
+/** The clamps of a track and the connectors of a striped piece icon. */
+export const jointColour = ({ slide, joint }: Pick<Theme, 'slide' | 'joint'>): number =>
+  joint ?? mix(slide, PALETTE.surface, 0.55);
 
 export const FONT_FAMILY =
   'Nunito, ui-rounded, "SF Pro Rounded", "Varela Round", "Arial Rounded MT Bold", system-ui, sans-serif';

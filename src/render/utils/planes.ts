@@ -1,4 +1,4 @@
-import type { SunAt } from '../../content/themes';
+import type { SkyArch, SunAt } from '../../content/themes';
 import type { Size } from './view';
 
 export type PlaneId = 'clouds' | 'highClouds' | 'farHills' | 'nearHills' | 'fence' | 'stage';
@@ -47,6 +47,35 @@ export const sunCentre = (
   x: screen.width * SUN_X,
   y: anchor === 'top' ? offset : softMin(horizonY - offset, screen.height - size / 2, SUN_KNEE_DP),
 });
+
+/** Each end of the sky arch stands this far above the arch's centre, as an angle. */
+export const ARCH_END = 0.08 * Math.PI;
+// how far a cloud at an end of the arch may reach sideways and down from its anchor
+const ARCH_CLOUD = { lift: 4, side: 70, below: 30 } as const;
+
+export interface ArchFrame {
+  readonly width: number;
+  readonly height: number;
+  /** The centre of the arch within the frame. */
+  readonly centre: { readonly x: number; readonly y: number };
+  /** Where the clouds over the two ends stand. */
+  readonly ends: readonly { readonly x: number; readonly y: number }[];
+}
+
+/** The box of an arch of `bands` stripes together with the clouds at its ends, in dp. */
+export const archFrame = ({ radius, band }: SkyArch, bands: number): ArchFrame => {
+  const middle = radius - (band * (bands - 1)) / 2;
+  const x = Math.cos(ARCH_END) * middle;
+  const y = -Math.sin(ARCH_END) * middle - ARCH_CLOUD.lift;
+  const halfWidth = Math.max(radius + band / 2, x + ARCH_CLOUD.side);
+  const top = radius + band / 2;
+  return {
+    width: halfWidth * 2,
+    height: top + Math.max(0, y + ARCH_CLOUD.below),
+    centre: { x: halfWidth, y: top },
+    ends: [-x, x].map((dx) => ({ x: halfWidth + dx, y: top + y })),
+  };
+};
 
 export const MAX_TEXTURE_PIXELS = 1_000_000;
 
