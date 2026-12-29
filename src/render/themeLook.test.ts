@@ -55,7 +55,18 @@ const only = (list: readonly Call[], name: string): Call[] => list.filter((c) =>
 const striped = themeOf('rainbow');
 const plain = ['playground', 'park', 'winter'].map((id) => [id, themeOf(id)] as const);
 const STRIPES = ['#e8322f', '#ff8a00', '#ffd500', '#2fbf4f', '#1f8fff', '#8b3fd6'];
-const OPTIONAL = ['stripes', 'trackWidth', 'farWall', 'joint', 'rung', 'deck', 'handrail', 'floor', 'skyArch'] as const;
+const OPTIONAL = [
+  'stripes',
+  'trackWidth',
+  'farWall',
+  'joint',
+  'narrowJoint',
+  'rung',
+  'deck',
+  'handrail',
+  'floor',
+  'skyArch',
+] as const;
 
 const PIECES_LAID: readonly PieceKind[] = ['curve-down', 'bump', 'curve-down', 'straight', 'curve-up'];
 const SCALE = 40;
@@ -170,9 +181,11 @@ describe('a striped track', () => {
     expect((outline ?? 0) - 12 / 2).toBeCloseTo(0);
   });
 
-  it('has clamps as wide as the track calls for, in the joint colour', () => {
+  it('has 3 dp clamps in the joint colour that reach across the whole wall', () => {
     const [ink, clamp] = strokes.slice(7);
-    expect([ink?.width, clamp?.width, clamp?.stroke]).toEqual([8.5, 4.5, '#2f8fe8']);
+    expect([ink?.width, clamp?.width, clamp?.stroke]).toEqual([7, 3, '#2f8fe8']);
+    const [from, to] = [only(front(striped), 'moveTo').at(-1)?.args, only(front(striped), 'lineTo').at(-1)?.args];
+    expect(Math.hypot((to?.[0] ?? 0) - (from?.[0] ?? 0), (to?.[1] ?? 0) - (from?.[1] ?? 0))).toBeCloseTo(12 + 2 * 1.5);
   });
 
   it('keeps the far wall 8 dp wide, in its own colour', () => {
@@ -382,5 +395,30 @@ describe('striped piece icons', () => {
       expect(drawn).toContain(faded(colour));
       expect(drawn).not.toContain(colour);
     }
+  });
+});
+
+describe('clamps seen from far out', () => {
+  const length = nodes.at(-1)?.distance ?? 0;
+  // the scale at which the 3 dp clamps and their outlines cover exactly a quarter of the track
+  const quarter = (joints.length * 7 * 4) / length;
+  const widths = (theme: Theme, scale: number): number[] =>
+    only(calls(paintTrackFront(theme, nodes, joints, trackBox(nodes, groundYOf(nodes), scale), scale)), 'stroke')
+      .slice(-joints.length * 2)
+      .map((c) => c.width);
+  const pairs = (ink: number, core: number): number[] => joints.flatMap(() => [ink, core]);
+
+  it('stay 3 dp while they cover a quarter of the track or less', () => {
+    expect(widths(striped, quarter * 3)).toEqual(pairs(7, 3));
+    expect(widths(striped, quarter * 1.001)).toEqual(pairs(7, 3));
+  });
+
+  it('narrow to 2 dp once they would cover more than a quarter', () => {
+    expect(widths(striped, quarter * 0.999)).toEqual(pairs(6, 2));
+    expect(widths(striped, quarter / 3)).toEqual(pairs(6, 2));
+  });
+
+  it.each(plain)('never narrow in a theme that names no narrow width (%s)', (_id, theme) => {
+    for (const scale of [quarter * 3, quarter * 0.999, quarter / 10]) expect(widths(theme, scale)).toEqual(pairs(7, 3));
   });
 });

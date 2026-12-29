@@ -278,6 +278,8 @@ const strokePath = (
 
 const CLAMP_WIDTH_DP = 3;
 const CLAMP_OVERHANG_DP = 1.5;
+// the most of a track's length its clamps may cover before a theme's narrow ones take over
+const CLAMP_MAX_SHARE = 1 / 4;
 
 type ToImage = (p: Point) => Point;
 
@@ -331,7 +333,9 @@ export const paintTrackFront =
       const sheen = mix(theme.slide, PALETTE.surface, 0.55);
       strokePath(ctx, hung, 2, sheen, at, { x: 0, y: -wall / 4 });
     }
-    const clamp = (CLAMP_WIDTH_DP * wall) / TRACK_WIDTH_PX;
+    const length = (nodes.at(-1)?.distance ?? 0) * scale;
+    const crowded = joints.length * (CLAMP_WIDTH_DP + TOWER_OUTLINE_DP * 2) > length * CLAMP_MAX_SHARE;
+    const clamp = crowded ? (theme.narrowJoint ?? CLAMP_WIDTH_DP) : CLAMP_WIDTH_DP;
     for (const { x, y, heading } of joints) {
       const p = at({ x, y });
       const nx = Math.sin(heading);

@@ -69,6 +69,8 @@ export interface Theme {
   readonly farWall?: number;
   /** The clamps between pieces. */
   readonly joint?: number;
+  /** Width of the clamps in dp when the view is so far out that the usual ones would crowd the track. */
+  readonly narrowJoint?: number;
   readonly rung?: number;
   readonly deck?: number;
   readonly handrail?: HandrailKind;
@@ -116,6 +118,7 @@ const MAX_SCALE = 2;
 const MAX_SUN_DP = 1000;
 // the near wall and its outline have to stay inside the padding of the track image
 const MAX_TRACK_WIDTH = 14;
+const MAX_NARROW_JOINT = 3;
 
 const colours = (id: string, field: string, value: unknown): number[] => {
   if (!Array.isArray(value) || value.length === 0) throw new Error(`theme ${id}: ${field} must be a list of colours`);
@@ -171,6 +174,9 @@ export const parseTheme = (id: string, json: unknown): Theme => {
     ...(o.trackWidth !== undefined && { trackWidth: positive(id, 'trackWidth', o.trackWidth, MAX_TRACK_WIDTH) }),
     ...(o.farWall !== undefined && { farWall: c('farWall') }),
     ...(o.joint !== undefined && { joint: c('joint') }),
+    ...(o.narrowJoint !== undefined && {
+      narrowJoint: positive(id, 'narrowJoint', o.narrowJoint, MAX_NARROW_JOINT),
+    }),
     ...(o.rung !== undefined && { rung: c('rung') }),
     ...(o.deck !== undefined && { deck: c('deck') }),
     ...(o.handrail !== undefined && { handrail: oneOf(id, 'handrail', HANDRAIL_KINDS, o.handrail) }),

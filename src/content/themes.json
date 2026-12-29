@@ -85,6 +85,7 @@
     "trackWidth": 12,
     "farWall": "#2662a1",
     "joint": "#2f8fe8",
+    "narrowJoint": 2,
     "rung": "#bfe4ff",
     "deck": "#ffffff",
     "handrail": "loops",
