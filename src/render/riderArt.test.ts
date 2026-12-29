@@ -4,8 +4,8 @@ import { HAIR_COLOURS, SKINS } from '../content/skins';
 import today from './lookArt/todayRider.fixture.json';
 import { paintedSpots, recordPaint } from './lookArt/recordingContext';
 import { TOPS } from './lookArt/tops';
-import { lookPictures, paintFigure, riderArt, RIDER_ART, type ArtName } from './riderArt';
-import { deckFigure, PART_BOUNDS, riderRadius, STANDING_UNIT } from './utils/riderPose';
+import { deckHeadTop, lookPictures, paintFigure, riderArt, RIDER_ART, type ArtName } from './riderArt';
+import { deckFigure, HELMET_TOP, PART_BOUNDS, riderRadius, STANDING_UNIT } from './utils/riderPose';
 import { SHOWCASE_NODES } from './utils/showcase';
 
 const NAMES = ['arm2', 'leg', 'torso', 'arm', 'head', 'headSurprised', 'standing'] as const;
@@ -230,6 +230,18 @@ describe('every thing of the look', () => {
     for (const art of [riderArt(look).head, riderArt(look).standing, pictures.head, pictures.relaxed]) {
       expect(art.top, head).toBeLessThanOrEqual(-reachUp);
     }
+  });
+
+  it('reaches as high above the head as the hat does, and no lower than a helmet', () => {
+    expect(deckHeadTop(DEFAULT_LOOK)).toBe(HELMET_TOP);
+    expect(deckHeadTop(wearing({ head: 'none' }))).toBe(HELMET_TOP);
+    expect(deckHeadTop(wearing({ head: 'helmet' }))).toBe(HELMET_TOP);
+    expect(deckHeadTop(wearing({ head: 'cap' }))).toBeCloseTo(0.237);
+    expect(deckHeadTop(wearing({ head: 'explorer-hat' }))).toBeCloseTo(0.239);
+    expect(deckHeadTop(wearing({ head: 'crown' }))).toBeCloseTo(0.276);
+    expect(deckHeadTop(wearing({ head: 'pompom-hat' }))).toBeCloseTo(0.303);
+    expect(deckHeadTop(wearing({ head: 'top-hat' }))).toBeCloseTo(0.407);
+    expect(deckHeadTop(wearing({ head: 'propeller-cap' }))).toBeCloseTo(0.326);
   });
 
   it('draws an unknown id as the default', () => {

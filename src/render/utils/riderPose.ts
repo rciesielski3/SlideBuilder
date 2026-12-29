@@ -57,7 +57,7 @@ const TORSO_REACH = 0.2;
 const SECOND_ARM_BEND = 0.6;
 const HEAD_RADIUS = 0.185;
 // the helmet and its outline reach this far above the head's centre
-const HELMET_TOP = 0.197;
+export const HELMET_TOP = 0.197;
 /** The standing figure's art unit, in rider radii; the ride parts are drawn in it too. */
 export const STANDING_UNIT = 0.15 / 64;
 
@@ -317,10 +317,10 @@ export const ragdollParts = (
   return lifted(blended, liftNeeded(blended, crash.groundY, f));
 };
 
-/** dp from the track start up to the top of the helmet of the rider on the deck. */
-export const deckHeadroom = (start: RiderPosition, scale: number): number => {
+/** dp from the track start up to the top of the helmet, or of a taller hat (`headTop`, in rider radii), of the rider on the deck. */
+export const deckHeadroom = (start: RiderPosition, scale: number, headTop = HELMET_TOP): number => {
   const { head } = seatedParts(start, DECK_SPRINGS, scale);
-  return (head.y - start.y) * scale + HELMET_TOP * riderRadius(scale);
+  return (head.y - start.y) * scale + headTop * riderRadius(scale);
 };
 
 export const deckFigure = (start: RiderPosition, scale: number): Figure => ({
