@@ -116,6 +116,18 @@ describe('settings store', () => {
     expect(await createSettingsStore(preferences).load()).toEqual({ locale: 'pl', sound: true, vibration: true });
   });
 
+  it('drops stored fields it does not know when it saves', async () => {
+    const preferences = fakePreferences('{"locale":"pl","theme":"dark","sound":false}');
+    await createSettingsStore(preferences).save({ vibration: false });
+    expect(storedRecord(preferences)).toEqual({ locale: 'pl', sound: false, vibration: false });
+  });
+
+  it('replaces a corrupt stored record with the saved change', async () => {
+    const preferences = fakePreferences('{broken');
+    await createSettingsStore(preferences).save({ sound: false });
+    expect(storedRecord(preferences)).toEqual({ sound: false });
+  });
+
   it('keeps both of two quick saves that are not awaited', async () => {
     const preferences = slowPreferences();
     const store = createSettingsStore(preferences);
