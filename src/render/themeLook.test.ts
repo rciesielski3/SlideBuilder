@@ -121,6 +121,23 @@ describe.each(plain)('a theme without the optional look fields (%s)', (id, theme
   });
 });
 
+describe.each([
+  ['playground', '#af5e2b', '#ffc398'],
+  ['park', '#2861ac', '#a1c5f1'],
+  ['winter', '#9b3438', '#f1a6a1'],
+])('the plain track of %s', (id, farWall, sheen) => {
+  it('has its own darker shade on the far wall', () => {
+    expect(only(back(themeOf(id)), 'stroke')[1]?.stroke).toBe(farWall);
+  });
+
+  it('has a light sheen 2 dp above the middle of the near wall', () => {
+    const painted = front(themeOf(id));
+    expect(only(painted, 'stroke')[2]?.stroke).toBe(sheen);
+    const [, wall, shine] = only(painted, 'moveTo').map((c) => c.args);
+    expect(shine).toEqual([wall?.[0], (wall?.[1] ?? 0) - 2]);
+  });
+});
+
 const PIECE_BUTTON = { id: 'curve-down', x: 0, y: 0, width: 64, height: 64 } as const;
 const buttonCalls = (track: TrackColours, dimmed = false): unknown[][] =>
   recordCalls((gfx) => {
@@ -341,6 +358,17 @@ describe('striped piece icons', () => {
     // the ink round the end of the piece, then the connector on it
     expect(radii(drawn).slice(-4)).toEqual([7, 7, 5, 5]);
     expect(colours(drawn)).toEqual(expect.arrayContaining([0xe8322f, 0x8b3fd6, 0x2f8fe8]));
+  });
+
+  it('run from red on top to violet underneath', () => {
+    const drawn = buttonCalls(striped);
+    const heights = (colour: number): number[] => {
+      const style = drawn.findIndex(([name, , used]) => name === 'lineStyle' && used === colour);
+      const [, points] = drawn[style + 1] as [string, readonly { y: number }[]];
+      return points.map((p) => p.y);
+    };
+    const violet = heights(0x8b3fd6);
+    for (const [i, red] of heights(0xe8322f).entries()) expect(red).toBeLessThan(violet[i] ?? 0);
   });
 
   it('are 8 wide in the piece counter, with a connector of radius 3.6', () => {
