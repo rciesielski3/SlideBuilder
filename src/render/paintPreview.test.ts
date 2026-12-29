@@ -3,7 +3,7 @@ import { themeOf } from '../content/themes';
 import { WORLDS } from '../content/worlds';
 import { paintPreview } from './paintPreview';
 import { css, PALETTE } from './theme';
-import { PLANES, sunCentre } from './utils/planes';
+import { archFrame, PLANES, sunCentre } from './utils/planes';
 
 const spies = vi.hoisted(() => {
   const painter = (): ReturnType<typeof vi.fn> => vi.fn(() => (): void => undefined);
@@ -152,8 +152,10 @@ describe('world card sun', () => {
       spies.paintSun.mock.invocationCallOrder[0] ?? 0,
     );
     const sun = sunCentre(arched.sunAt, screen, screen.height - 22);
-    const moved = calls.filter((c) => c[0] === 'translate').map((c) => c[1]);
-    expect(moved.filter((x) => (x as number) < sun.x - arched.sunAt.size)).not.toHaveLength(0);
+    const { skyArch, stripes = [] } = arched;
+    if (!skyArch) throw new Error('no arch');
+    const { centre } = archFrame(skyArch, stripes.length);
+    expect(calls).toContainEqual(['translate', sun.x - centre.x, sun.y + skyArch.below - centre.y]);
   });
 
   it('paints no sky arch for a theme without one', () => {

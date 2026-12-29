@@ -5,7 +5,7 @@ import themesJson from '../content/themes.json';
 import { WORLDS } from '../content/worlds';
 import { Backdrop, DEPTH } from './backdrop';
 import { HORIZONS } from './paintScenery';
-import { PLANES, sunCentre, texelRatio, textureSize } from './utils/planes';
+import { archFrame, PLANES, sunCentre, texelRatio, textureSize } from './utils/planes';
 import { buildView, easeIntoPlayback, INTRO_S } from './utils/view';
 
 const paints = vi.hoisted(() => {
@@ -530,9 +530,10 @@ describe('Backdrop sky arch', () => {
     expect(depth).toBeLessThan(depths.get('ride:backdrop:farHills') ?? NaN);
     const { sunAt, skyArch } = themeOf(arched);
     const sun = sunCentre(sunAt, SCREEN, 320);
-    const at = positions.get(key);
-    expect(at?.x).toBe(sun.x);
-    expect((at?.y ?? 0) - sun.y).toBeLessThan(skyArch?.below ?? 0);
+    if (!skyArch) throw new Error('no arch');
+    const frame = archFrame(skyArch, themeOf(arched).stripes?.length ?? 0);
+    // images are placed by their middle
+    expect(positions.get(key)).toEqual({ x: sun.x, y: sun.y + skyArch.below - frame.centre.y + frame.height / 2 });
   });
 
   it('is not built for a theme without one', () => {
