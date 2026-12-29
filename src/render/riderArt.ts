@@ -8,10 +8,12 @@ import { oval, outlined, paintShape, pill, reach, roundEnds, shape } from './loo
 import { relaxedArm, TOPS, type Top } from './lookArt/tops';
 import {
   DRAW_ORDER,
+  HEAD_UNIT,
   HELMET_TOP,
   PART_BOUNDS,
   STANDING_UNIT,
   type Bounds,
+  type Circle,
   type PartName,
   type Parts,
 } from './utils/riderPose';
@@ -32,7 +34,6 @@ export type ArtName = PartName | 'legSingle' | 'headSurprised' | 'standing';
 /** `hair` is the loose hair behind the body, on the head's pose; only some hairdos have it, and then the heads leave it out. */
 export type RiderArt = Readonly<Record<ArtName, Art>> & { readonly hair?: Art };
 
-const HEAD_UNIT = 0.185 / 100;
 const FEET_Y = 352;
 // room around the painted part, because baking clears the outer rows of a texture
 const PART_MARGIN = 4;
@@ -132,6 +133,8 @@ const partArt = ({ left, top, right, bottom }: Bounds, paint: Paint): Art => ({
   paint,
 });
 
+// with its ink edge
+const FACE_RADIUS = 107;
 const FACE_BOX = { left: -130, top: -120, right: 130, bottom: 120 };
 const STANDING_BOX = { left: -175, top: -135, right: 175, bottom: FEET_Y + 18 };
 
@@ -300,6 +303,13 @@ const lookPicturesFor = (look: Look): LookPictures => {
 /** How far the hat reaches above the head's centre, in rider radii; never less than a helmet. */
 export const deckHeadTop = (look: Look): number =>
   Math.max(HELMET_TOP, -(pick(HATS, look.head, DEFAULT_LOOK.head).extent?.top ?? 0) * HEAD_UNIT);
+
+/** Circles around all that a look's head paints, in head art units; for resting it on the ground. */
+export const headOutline = (look: Look): readonly Circle[] => {
+  const { hat, hairdo } = dressed(look);
+  const hair = hat.open === true ? hairdo.outline : (hairdo.tuckedOutline ?? hairdo.outline);
+  return [[0, 0, FACE_RADIUS], ...(hat.outline ?? []), ...(hair ?? [])];
+};
 
 export const lookKey = (look: Look): string => [look.head, look.top, look.hair, look.hairColor].join('|');
 

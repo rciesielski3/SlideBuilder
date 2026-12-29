@@ -6,6 +6,8 @@ import {
   riderAt,
   type Ragdoll,
   type RagdollPose,
+  RIDER_SHAPES,
+  rotate,
   type RideResult,
   type RideSample,
   type RiderPosition,
@@ -56,6 +58,14 @@ const LEG_REACH = 0.21;
 const TORSO_REACH = 0.2;
 const SECOND_ARM_BEND = 0.6;
 const HEAD_RADIUS = 0.185;
+/** The head's art unit, in rider radii. */
+export const HEAD_UNIT = HEAD_RADIUS / 100;
+// the physics joint overshoots its limit on impacts
+const NECK_LIMIT = (33 * Math.PI) / 180;
+// frames on each side
+const NECK_SMOOTHING = 3;
+const NECK_HEIGHT = RIDER_SHAPES.torso.kind === 'box' ? RIDER_SHAPES.torso.height / 2 : 0;
+const NECK_TO_HEAD = RIDER_SHAPES.head.kind === 'circle' ? RIDER_SHAPES.head.radius : 0;
 // the helmet and its outline reach this far above the head's centre
 export const HELMET_TOP = 0.197;
 /** The standing figure's art unit, in rider radii; the ride parts are drawn in it too. */
@@ -96,8 +106,8 @@ export const STANDING_HEAD_SCALE = (100 * STANDING_UNIT) / HEAD_RADIUS;
 // the far leg's place beside the near one in the art of the two legs, y down
 const FAR_LEG = { x: 20, y: -13 } as const;
 
-/** A circle of a part's outline: centre from the pivot with y down, and radius, in standing units. */
-type Circle = readonly [x: number, y: number, r: number];
+/** A circle of a part's outline: centre from the pivot with y down, and radius, in the part's art units. */
+export type Circle = readonly [x: number, y: number, r: number];
 
 const trouser = (x: number, y: number): Circle[] => [
   [x, y - 62, 33],
@@ -162,6 +172,8 @@ const sampleAt = (samples: readonly RideSample[], t: number): { speed: number; h
 };
 
 const lerp = (a: number, b: number, k: number): number => a + (b - a) * k;
+
+const mix = (a: Point, b: Point, k: number): Point => ({ x: lerp(a.x, b.x, k), y: lerp(a.y, b.y, k) });
 
 /** Integrates the springs once for the whole ride; the returned function only reads the result. */
 export const rideMotion = (ride: RideResult): Motion => {
@@ -251,7 +263,7 @@ const mapParts = (make: (name: PartName) => Pose): Parts =>
   Object.fromEntries(DRAW_ORDER.map((name) => [name, make(name)])) as Record<PartName, Pose>;
 
 // the simulated bodies are physics-sized, so the drawn ones are spread around the torso to fit the bigger art
-const spread = (pose: RagdollPose, headAtStart: number, f: number): Parts => {
+const spread = (pose: RagdollPose, f: number): Parts => {
   const out = ({ x, y, angle }: Pose): Pose => ({
     x: pose.torso.x + (x - pose.torso.x) * f,
     y: pose.torso.y + (y - pose.torso.y) * f,
@@ -261,13 +273,12 @@ const spread = (pose: RagdollPose, headAtStart: number, f: number): Parts => {
   const half = ARM_HALF * f;
   const shoulder = { x: arm.x - Math.sin(arm.angle) * half, y: arm.y + Math.cos(arm.angle) * half };
   const bent = arm.angle + SECOND_ARM_BEND;
-  const head = out(pose.head);
   return {
     arm2: { x: shoulder.x + Math.sin(bent) * half, y: shoulder.y - Math.cos(bent) * half, angle: bent },
     leg: out(pose.leg),
     torso: out(pose.torso),
     arm,
-    head: { ...head, angle: head.angle - headAtStart },
+    head: out(pose.head),
   };
 };
 
@@ -280,10 +291,10 @@ const bottomOf = (name: PartName, { y, angle }: Pose, f: number): number => {
   return y + (Math.min(left * sin, right * sin) + Math.min(-top * cos, -bottom * cos)) * STANDING_UNIT * f;
 };
 
-const circlesBottom = (circles: readonly Circle[], { y, angle }: Pose, f: number): number => {
+const circlesBottom = (circles: readonly Circle[], { y, angle }: Pose, f: number, unit = STANDING_UNIT): number => {
   const sin = Math.sin(angle);
   const cos = Math.cos(angle);
-  return y + Math.min(...circles.map(([dx, dy, r]) => dx * sin - dy * cos - r)) * STANDING_UNIT * f;
+  return y + Math.min(...circles.map(([dx, dy, r]) => dx * sin - dy * cos - r)) * unit * f;
 };
 
 const outlineBottomOf = (name: PartName, pose: Pose, f: number): number =>
@@ -295,26 +306,80 @@ const liftNeeded = (parts: Parts, groundY: number, f: number, bottom = bottomOf)
 const lifted = (parts: Parts, lift: number): Parts =>
   lift === 0 ? parts : mapParts((name) => ({ ...parts[name], y: parts[name].y + lift }));
 
-/** `from` is the last drawn pose; the difference to the first crash frame dies out over about 0.25 s. */
+const clampNeck = (angle: number): number => Math.max(-NECK_LIMIT, Math.min(NECK_LIMIT, angle));
+
+const neckBend = ({ head, torso }: RagdollPose): number => clampNeck(wrapAngle(head.angle - torso.angle));
+
+// whole crash at once and not a running filter, as playback jumps back for the slow motion
+const necks = new WeakMap<Ragdoll['frames'], ReadonlyMap<RagdollPose, number>>();
+
+const smoothedNecks = (frames: Ragdoll['frames']): ReadonlyMap<RagdollPose, number> => {
+  const known = necks.get(frames);
+  if (known) return known;
+  const raw = frames.map(({ pose }) => neckBend(pose));
+  const made = new Map(
+    frames.map(({ pose }, i) => {
+      // narrower towards the ends, so the first frame stays exact
+      const half = Math.min(NECK_SMOOTHING, i, raw.length - 1 - i);
+      let sum = 0;
+      for (let j = -half; j <= half; j++) sum += (half + 1 - Math.abs(j)) * (raw[i + j] ?? 0);
+      return [pose, sum / (half + 1) ** 2];
+    }),
+  );
+  necks.set(frames, made);
+  return made;
+};
+
+/** From the middle of the torso to the middle of the head, in the torso's own axes and in rider radii. */
+const headFromTorso = (neck: number): Point => {
+  const { x, y } = rotate({ x: 0, y: NECK_TO_HEAD }, neck);
+  return { x, y: NECK_HEIGHT + y };
+};
+
+/**
+ * `from` is the last drawn pose; the difference to the first crash frame dies out over about 0.25 s. `headOutline` is
+ * what the hat and the hair add around the head, in head art units.
+ */
 export const ragdollParts = (
   crash: Pick<Ragdoll, 'frames' | 'groundY'>,
   pose: RagdollPose,
   t: number,
   from: Parts,
   scale: number,
+  headOutline: readonly Circle[] = [],
 ): Parts => {
   const start = crash.frames[0];
   if (!start) throw new Error('no frames to play');
   const f = riderRadius(scale) / scale;
-  const drawn = spread(pose, start.pose.head.angle, f);
-  const first = spread(start.pose, start.pose.head.angle, f);
+  const drawn = spread(pose, f);
+  const first = spread(start.pose, f);
   const decay = Math.exp(-t * BLEND_RATE);
   const blended = mapParts((name) => ({
     x: drawn[name].x + (from[name].x - first[name].x) * decay,
     y: drawn[name].y + (from[name].y - first[name].y) * decay,
     angle: drawn[name].angle + wrapAngle(from[name].angle - first[name].angle) * decay,
   }));
-  return lifted(blended, liftNeeded(blended, crash.groundY, f));
+
+  const { torso } = blended;
+  const neck = smoothedNecks(crash.frames).get(pose) ?? neckBend(pose);
+  const shownNeck = wrapAngle(from.head.angle - from.torso.angle);
+  // blended in the torso's axes, or the neck would get shorter on the way
+  const shown = rotate({ x: from.head.x - from.torso.x, y: from.head.y - from.torso.y }, -from.torso.angle);
+  const own = headFromTorso(neck);
+  const offset = rotate(mix(own, { x: shown.x / f, y: shown.y / f }, decay), torso.angle);
+  const parts: Parts = {
+    ...blended,
+    head: {
+      x: torso.x + offset.x * f,
+      y: torso.y + offset.y * f,
+      angle: torso.angle + clampNeck(neck + wrapAngle(shownNeck - neckBend(start.pose)) * decay),
+    },
+  };
+
+  const bare = liftNeeded(parts, crash.groundY, f);
+  const dressed = Math.max(bare, crash.groundY - circlesBottom(headOutline, parts.head, f, HEAD_UNIT));
+  // eased in, as the last drawn pose stands on the bare head
+  return lifted(parts, lerp(dressed, bare, decay));
 };
 
 /** dp from the track start up to the top of the helmet, or of a taller hat (`headTop`, in rider radii), of the rider on the deck. */
@@ -333,6 +398,7 @@ export interface RideFigure {
   readonly crash: Ragdoll | undefined;
   readonly motion: Motion;
   readonly groundY: number;
+  readonly headOutline?: readonly Circle[];
 }
 
 const lastSample = ({ samples }: RideResult): RideSample => {
@@ -348,8 +414,6 @@ const groundedParts = (at: RiderPosition, springs: Springs, groundY: number, sca
 };
 
 const smooth = (k: number): number => k * k * (3 - 2 * k);
-
-const mix = (a: Point, b: Point, k: number): Point => ({ x: lerp(a.x, b.x, k), y: lerp(a.y, b.y, k) });
 
 /** The point `length` from `from` in the direction of a hanging limb turned by `angle`. */
 const along = ({ x, y }: Point, angle: number, length: number): Point => ({
@@ -465,7 +529,7 @@ export const figureAt = (
     const { pose } = playback;
     const t = crash.frames.find((frame) => frame.pose === pose)?.t ?? Number.POSITIVE_INFINITY;
     const from = groundedParts(lastSample(ride), end, groundY, scale);
-    return { kind: 'ragdoll', parts: ragdollParts(crash, pose, t, from, scale) };
+    return { kind: 'ragdoll', parts: ragdollParts(crash, pose, t, from, scale, input.headOutline) };
   }
   if (!('rider' in playback)) throw new Error('crash pose without a crash');
   if (ride.dismount?.result === 'landed') return { kind: 'standing', at: playback.rider };

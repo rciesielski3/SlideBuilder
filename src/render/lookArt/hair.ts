@@ -1,5 +1,6 @@
 import { oval, outlined, shape, type Extent } from './paint';
 import { PALETTE } from '../theme';
+import type { Circle } from '../utils/riderPose';
 
 type Paint = (ctx: CanvasRenderingContext2D, colour: number) => void;
 
@@ -15,11 +16,21 @@ export interface Hairdo {
   /** Hangs below the chin, so on the seated rider it is a layer of its own, behind the body. */
   readonly loose?: boolean;
   readonly extent?: Extent;
+  /** What reaches beyond the head with the crown bare, for resting it on the ground. */
+  readonly outline?: readonly Circle[];
+  /** The same under a hat that covers the crown, when it differs. */
+  readonly tuckedOutline?: readonly Circle[];
 }
 
 const hairOutline = (colour: number): ReturnType<typeof outlined> => outlined(colour, 12);
 
 const short: Hairdo = {
+  outline: [
+    [-104, 48, 6],
+    [-62, -100, 7],
+    [58, -104, 7],
+  ],
+  tuckedOutline: [[-104, 48, 6]],
   back: (ctx, c) => {
     shape(ctx, 'M-60 -78 Q-122 -30 -104 48 L-70 40 Z', hairOutline(c));
   },
@@ -35,6 +46,14 @@ const short: Hairdo = {
 const long: Hairdo = {
   loose: true,
   extent: { left: -139, bottom: 190 },
+  outline: [
+    [-112, 20, 6],
+    [-124, 110, 6],
+    [-132, 168, 6],
+    [-96, 176, 6],
+    [-20, 172, 6],
+    [30, 160, 6],
+  ],
   back: (ctx, c) => {
     shape(
       ctx,
@@ -61,6 +80,18 @@ const long: Hairdo = {
 const ponytail: Hairdo = {
   loose: true,
   extent: { left: -185, bottom: 130 },
+  outline: [
+    [-149, -21, 6],
+    [-172, 34, 6],
+    [-159, 80, 6],
+    [-128, 104, 6],
+  ],
+  tuckedOutline: [
+    [-145, 6, 6],
+    [-168, 56, 6],
+    [-155, 100, 6],
+    [-124, 122, 6],
+  ],
   back: (ctx, c) => {
     shape(ctx, 'M-84 -30 Q-170 -44 -172 34 Q-170 92 -128 104 Q-146 60 -120 34 Q-104 20 -90 22 Z', hairOutline(c));
   },
@@ -79,6 +110,14 @@ const ponytail: Hairdo = {
 
 const emo: Hairdo = {
   extent: { left: -133, bottom: 90, top: -125 },
+  outline: [
+    [-122, 64, 6],
+    [-100, 84, 6],
+  ],
+  tuckedOutline: [
+    [-118, 66, 6],
+    [-98, 86, 6],
+  ],
   back: (ctx, c) => {
     shape(ctx, 'M-66 -78 Q-126 -20 -122 64 L-104 58 L-100 84 L-64 60 Z', hairOutline(c));
   },

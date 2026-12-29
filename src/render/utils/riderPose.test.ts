@@ -327,13 +327,16 @@ describe('figureAt', () => {
     expect(parts.head.y - 0.185 * f).toBeCloseTo(5, 9);
   });
 
-  it('tilts the ragdoll head relative to the first crash frame', () => {
+  it('bends the settled head from the torso as far as the simulated neck is bent', () => {
     const { nodes, ride } = run(FLY_OFF);
     const crash = crashOf(nodes, ride);
     const settled = partsOf(drawn(figureOf(ride, crash), Number.POSITIVE_INFINITY));
-    const tilt = (crash.frames.at(-1)?.pose.head.angle ?? 0) - (crash.frames[0]?.pose.head.angle ?? 0);
-    expect(Math.abs(tilt)).toBeGreaterThan(0.1);
-    expect(settled.head.angle).toBeCloseTo(tilt, 9);
+    const pose = crash.frames.at(-1)?.pose;
+    if (!pose) throw new Error('no frames');
+    const neck = pose.head.angle - pose.torso.angle;
+    const bend = settled.head.angle - settled.torso.angle;
+    expect(Math.abs(neck)).toBeGreaterThan(0.1);
+    expect(Math.atan2(Math.sin(bend - neck), Math.cos(bend - neck))).toBeCloseTo(0, 4);
   });
 
   it('never draws the ragdoll under the ground', () => {

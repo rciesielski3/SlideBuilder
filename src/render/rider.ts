@@ -1,10 +1,17 @@
 import type * as Phaser from 'phaser';
 import { addCanvasTexture, sceneKey } from './canvasTexture';
 import { DEFAULT_LOOK, type Look, type Pose } from '../core';
-import { deckHeadTop, lookKey, riderArt, type Art, type ArtName } from './riderArt';
+import { deckHeadTop, headOutline, lookKey, riderArt, type Art, type ArtName } from './riderArt';
 import { ratioOf } from './utils/density';
 import { textureSize } from './utils/planes';
-import { DRAW_ORDER, riderRadius, STANDING_HEAD_SCALE, type Figure, type PartName } from './utils/riderPose';
+import {
+  DRAW_ORDER,
+  riderRadius,
+  STANDING_HEAD_SCALE,
+  type Circle,
+  type Figure,
+  type PartName,
+} from './utils/riderPose';
 import { MAX_BUILD_SCALE, type ViewTransform } from './utils/view';
 
 // behind the near wall while seated, above it once off the slide; all below the HUD at 0
@@ -44,6 +51,10 @@ export class Rider {
 
   get deckHeadTop(): number {
     return deckHeadTop(this.look);
+  }
+
+  get headOutline(): readonly Circle[] {
+    return headOutline(this.look);
   }
 
   private keyOf(name: ArtName | 'hair'): string {

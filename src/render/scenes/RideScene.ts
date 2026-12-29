@@ -517,7 +517,13 @@ export class RideScene extends Phaser.Scene {
       const easing = startsOnBuild && elapsed < INTRO_S;
       backdrop.draw(themeId, view, nodes, screen, state.draft.pieces, easing ? followed.scale : undefined);
       this.view = view;
-      const figure = { ride, crash, motion: this.motionOf(ride), groundY: groundYOf(nodes) };
+      const figure = {
+        ride,
+        crash,
+        motion: this.motionOf(ride),
+        groundY: groundYOf(nodes),
+        headOutline: rider.headOutline,
+      };
       rider.draw(figureAt(figure, playback, elapsed, this.holdSeconds, view.scale), view);
     }
     this.replaying = state.screen === 'playing' && replaying;
