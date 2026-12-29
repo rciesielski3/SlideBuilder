@@ -435,6 +435,28 @@ describe('sound and vibration switches', () => {
     });
   });
 
+  it.each([
+    { width: 568, height: 320 },
+    { width: 640, height: 360 },
+    { width: 844, height: 390 },
+    { width: 2400, height: 1080 },
+  ])('lay out the language across the panel and the other rows two to a line on $width x $height', (size) => {
+    const view = viewOf(SETTINGS, { size, safe: none }, freshProgress(), AUDIO);
+    const [language, sound, vibration, about, adults] = ['language', 'sound', 'vibration', 'about', 'adults'].map(
+      (id) => find(view, id).rect,
+    );
+    if (!language || !sound || !vibration || !about || !adults) throw new Error('missing row');
+    expect(language.width).toBeCloseTo(sound.width * 2 + 16);
+    expect(sound.x).toBe(language.x);
+    expect(vibration.x).toBeGreaterThan(sound.x);
+    expect(about.x).toBe(sound.x);
+    expect(adults.x).toBe(vibration.x);
+    expect(vibration.y).toBe(sound.y);
+    expect(adults.y).toBe(about.y);
+    expect(sound.y).toBeGreaterThan(language.y);
+    expect(about.y).toBeGreaterThan(sound.y);
+  });
+
   it('give a tap on a row to its own switch', () => {
     const view = viewOf(SETTINGS, SCREENS[0], freshProgress(), AUDIO);
     expect(tapEvent(view, centre(find(view, 'sound').rect))).toEqual({ type: 'toggle', setting: 'sound' });

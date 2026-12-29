@@ -121,7 +121,7 @@ export const settingsView = (
     options: LOCALES.map((locale) => ({ label: locale.toUpperCase(), event: { type: 'language', locale } as const })),
     selected: LOCALES.indexOf(getLocale()),
   } as const;
-  const label = layout.compact ? COMPACT_LABEL : undefined;
+  const label = layout.compact && layout.narrow ? COMPACT_LABEL : undefined;
   const layer = screenLayer(layout.header, t('settings'), [
     panelItem(layout.panel),
     ...rowItems('language', layout.language, t('language'), languages),

@@ -55,8 +55,9 @@ export interface SettingsLayout {
   readonly language: Rect;
   readonly sound?: Rect;
   readonly vibration?: Rect;
-  /** The language row spans the panel and the rest sit two to a line, so five rows fit a short narrow panel. */
+  /** The language row spans the panel and the rest sit two to a line; used with the switches wherever there are two columns, and on a narrow panel too short for one. */
   readonly compact: boolean;
+  readonly narrow: boolean;
   readonly about: Rect;
   readonly adults: Rect;
   readonly reset: Rect;
@@ -95,6 +96,7 @@ export const settingsLayout = (screen: Size, safeArea: Insets, audio = false): S
       header,
       panel: { ...panel, height: resetRect.y + RESET.height + reset.below - panel.y },
       compact,
+      narrow,
       language,
       ...(sound && vibration && { sound, vibration }),
       about,
@@ -103,10 +105,11 @@ export const settingsLayout = (screen: Size, safeArea: Insets, audio = false): S
       version: { ...versionColumn, ...line },
     };
   };
-  const roomy = build({ inset: PAD.roomy, pitch: ROW.pitch, height: ROW.height }, RESET);
+  const twoColumns = audio && !narrow;
+  const roomy = build({ inset: PAD.roomy, pitch: ROW.pitch, height: ROW.height }, RESET, twoColumns);
   if (roomy.panel.height <= panel.height) return roomy;
-  const tight = build(TIGHT_ROWS, TIGHT_RESET);
-  return tight.panel.height <= panel.height || !audio || !narrow ? tight : build(TIGHT_ROWS, TIGHT_RESET, true);
+  const tight = build(TIGHT_ROWS, TIGHT_RESET, twoColumns);
+  return tight.panel.height <= panel.height || !audio || twoColumns ? tight : build(TIGHT_ROWS, TIGHT_RESET, true);
 };
 
 export interface AboutLayout {
