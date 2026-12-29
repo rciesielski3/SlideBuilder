@@ -10,7 +10,15 @@ import { t } from '../uiStrings';
 import { confirmLayout, type HeaderLayout, type Rect } from './layout';
 import { EXTERNAL_LINKS, type ExternalLink } from '../../platform/externalLinks';
 import { YEAR_DIGITS } from './ageGate';
-import { aboutLayout, adultsLayout, APP_ICON_SIZE, gateLayout, pageLayout, settingsLayout } from './settingsLayout';
+import {
+  aboutLayout,
+  adultsLayout,
+  APP_ICON_SIZE,
+  gateLayout,
+  pageLayout,
+  settingsLayout,
+  type SettingsLayout,
+} from './settingsLayout';
 import type { Size } from './view';
 
 const RESET_SIZE = 17;
@@ -71,18 +79,54 @@ const resetItem = (rect: Rect, enabled: boolean): MenuItem => {
   return enabled ? { ...item, event, look: 'danger' } : { ...item, look: 'faded' };
 };
 
-export const settingsView = (screen: Size, safe: Insets, version: string, canReset: boolean): MenuLayer => {
-  const layout = settingsLayout(screen, safe);
+export interface AudioSettings {
+  readonly sound: boolean;
+  readonly vibration: boolean;
+}
+
+const audioRows = (layout: SettingsLayout, audio: AudioSettings | undefined, size?: number): MenuItem[] => {
+  const { sound, vibration } = layout;
+  if (!audio || !sound || !vibration) return [];
+  return [
+    ...rowItems(
+      'sound',
+      sound,
+      t('sound'),
+      { kind: 'toggle', on: audio.sound },
+      { type: 'toggle', setting: 'sound' },
+      size,
+    ),
+    ...rowItems(
+      'vibration',
+      vibration,
+      t('vibration'),
+      { kind: 'toggle', on: audio.vibration },
+      { type: 'toggle', setting: 'vibration' },
+      size,
+    ),
+  ];
+};
+
+export const settingsView = (
+  screen: Size,
+  safe: Insets,
+  version: string,
+  canReset: boolean,
+  audio?: AudioSettings,
+): MenuLayer => {
+  const layout = settingsLayout(screen, safe, audio !== undefined);
   const languages = {
     kind: 'choice',
     options: LOCALES.map((locale) => ({ label: locale.toUpperCase(), event: { type: 'language', locale } as const })),
     selected: LOCALES.indexOf(getLocale()),
   } as const;
+  const label = layout.compact ? NARROW_LABEL : undefined;
   const layer = screenLayer(layout.header, t('settings'), [
     panelItem(layout.panel),
     ...rowItems('language', layout.language, t('language'), languages),
-    ...rowItems('about', layout.about, t('about'), { kind: 'link' }, { type: 'about' }),
-    ...rowItems('adults', layout.adults, t('adults'), { kind: 'gate' }, { type: 'gate' }),
+    ...audioRows(layout, audio, label),
+    ...rowItems('about', layout.about, t('about'), { kind: 'link' }, { type: 'about' }, label),
+    ...rowItems('adults', layout.adults, t('adults'), { kind: 'gate' }, { type: 'gate' }, label),
     resetItem(layout.reset, canReset),
   ]);
   return { ...layer, texts: [withinCentre(versionText(version), VERSION_SIZE, layout.version, PALETTE.muted)] };

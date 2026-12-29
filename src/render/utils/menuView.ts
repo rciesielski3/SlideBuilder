@@ -32,7 +32,15 @@ import type { IconSpec, MenuItem, MenuLayer, MenuView, TextSpec } from '../ui/ty
 import { gearRect, lookRect } from './settingsLayout';
 import { keysView } from './keysView';
 import { lookView, unlockDialog } from './lookView';
-import { aboutView, adultsView, gateDialog, pageView, resetDialog, settingsView } from './settingsView';
+import {
+  aboutView,
+  adultsView,
+  gateDialog,
+  pageView,
+  resetDialog,
+  settingsView,
+  type AudioSettings,
+} from './settingsView';
 import { containsPoint, homeLayout, levelSelectLayout, worldMapLayout, type Rect } from './layout';
 import { CARDS_PER_PAGE, clampMapPage, mapCardCount } from './mapPages';
 import type { MenuEvent, MenuState } from './menuFlow';
@@ -407,6 +415,7 @@ export const menuView = (
   teaser = false,
   version = '',
   catalogue: SkinCatalogue = CATALOGUE,
+  audio?: AudioSettings,
 ): MenuView => {
   const scenery = sceneryOf(state, worlds);
   const view = (base: MenuLayer): MenuView => ({ base, ...(scenery && { scenery }) });
@@ -421,12 +430,12 @@ export const menuView = (
       return { base: EMPTY };
     case 'settings':
       return {
-        ...view(settingsView(screen, safe, version, hasProgressToReset(progress))),
+        ...view(settingsView(screen, safe, version, hasProgressToReset(progress), audio)),
         ...(state.confirmingReset && { dialog: resetDialog(screen, safe, totalStars(progress, worlds)) }),
       };
     case 'gate':
       return {
-        ...view(settingsView(screen, safe, version, hasProgressToReset(progress))),
+        ...view(settingsView(screen, safe, version, hasProgressToReset(progress), audio)),
         dialog: gateDialog(screen, safe, state.digits),
       };
     case 'adults':
