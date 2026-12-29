@@ -1,3 +1,4 @@
+import '../../polyfills';
 import { buildTrack, DEFAULT_RIDE, draftSpec, simulateRide } from '../../core';
 import { runRagdollTask, type RagdollWorkerRequest, type RagdollWorkerResponse } from './ragdollTask';
 
