@@ -523,6 +523,9 @@ test.describe('result banners', () => {
     await page.goto('/');
     await expectMenu(page, { scene: 'menu', screen: 'home' });
     await tapMenu(page, 'play');
+    await expectMenu(page, { screen: 'worldMap', page: 1, settled: true });
+    await tapMenu(page, 'page:prev');
+    await expectMenu(page, { screen: 'worldMap', page: 0, settled: true });
     await tapMenu(page, 'world:w2');
     await expectMenu(page, { screen: 'levelSelect', worldId: 'w2' });
     await tapMenu(page, 'level:9');

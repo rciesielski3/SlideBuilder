@@ -100,7 +100,7 @@ test('buys a key in the grown-ups area and spends it on a thing in the look scre
   expect(await playCalls(page)).toEqual(['sync', 'prices']);
   const texts = await allTexts(page);
   expect(texts).toEqual(expect.arrayContaining(['Klucze', '1 klucz', '3 klucze', 'Wszystkie rzeczy*', PRICES.keys_3]));
-  expect(texts).toContain('Do odblokowania zostało: 7');
+  expect(texts).toContain('Do odblokowania zostało: 9');
   expect(await counter(page)).toBe('0');
 
   await tap(page, 'buy:keys_1');
@@ -267,6 +267,6 @@ test('shows the keys screen in English', async ({ page }) => {
   await intoKeys(page);
   await pricesShown(page);
   expect(await allTexts(page)).toEqual(
-    expect.arrayContaining(['Keys', '1 key unlocks any 1 item.', 'Items left to unlock: 7', 'Restore purchases']),
+    expect.arrayContaining(['Keys', '1 key unlocks any 1 item.', 'Items left to unlock: 9', 'Restore purchases']),
   );
 });
