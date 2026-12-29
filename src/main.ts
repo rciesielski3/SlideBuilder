@@ -1,3 +1,6 @@
+// both first: Phaser and the app need the built-ins, and its import errors need the guard
+import './polyfills';
+import { disarm, fail } from './bootGuard';
 import * as Phaser from 'phaser';
 import './fonts.css';
 import { lockLandscape } from './platform/orientation';
@@ -87,6 +90,7 @@ const boot = async (): Promise<void> => {
 
   const reveal = (): void => {
     if (game.scene.getScenes(true).length === 0) return;
+    disarm();
     game.canvas.style.visibility = '';
     game.events.off(Phaser.Core.Events.POST_RENDER, reveal);
   };
@@ -107,4 +111,4 @@ const boot = async (): Promise<void> => {
 };
 
 void lockLandscape();
-void boot();
+void boot().catch(fail);
