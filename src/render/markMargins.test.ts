@@ -156,8 +156,8 @@ const WORN: readonly Progress[] = [
 describe.each(SCREENS)('marks on the look cards on $name', ({ size, safe }) => {
   const cardsOf = (tab: (typeof LOOK_TABS)[number]): { item: MenuItem; picture: Rect; label: Rect }[] =>
     WORN.flatMap((progress) => {
-      const layout = lookLayout(size, safe, tab, HAIR_COLOURS.length);
-      return menuView({ screen: 'look', tab }, WORLDS, progress, size, safe)
+      const layout = lookLayout(size, safe, { tab, colours: HAIR_COLOURS.length });
+      return menuView({ screen: 'look', tab, page: 0 }, WORLDS, progress, size, safe)
         .base.items.filter((i) => i.id.startsWith('skin:'))
         .map((item, i) => {
           const card = layout.cards[i];
@@ -199,7 +199,10 @@ describe.each(SCREENS)('marks on the look cards on $name', ({ size, safe }) => {
 // no hairstyle is a trophy yet, so the row of stars is checked on the layout itself
 describe.each(SCREENS.filter(({ size }) => size.width === 844))('trophy stars in a row on $name', ({ size, safe }) => {
   it('keep the same margins and stay off the picture, the name and the padlock', () => {
-    for (const { rect, marks, trophy, picture, label } of lookLayout(size, safe, 'hair', HAIR_COLOURS.length).cards) {
+    for (const { rect, marks, trophy, picture, label } of lookLayout(size, safe, {
+      tab: 'hair',
+      colours: HAIR_COLOURS.length,
+    }).cards) {
       expect(marks).toBe('row');
       const stars = trophy.at.flatMap((at) => drawn({ kind: 'star', filled: true, radius: trophy.radius, at }));
       const lock = drawn({

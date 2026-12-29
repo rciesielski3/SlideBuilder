@@ -10,7 +10,7 @@ import { createSettingsStore } from './platform/settingsStore';
 import { samePacks } from './core';
 import { TEASER } from './content/teaser';
 import { WORLDS } from './content/worlds';
-import { debugPurchases } from './render/debugState';
+import { debugCatalogue, debugPurchases } from './render/debugState';
 import { MenuScene } from './render/scenes/MenuScene';
 import { HINT_EVENT, RideScene } from './render/scenes/RideScene';
 import { createNavigator } from './render/utils/navigator';
@@ -31,6 +31,7 @@ const boot = async (): Promise<void> => {
     loadUiFonts(document.fonts),
   ]);
   setLocale(locale ?? detectLocale(navigator.languages));
+  const catalogue = debugCatalogue();
   const nav = createNavigator({
     worlds: WORLDS,
     progress,
@@ -49,6 +50,7 @@ const boot = async (): Promise<void> => {
     year: () => new Date().getFullYear(),
     purchases: debugPurchases() ?? createPurchases(),
     teaser: TEASER,
+    ...(catalogue && { catalogue }),
   });
   void nav.sync();
   onAppResume(nav.resume);
@@ -65,7 +67,7 @@ const boot = async (): Promise<void> => {
     canvasStyle: 'visibility: hidden',
     scale: { mode: Phaser.Scale.NONE, ...backing(), zoom: 1 / ratio },
     scene: [
-      new MenuScene({ worlds: WORLDS, nav, teaser: TEASER, version: APP_VERSION }),
+      new MenuScene({ worlds: WORLDS, nav, teaser: TEASER, version: APP_VERSION, ...(catalogue && { catalogue }) }),
       new RideScene({
         worlds: WORLDS,
         progress,

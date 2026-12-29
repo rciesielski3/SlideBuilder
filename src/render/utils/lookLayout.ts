@@ -1,12 +1,23 @@
-import type { Point } from '../../core';
+import { LOOK_SLOTS, PACK_KEYS, type LookSlot, type Point } from '../../core';
 import type { Insets } from '../../platform/safeArea';
 import { UI } from '../theme';
 import { FRAME, ICON_GAP, KEY_REACH, LOCK_REACH, MARK_GAP, starExtent, starReach, WORN_BADGE } from '../ui/items';
-import { floored, headerLayout, MIN_TARGET, type HeaderLayout, type Rect } from './layout';
+import { keyPillWidth } from '../ui/screen';
+import {
+  floored,
+  headerLayout,
+  MENU_GAP,
+  MIN_TARGET,
+  PAGER,
+  pagerLayout,
+  type HeaderLayout,
+  type PagerLayout,
+  type Rect,
+} from './layout';
 import type { Size } from './view';
 
-export const LOOK_TABS = ['head', 'top', 'hair'] as const;
-export type LookTab = (typeof LOOK_TABS)[number];
+export const LOOK_TABS = LOOK_SLOTS;
+export type LookTab = LookSlot;
 
 const SIDE = 16;
 const TOP_GAP = 4;
@@ -66,6 +77,18 @@ const LINE_HEIGHT = 1.35;
 const THREE_BY_TWO = { columns: 3, rows: 2 } as const;
 // the five hairstyles fit one row only where the cards stay wide enough for their names
 const HAIR_ROW = { columns: 5, rows: 1 } as const;
+/** What a page of a tab holds: three by two, or the five hairstyles with the colours beside or under them. */
+export const LOOK_CARDS: Readonly<Record<LookTab, number>> = { head: 6, top: 6, hair: 5 };
+
+// the pager in the top bar keeps room for five dots at their full pitch, so it stands still whatever the page count;
+// only 4 dp stand beside the outer dots because the title of the narrowest screens needs the rest
+const PAGER_DOTS = { room: 5, side: 4 } as const;
+const PAGER_BLOCK = 2 * PAGER.arrow + PAGER_DOTS.room * PAGER.pitch + 2 * PAGER_DOTS.side;
+const PAGER_ARROW_AT = (PAGER_BLOCK - PAGER.arrow) / 2;
+// the key counter is counted as there with the most keys that can be held, so the pager does not move when keys come and go
+const COUNTER_ROOM = keyPillWidth(String(Object.values(PACK_KEYS).reduce((sum, keys) => sum + keys, 0)));
+// the card outlines and lips reach this far outside the card rows
+const AREA_BLEED = 4;
 
 export interface CardLayout {
   readonly rect: Rect;
@@ -85,6 +108,10 @@ export interface LookLayout {
   readonly picture: Rect;
   readonly panel: Rect;
   readonly tabs: readonly Rect[];
+  /** The arrows and the dots in the top bar; only when the things do not fit one page. */
+  readonly pager?: PagerLayout;
+  /** The rows of cards, outlines included: where a swipe turns the page and where the pages are clipped. */
+  readonly area: Rect;
   readonly cards: readonly CardLayout[];
   /** On a narrow screen the colours share a card with the hairstyles instead of a row of their own. */
   readonly colourCard?: Rect;
@@ -108,14 +135,26 @@ const swatchLine = (panel: Rect, bottom: number, count: number): LookLayout['swa
   });
 };
 
-// two by two inside one card; each colour takes a quarter of it, widened to the smallest touch target where the card is small
-const swatchCells = (card: Rect, count: number): LookLayout['swatches'] =>
-  Array.from({ length: count }, (_, i) => {
-    const width = card.width / 2;
-    const height = card.height / 2;
-    const at = { x: card.x + (i % 2) * width + width / 2, y: card.y + Math.floor(i / 2) * height + height / 2 };
-    return { at, touch: touchAround(at, Math.max(MIN_TARGET, width), Math.max(MIN_TARGET, height)) };
+// two columns inside one card, the colours centred in it; a touch area keeps the smallest size, so where the card is too
+// short for the rows it reaches out over the gap above and the lip below, never over a neighbour
+const swatchCells = (card: Rect, count: number, room: { above: number }): LookLayout['swatches'] => {
+  const rows = Math.ceil(count / 2);
+  const touch = { width: Math.max(MIN_TARGET, card.width / 2), height: Math.max(MIN_TARGET, card.height / 2) };
+  const top = Math.max(card.y - room.above, card.y + (card.height - rows * touch.height) / 2);
+  const left = card.x + (card.width - 2 * touch.width) / 2;
+  return Array.from({ length: count }, (_, i) => {
+    const column = i % 2;
+    const row = Math.floor(i / 2);
+    const at = {
+      x: card.x + card.width * (0.25 + 0.5 * column),
+      y: card.y + (card.height * (1 + 2 * row)) / (2 * rows),
+    };
+    return {
+      at,
+      touch: { x: left + column * touch.width, y: top + row * touch.height, width: touch.width, height: touch.height },
+    };
   });
+};
 
 const trophyStars = (rect: Rect, marks: CardLayout['marks'], room: number): CardLayout['trophy'] => {
   const right = rect.x + rect.width - FLAT_CLEAR;
@@ -140,19 +179,32 @@ const trophyStars = (rect: Rect, marks: CardLayout['marks'], room: number): Card
   };
 };
 
-export const lookLayout = (screen: Size, safeArea: Insets, tab: LookTab, colours: number): LookLayout => {
+export interface LookSpec {
+  readonly tab: LookTab;
+  readonly colours: number;
+  /** How many tabs the screen has; they share the width of the panel. */
+  readonly tabs?: number;
+  /** How many pages the things of the tab fill. */
+  readonly pages?: number;
+}
+
+export const lookLayout = (
+  screen: Size,
+  safeArea: Insets,
+  { tab, colours, tabs: tabCount = LOOK_TABS.length, pages = 1 }: LookSpec,
+): LookLayout => {
   const safe = floored(safeArea);
   const left = Math.max(SIDE, safe.left);
   const right = screen.width - Math.max(SIDE, safe.right);
   const base = headerLayout(screen, safe);
   // the counter ends where the panel does, not at the screen's safe edge
   const shift = base.total.x + base.total.width - right;
-  const header = {
+  const shifted = {
     ...base,
     total: { ...base.total, x: base.total.x - shift },
     title: { ...base.title, width: base.title.width - shift },
   };
-  const top = header.back.y + header.back.height + UI.lip + TOP_GAP;
+  const top = shifted.back.y + shifted.back.height + UI.lip + TOP_GAP;
   const height = screen.height - safe.bottom - UI.lip - top;
   const roomy = screen.width >= ROOMY_WIDTH;
   const { share, min, max } = PREVIEW_WIDTH.compact;
@@ -161,10 +213,19 @@ export const lookLayout = (screen: Size, safeArea: Insets, tab: LookTab, colours
   const panel = { x: left + previewWidth + PANEL_GAP, y: top, width: right - left - previewWidth - PANEL_GAP, height };
   const pad = roomy ? PAD : PAD_COMPACT;
   const gap = roomy ? GAP : GAP_COMPACT;
+  // centred over the panel when that keeps clear of the counter, else as far left as the counter needs
+  const blockLeft = Math.min(
+    panel.x + panel.width / 2 - PAGER_BLOCK / 2,
+    shifted.total.x + shifted.total.width - COUNTER_ROOM - MENU_GAP - PAGER_BLOCK,
+  );
+  const pager = pages > 1 ? pagerLayout(blockLeft + PAGER_BLOCK / 2, shifted.back.y, pages, PAGER_ARROW_AT) : undefined;
+  const header = pager
+    ? { ...shifted, title: { ...shifted.title, width: pager.prev.x - MENU_GAP - shifted.title.x } }
+    : shifted;
   const tall = height >= TALL_PANEL;
   const tabHeight = (tall ? TAB.roomy : TAB.compact) + 2 * TAB.margin;
-  const tabWidth = (panel.width - 2 * pad - 2 * gap) / LOOK_TABS.length;
-  const tabs = LOOK_TABS.map((_, i) => ({
+  const tabWidth = (panel.width - 2 * pad - (tabCount - 1) * gap) / tabCount;
+  const tabs = Array.from({ length: tabCount }, (_, i) => ({
     x: panel.x + pad + i * (tabWidth + gap),
     y: panel.y + pad - TAB.margin,
     width: tabWidth,
@@ -216,7 +277,18 @@ export const lookLayout = (screen: Size, safeArea: Insets, tab: LookTab, colours
   });
   const colourCard = tab === 'hair' && !roomy ? slots.pop()?.rect : undefined;
   const cards = slots;
-  const swatches = colourCard ? swatchCells(colourCard, colours) : aside ? swatchLine(panel, gridBottom, colours) : [];
+  const swatches = colourCard
+    ? swatchCells(colourCard, colours, { above: gap + UI.lip })
+    : aside
+      ? swatchLine(panel, gridBottom, colours)
+      : [];
+  const first = slots[0]?.rect ?? panel;
+  const area = {
+    x: first.x - AREA_BLEED,
+    y: gridTop - AREA_BLEED,
+    width: panel.width - 2 * pad + 2 * AREA_BLEED,
+    height: rows * (cardHeight + UI.lip) + (rows - 1) * gap + 2 * AREA_BLEED,
+  };
   return {
     header,
     preview,
@@ -228,6 +300,8 @@ export const lookLayout = (screen: Size, safeArea: Insets, tab: LookTab, colours
     },
     panel,
     tabs,
+    ...(pager && { pager }),
+    area,
     cards,
     ...(colourCard && { colourCard }),
     swatches,

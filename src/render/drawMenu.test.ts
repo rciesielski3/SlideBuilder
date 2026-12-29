@@ -45,6 +45,28 @@ describe('menu icons', () => {
   });
 });
 
+describe('round items', () => {
+  const rect = { x: 100, y: 10, width: 48, height: 48 };
+  const circles = (look: ItemLook, pressed: boolean): unknown[][] =>
+    draw(
+      { items: [{ id: 'a', rect, look, event: { type: 'play' }, texts: [], icons: [] }], texts: [], icons: [] },
+      pressed ? 'a' : undefined,
+    ).filter(([name]) => name === 'fillCircle' || name === 'strokeCircle');
+
+  it('draws a circle of 44 dp in the middle of the touch area, in the light blue of the page arrows with the outline of a tab', () => {
+    expect(circles('round', false)).toEqual([
+      ['fillCircle', 124, 34, 22],
+      ['strokeCircle', 124, 34, 22],
+    ]);
+    expect(fills('round', false)).toEqual([PALETTE.strip]);
+  });
+
+  it('sinks and darkens when pressed, like a tab', () => {
+    expect(circles('round', true)[0]).toEqual(['fillCircle', 124, 34 + UI.press.shift, 22]);
+    expect(fills('round', true)).toEqual([darken(PALETTE.strip, UI.press.shade)]);
+  });
+});
+
 describe('gift icon', () => {
   const gift: IconSpec = { kind: 'gift', at: { x: 80, y: 20 }, size: 16 };
 

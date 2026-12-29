@@ -1,3 +1,4 @@
+import { CATALOGUE, type SkinCatalogue } from '../../content/skins';
 import {
   hasProgressToReset,
   isLevelUnlocked,
@@ -26,14 +27,14 @@ import {
   rowBox,
   starExtent,
 } from '../ui/items';
-import { screenHeader } from '../ui/screen';
+import { pagerLayer, screenHeader } from '../ui/screen';
 import type { IconSpec, MenuItem, MenuLayer, MenuView, TextSpec } from '../ui/types';
 import { gearRect, lookRect } from './settingsLayout';
 import { keysView } from './keysView';
 import { lookView, unlockDialog } from './lookView';
 import { aboutView, adultsView, gateDialog, pageView, resetDialog, settingsView } from './settingsView';
-import { homeLayout, levelSelectLayout, worldMapLayout, type Rect } from './layout';
-import { CARDS_PER_PAGE, clampMapPage, mapCardCount, mapPageCount } from './mapPages';
+import { containsPoint, homeLayout, levelSelectLayout, worldMapLayout, type Rect } from './layout';
+import { CARDS_PER_PAGE, clampMapPage, mapCardCount } from './mapPages';
 import type { MenuEvent, MenuState } from './menuFlow';
 import type { Size } from './view';
 
@@ -280,9 +281,6 @@ export const worldMapPage = (
   return { items, texts: [], icons: dotsBetween(slots.slice(0, items.length), gap) };
 };
 
-const pageArrow = (id: string, rect: Rect, page: number, kind: 'back' | 'forward'): MenuItem =>
-  buttonItem(id, rect, { type: 'mapPage', page }, [], [{ kind, at: centre(rect) }]);
-
 export const worldMapChrome = (
   worlds: readonly WorldDef[],
   progress: Progress,
@@ -295,17 +293,8 @@ export const worldMapChrome = (
   const { header, pager } = worldMapLayout(screen, safe, count);
   const head = screenHeader(header, STRINGS.worlds, String(totalStars(progress, worlds)));
   if (!pager) return { ...head, wash: true };
-  const current = clampMapPage(page, count);
-  const arrows = [
-    ...(current > 0 ? [pageArrow('page:prev', pager.prev, current - 1, 'back')] : []),
-    ...(current < mapPageCount(count) - 1 ? [pageArrow('page:next', pager.next, current + 1, 'forward')] : []),
-  ];
-  return {
-    items: [...head.items, ...arrows],
-    texts: [],
-    icons: pager.dots.map((at, i) => ({ kind: 'pageDot', at, current: i === current })),
-    wash: true,
-  };
+  const { items, icons } = pagerLayer(pager, clampMapPage(page, count), (to) => ({ type: 'mapPage', page: to }));
+  return { items: [...head.items, ...items], texts: [], icons, wash: true };
 };
 
 const worldMapView = (...args: Parameters<typeof worldMapPage>): MenuLayer => {
@@ -417,6 +406,7 @@ export const menuView = (
   safe: Insets,
   teaser = false,
   version = '',
+  catalogue: SkinCatalogue = CATALOGUE,
 ): MenuView => {
   const scenery = sceneryOf(state, worlds);
   const view = (base: MenuLayer): MenuView => ({ base, ...(scenery && { scenery }) });
@@ -444,8 +434,11 @@ export const menuView = (
     case 'keys':
       return view(keysView(state, progress, worlds, screen, safe));
     case 'look': {
-      const dialog = state.unlocking && unlockDialog(state.unlocking, screen, safe, progress, worlds);
-      return { ...view(lookView(state.tab, screen, safe, progress, worlds)), ...(dialog && { dialog }) };
+      const dialog = state.unlocking && unlockDialog(state.unlocking, screen, safe, progress, worlds, catalogue);
+      return {
+        ...view(lookView(state.tab, state.page, screen, safe, progress, worlds, catalogue)),
+        ...(dialog && { dialog }),
+      };
     }
     case 'about':
       return view(aboutView(screen, safe, version));
@@ -475,9 +468,7 @@ export const layerIcons = (layer: MenuLayer): readonly IconSpec[] => [
 export const activeLayer = (view: MenuView): MenuLayer => view.dialog ?? view.base;
 
 // a later item is drawn over an earlier one, so the last match is the one the player sees
-export const hitItem = (view: MenuView, { x, y }: Point): MenuItem | undefined =>
-  activeLayer(view).items.findLast(
-    ({ rect }) => x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height,
-  );
+export const hitItem = (view: MenuView, at: Point): MenuItem | undefined =>
+  activeLayer(view).items.findLast(({ rect }) => containsPoint(rect, at));
 
 export const tapEvent = (view: MenuView, at: Point): MenuEvent | undefined => hitItem(view, at)?.event;

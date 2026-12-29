@@ -27,6 +27,11 @@ export const HAIR_COLOURS: readonly HairColour[] = file.hairColors.map(({ id, he
   name,
 }));
 
-export const CATALOGUE: LookCatalogue = { skins: SKINS, hairColours: HAIR_COLOURS.map((c) => c.id) };
+/** What the Look screen draws from: the things with their names, and the hair colours by id. */
+export interface SkinCatalogue extends LookCatalogue {
+  readonly skins: readonly Skin[];
+}
+
+export const CATALOGUE: SkinCatalogue = { skins: SKINS, hairColours: HAIR_COLOURS.map((c) => c.id) };
 
 export const skinsOf = (slot: LookSlot): readonly Skin[] => SKINS.filter((s) => s.slot === slot);

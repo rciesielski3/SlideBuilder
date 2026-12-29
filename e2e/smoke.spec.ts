@@ -4,6 +4,7 @@ import type { ButtonId } from '../src/render/utils/flow';
 import w1Json from '../src/content/worlds/w1.json' with { type: 'json' };
 import w2Json from '../src/content/worlds/w2.json' with { type: 'json' };
 import { parseWorld } from '../src/core/levels';
+import { swipe } from './swipe';
 
 const reference = parseWorld(w1Json).levels[0]?.reference ?? [];
 
@@ -26,23 +27,6 @@ const tapMenu = async (page: Page, id: string): Promise<void> => {
   const item = (await menuState(page))?.items.find((i) => i.id === id);
   if (!item) throw new Error(`no ${id} item on screen`);
   await page.touchscreen.tap(item.x + item.width / 2, item.y + item.height / 2);
-};
-
-// one finger from `from` through the horizontal offsets; the drag is spelled out for the reason in settings.spec.ts
-const swipe = async (page: Page, from: { x: number; y: number }, offsets: readonly number[]): Promise<void> => {
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] });
-  let at = 0;
-  for (const offset of offsets) {
-    for (let step = 1; step <= 8; step++) {
-      await page.waitForTimeout(16);
-      const x = from.x + at + ((offset - at) * step) / 8;
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: from.y }] });
-    }
-    at = offset;
-  }
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  await cdp.detach();
 };
 
 const openLevel = async (page: Page, index = 0): Promise<void> => {

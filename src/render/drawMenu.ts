@@ -31,6 +31,8 @@ const MENU = {
   frame: { radius: 10, line: 2.5 },
   // the face is lower than the touch area around it
   segment: { radius: 12, line: 2.5, margin: 4 },
+  // the page arrows wear the look of a tab that is not chosen, in a circle inside their touch area
+  round: { diameter: 44 },
   appIcon: { radius: 22, line: 3 },
   close: { reach: 7 },
   erase: { half: 10, tip: 16, cross: 4 },
@@ -190,12 +192,21 @@ const drawWorn = (gfx: Gfx, { x, y, width, height }: Rect): void => {
   gfx.lineStyle(line, PALETTE.ink, 1).strokeRoundedRect(x, y, width, height, radius);
 };
 
+const SEGMENT_FILL = PALETTE.surface;
+
 const drawSegment = (gfx: Gfx, { x, y, width, height }: Rect, fill: number, pressed: boolean): void => {
   const { radius, line, margin } = MENU.segment;
   const top = y + margin + (pressed ? UI.press.shift : 0);
   const faceHeight = height - 2 * margin;
   gfx.fillStyle(faceColour(fill, pressed ? 'pressed' : 'active'), 1).fillRoundedRect(x, top, width, faceHeight, radius);
   gfx.lineStyle(line, PALETTE.ink, 1).strokeRoundedRect(x, top, width, faceHeight, radius);
+};
+
+const drawRound = (gfx: Gfx, { x, y, width, height }: Rect, pressed: boolean): void => {
+  const radius = MENU.round.diameter / 2;
+  const at = { x: x + width / 2, y: y + height / 2 + (pressed ? UI.press.shift : 0) };
+  gfx.fillStyle(faceColour(PALETTE.strip, pressed ? 'pressed' : 'active'), 1).fillCircle(at.x, at.y, radius);
+  gfx.lineStyle(MENU.segment.line, PALETTE.ink, 1).strokeCircle(at.x, at.y, radius);
 };
 
 const FACE_FILLS: Partial<Record<ItemLook, number>> = { selected: PALETTE.go, danger: PALETTE.danger };
@@ -222,7 +233,10 @@ const drawItem = (gfx: Gfx, { rect, look, preview }: MenuItem, pressed: boolean)
       return;
     case 'segment':
     case 'chosen':
-      drawSegment(gfx, rect, look === 'chosen' ? PALETTE.ink : PALETTE.surface, pressed);
+      drawSegment(gfx, rect, look === 'chosen' ? PALETTE.ink : SEGMENT_FILL, pressed);
+      return;
+    case 'round':
+      drawRound(gfx, rect, pressed);
       return;
     case 'off':
       drawFace(gfx, rect, PALETTE.lockedLevel, 'active');

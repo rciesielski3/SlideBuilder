@@ -17,10 +17,10 @@ export interface MenuDebugState {
   readonly scene: 'menu';
   readonly screen: MenuState['screen'];
   readonly worldId?: string;
-  /** The world map page shown, from 0, and how many there are. */
+  /** The page of the world map or of the look screen shown, from 0, and how many there are. */
   readonly page?: number;
   readonly pages?: number;
-  /** False while a finger or an animation moves the world map page. */
+  /** False while a finger or an animation moves the page. */
   readonly settled?: boolean;
   /** The theme the backdrop is painted in. */
   readonly theme?: string;

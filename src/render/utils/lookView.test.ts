@@ -22,7 +22,7 @@ const SCREENS = [
   { name: '844x390', size: { width: 844, height: 390 }, safe: none },
   { name: '844x390 notched', size: { width: 844, height: 390 }, safe: { top: 24, right: 0, bottom: 16, left: 48 } },
 ] as const;
-const LOOK_STATE = (tab: LookTab): MenuState => ({ screen: 'look', tab });
+const LOOK_STATE = (tab: LookTab): MenuState => ({ screen: 'look', tab, page: 0 });
 
 const earned = (...ids: string[]): Progress => ({ ...freshProgress(), rewards: ids.map((id) => `skin:${id}`) });
 const wearing = (progress: Progress, look: Record<string, string>): Progress => ({ ...progress, look });
@@ -350,7 +350,7 @@ const dialogOf = (
   progress: Progress,
   { size, safe }: { readonly size: Size; readonly safe: typeof none } = SCREENS[1],
 ): MenuView =>
-  menuView({ screen: 'look', tab: 'head', unlocking: id }, WORLDS, progress, size, safe, undefined, '1.1.0');
+  menuView({ screen: 'look', tab: 'head', page: 0, unlocking: id }, WORLDS, progress, size, safe, undefined, '1.1.0');
 
 const dialogItems = (view: MenuView): MenuItem[] => [...(view.dialog?.items ?? [])];
 const dialogTexts = (view: MenuView): string[] => (view.dialog ? layerTexts(view.dialog).map((t) => t.text) : []);

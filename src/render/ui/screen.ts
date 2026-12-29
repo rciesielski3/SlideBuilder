@@ -1,5 +1,6 @@
 import { PALETTE, TEXT_SIZE } from '../theme';
-import type { HeaderLayout, Rect } from '../utils/layout';
+import type { HeaderLayout, PagerLayout, Rect } from '../utils/layout';
+import type { MenuEvent } from '../utils/menuFlow';
 import { afterStar, buttonItem, centre, ICON_GAP, KEY_REACH, withinCentre } from './items';
 import type { MenuItem, MenuLayer } from './types';
 
@@ -11,10 +12,13 @@ export const HEADER_STAR = { x: 20, radius: 11 } as const;
 
 const pill = (id: string, rect: Rect): MenuItem => ({ id, rect, look: 'pill', texts: [], icons: [] });
 
+/** How wide the key counter is with `counter` in it. */
+export const keyPillWidth = (counter: string): number =>
+  2 * KEY_PILL.margin + KEY_REACH.left + KEY_REACH.right + ICON_GAP + counter.length * KEY_PILL.digitWidth;
+
 // the key counter shrinks to its content and keeps the right edge of the room it was given
 const keyPill = (room: Rect, counter: string): Rect => {
-  const width =
-    2 * KEY_PILL.margin + KEY_REACH.left + KEY_REACH.right + ICON_GAP + counter.length * KEY_PILL.digitWidth;
+  const width = keyPillWidth(counter);
   return { ...room, x: room.x + room.width - width, width };
 };
 
@@ -67,5 +71,24 @@ export const screenHeader = (
     ],
     texts: [],
     icons: [],
+  };
+};
+
+/** The arrows and the dots of a pager, the same on every screen that pages; an arrow is left out where no page follows. */
+export const pagerLayer = (
+  pager: PagerLayout,
+  page: number,
+  turn: (page: number) => MenuEvent,
+): Pick<MenuLayer, 'items' | 'icons'> => {
+  const arrow = (id: string, rect: Rect, to: number, kind: 'back' | 'forward'): MenuItem => ({
+    ...buttonItem(id, rect, turn(to), [], [{ kind, at: centre(rect) }]),
+    look: 'round',
+  });
+  return {
+    items: [
+      ...(page > 0 ? [arrow('page:prev', pager.prev, page - 1, 'back')] : []),
+      ...(page < pager.dots.length - 1 ? [arrow('page:next', pager.next, page + 1, 'forward')] : []),
+    ],
+    icons: pager.dots.map((at, i) => ({ kind: 'pageDot', at, current: i === page })),
   };
 };

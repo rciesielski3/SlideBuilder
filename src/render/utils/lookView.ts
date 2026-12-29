@@ -1,11 +1,10 @@
-import { CATALOGUE, HAIR_COLOURS, SKINS, skinsOf, type Skin } from '../../content/skins';
+import { CATALOGUE, HAIR_COLOURS, type Skin, type SkinCatalogue } from '../../content/skins';
 import {
   keysAvailable,
   ownsSkin,
   resolveLook,
   skinSource,
   unlockSkin,
-  visibleSkins,
   ALL_KEYS_PACK,
   type Look,
   type Progress,
@@ -17,7 +16,7 @@ import { getLocale } from '../locale';
 import { STRINGS } from '../strings';
 import { PALETTE, TEXT_SIZE } from '../theme';
 import { alignedLeft, buttonItem, centred, leftAligned, rowBox, withinCentre } from '../ui/items';
-import { screenHeader } from '../ui/screen';
+import { pagerLayer, screenHeader } from '../ui/screen';
 import type { IconSpec, MenuItem, MenuLayer, PictureSpec, TextSpec } from '../ui/types';
 import { t, type UiKey } from '../uiStrings';
 import {
@@ -25,6 +24,7 @@ import {
   LOCK_AT,
   LOCK_SCALE,
   lookLayout,
+  LOOK_CARDS,
   LOOK_TABS,
   unlockLayout,
   UNLOCK_STAR_RADIUS,
@@ -34,6 +34,7 @@ import {
   type UnlockLayout,
 } from './lookLayout';
 import { iconLabel, type Rect } from './layout';
+import { clampLookPage, lookPageCount, shownSkins } from './lookPages';
 import type { Size } from './view';
 
 const LABEL_INSET = 8;
@@ -96,8 +97,9 @@ const skinCard = (
   look: Look,
   progress: Progress,
   worlds: readonly WorldDef[],
+  catalogue: SkinCatalogue,
 ): MenuItem => {
-  const owned = ownsSkin(progress, CATALOGUE, skin.id);
+  const owned = ownsSkin(progress, catalogue, skin.id);
   const worn = look[tab] === skin.id;
   const picture: PictureSpec = { rect: card.picture, kind: tab, look: pictureLook(look, tab, skin.id), muted: !owned };
   const base = { id: `skin:${skin.id}`, rect: card.rect, picture };
@@ -148,20 +150,37 @@ const swatchItems = (layout: LookLayout, look: Look): MenuItem[] => {
   ];
 };
 
-export const lookView = (
+export interface LookParts {
+  readonly layout: LookLayout;
+  /** The page shown, from 0, and how many there are. */
+  readonly page: number;
+  readonly pages: number;
+  /** Everything that stays put when the page turns, and is under the cards. */
+  readonly chrome: MenuLayer;
+  /** What stays put and lies over the cards: the colours, which a swipe does not carry along. */
+  readonly fixed: MenuLayer;
+  /** The cards of one page, of any page. */
+  readonly cardsOf: (page: number) => MenuLayer;
+}
+
+export const lookParts = (
   tab: LookTab,
+  page: number,
   screen: Size,
   safe: Insets,
   progress: Progress,
   worlds: readonly WorldDef[],
-): MenuLayer => {
-  const layout = lookLayout(screen, safe, tab, HAIR_COLOURS.length);
-  const look = resolveLook(progress, CATALOGUE, worlds);
-  const shown = new Set(visibleSkins(CATALOGUE, worlds).map((s) => s.id));
-  const skins = skinsOf(tab).filter((s) => shown.has(s.id));
+  catalogue: SkinCatalogue = CATALOGUE,
+): LookParts => {
+  const skins = shownSkins(catalogue, worlds, tab);
+  const pages = lookPageCount(skins.length, tab);
+  const layout = lookLayout(screen, safe, { tab, colours: HAIR_COLOURS.length, pages });
+  const look = resolveLook(progress, catalogue, worlds);
   const keys = keysAvailable(progress);
   const counter = keys > 0 && !progress.packs.includes(ALL_KEYS_PACK) ? String(keys) : undefined;
   const head = screenHeader(layout.header, t('look'), counter, 'key');
+  const current = clampLookPage(page, skins.length, tab);
+  const pager = layout.pager && pagerLayer(layout.pager, current, (to) => ({ type: 'lookPage', page: to }));
   const tabs = LOOK_TABS.map((id, i): MenuItem => {
     const rect = layout.tabs[i] ?? layout.panel;
     const on = id === tab;
@@ -174,24 +193,38 @@ export const lookView = (
       icons: [],
     };
   });
-  const cards = skins.flatMap((skin, i) => {
-    const card = layout.cards[i];
-    return card ? [skinCard(skin, card, tab, look, progress, worlds)] : [];
-  });
   return {
-    ...head,
-    items: [
-      ...head.items,
-      panelItem('preview', layout.preview, { rect: layout.picture, kind: 'scene', look, muted: false }),
-      panelItem('panel', layout.panel),
-      ...tabs,
-      ...cards,
-      ...(tab === 'hair' ? swatchItems(layout, look) : []),
-    ],
-    texts: [],
-    icons: [],
-    wash: true,
+    layout,
+    page: current,
+    pages,
+    chrome: {
+      ...head,
+      items: [
+        ...head.items,
+        ...(pager?.items ?? []),
+        panelItem('preview', layout.preview, { rect: layout.picture, kind: 'scene', look, muted: false }),
+        panelItem('panel', layout.panel),
+        ...tabs,
+      ],
+      texts: [],
+      icons: pager?.icons ?? [],
+      wash: true,
+    },
+    fixed: { items: tab === 'hair' ? swatchItems(layout, look) : [], texts: [], icons: [] },
+    cardsOf: (at): MenuLayer => {
+      const first = clampLookPage(at, skins.length, tab) * LOOK_CARDS[tab];
+      const items = skins.slice(first, first + LOOK_CARDS[tab]).flatMap((skin, i) => {
+        const card = layout.cards[i];
+        return card ? [skinCard(skin, card, tab, look, progress, worlds, catalogue)] : [];
+      });
+      return { items, texts: [], icons: [] };
+    },
   };
+};
+
+export const lookView = (...args: Parameters<typeof lookParts>): MenuLayer => {
+  const { chrome, fixed, cardsOf, page } = lookParts(...args);
+  return { ...chrome, items: [...chrome.items, ...cardsOf(page).items, ...fixed.items] };
 };
 
 const LINE_SIZE = TEXT_SIZE.label;
@@ -204,10 +237,11 @@ export const unlockDialog = (
   safe: Insets,
   progress: Progress,
   worlds: readonly WorldDef[],
+  catalogue: SkinCatalogue = CATALOGUE,
 ): MenuLayer | undefined => {
-  const skin = SKINS.find((s) => s.id === id);
-  if (!skin || ownsSkin(progress, CATALOGUE, id)) return undefined;
-  const withKey = unlockSkin(progress, CATALOGUE, worlds, id) !== undefined;
+  const skin = catalogue.skins.find((s) => s.id === id);
+  if (!skin || ownsSkin(progress, catalogue, id)) return undefined;
+  const withKey = unlockSkin(progress, catalogue, worlds, id) !== undefined;
   const layout = unlockLayout(screen, safe, withKey);
   const { card, level, key } = layout;
   const source = skinSource(worlds, id);
@@ -243,7 +277,7 @@ export const unlockDialog = (
   const picture: PictureSpec = {
     rect: layout.picture,
     kind: skin.slot,
-    look: pictureLook(resolveLook(progress, CATALOGUE, worlds), skin.slot, id),
+    look: pictureLook(resolveLook(progress, catalogue, worlds), skin.slot, id),
     muted: false,
   };
   return {

@@ -1,6 +1,6 @@
 import * as Phaser from 'phaser';
 import { resolveLook, type Progress, type WorldDef } from '../../core';
-import { CATALOGUE } from '../../content/skins';
+import { CATALOGUE, type SkinCatalogue } from '../../content/skins';
 import { themeOf } from '../../content/themes';
 import { prefersReducedMotion } from '../../platform/reducedMotion';
 import { readSafeArea, type Insets } from '../../platform/safeArea';
@@ -21,9 +21,10 @@ import { TextPage } from '../textPage';
 import { dpSize, ratioOf, toDp } from '../utils/density';
 import { css, PALETTE, TEXT_SIZE, textStyle, UI } from '../theme';
 import { HINT_EVENT } from './RideScene';
-import { homeLayout, MENU_HORIZON_DP, worldMapLayout, type Rect } from '../utils/layout';
+import { containsPoint, homeLayout, MENU_HORIZON_DP, worldMapLayout, type Rect } from '../utils/layout';
+import { lookParts, type LookParts } from '../utils/lookView';
 import { mapCardCount, mapPageCount } from '../utils/mapPages';
-import { handlesBack, type MenuEvent } from '../utils/menuFlow';
+import { handlesBack, type MenuEvent, type MenuState } from '../utils/menuFlow';
 import type { MenuItem, MenuLayer, MenuScenery, TextSpec } from '../ui/types';
 import { activeLayer, hitItem, layerTexts, menuView, tapEvent, worldMapChrome, worldMapPage } from '../utils/menuView';
 import type { Navigator } from '../utils/navigator';
@@ -34,7 +35,8 @@ import { isTap } from '../utils/tap';
 import { showcaseView, type Size } from '../utils/view';
 
 // the backdrop and the rider sit below 0
-const DEPTH = { sheet: 0, page: 0.5, text: 1, dialog: 2, dialogText: 3 } as const;
+// the fixed layer lies over the labels of the sliding pages, which then pass under the colours instead of over them
+const DEPTH = { sheet: 0, page: 0.5, text: 1, fixed: 1.5, dialog: 2, dialogText: 3 } as const;
 // how far the outlines of the cards reach outside their rows
 const PAGE_BLEED = 4;
 const APP_ICON = 'app-icon';
@@ -47,11 +49,24 @@ export interface MenuDeps {
   readonly worlds: readonly WorldDef[];
   readonly nav: Navigator;
   readonly teaser?: boolean;
+  readonly catalogue?: SkinCatalogue;
   readonly version?: string;
   readonly reducedMotion?: () => boolean;
 }
 
-/** A page of the world map baked beside the one shown, `step` screens away from it. */
+/** A screen whose cards come in pages. */
+interface Paged {
+  readonly page: number;
+  readonly pages: number;
+  /** How far a page slides, and so how far a finger has to pull. */
+  readonly width: number;
+  /** Where the pages are clipped and where a swipe starts; the whole screen without it. */
+  readonly clip?: Rect;
+}
+
+type LookState = Extract<MenuState, { screen: 'look' }>;
+
+/** A page of the world map or of the look screen baked beside the one shown, `step` pages away from it. */
 interface PageSlot {
   readonly step: -1 | 0 | 1;
   readonly sheet: Sheet;
@@ -94,8 +109,14 @@ export class MenuScene extends Phaser.Scene {
   private baked = new Set<string>();
   private bakedPictures = new Set<string>();
   private chromeSheet: Sheet | undefined;
+  private fixedSheet: Sheet | undefined;
   private slots: PageSlot[] = [];
   private shown: ReturnType<typeof menuView> | undefined;
+  // the paging of the screen as last drawn, so that a finger moving over it costs no layout
+  private current: Paged | undefined;
+  // what stays over the pages of the look screen
+  private fixed: MenuLayer | undefined;
+  private chromeLayer: MenuLayer | undefined;
   // a change that arrived while the page was moving, drawn once it rests
   private stale = false;
   private readonly swipe = new PageSwipe(this, {
@@ -125,6 +146,9 @@ export class MenuScene extends Phaser.Scene {
     this.bakedPictures = new Set();
     this.pressed = undefined;
     this.shown = undefined;
+    this.current = undefined;
+    this.fixed = undefined;
+    this.chromeLayer = undefined;
     this.stale = false;
     this.cameras.main.setOrigin(0, 0).setZoom(ratioOf(this.scale));
     this.backdrop = new Backdrop(this);
@@ -133,6 +157,7 @@ export class MenuScene extends Phaser.Scene {
     this.overlay = this.make.graphics({}, false);
     this.sheet = new Sheet(this, 'sheet', DEPTH.sheet);
     this.chromeSheet = new Sheet(this, 'chrome', DEPTH.sheet);
+    this.fixedSheet = new Sheet(this, 'fixed', DEPTH.fixed);
     this.slots = ([-1, 0, 1] as const).map((step) => ({
       step,
       sheet: new Sheet(this, `page${String(step)}`, DEPTH.page),
@@ -170,6 +195,8 @@ export class MenuScene extends Phaser.Scene {
       this.cancelMotion();
       this.chromeSheet?.destroy();
       this.chromeSheet = undefined;
+      this.fixedSheet?.destroy();
+      this.fixedSheet = undefined;
       for (const { sheet } of this.slots) sheet.destroy();
       this.slots = [];
       this.scale.off('resize', this.handleResize);
@@ -217,16 +244,40 @@ export class MenuScene extends Phaser.Scene {
   }
 
   private get view(): ReturnType<typeof menuView> {
-    const { nav, worlds, teaser, version } = this.deps;
-    return menuView(nav.state(), worlds, this.progress, this.screenSize, this.safeArea, teaser, version);
+    const { nav, worlds, teaser, version, catalogue } = this.deps;
+    return menuView(nav.state(), worlds, this.progress, this.screenSize, this.safeArea, teaser, version, catalogue);
   }
 
-  /** The world map when it has more than one page. */
-  private get pagedMap(): { readonly page: number; readonly pages: number } | undefined {
+  private lookOf(state: LookState): LookParts {
+    const { worlds, catalogue } = this.deps;
+    return lookParts(state.tab, state.page, this.screenSize, this.safeArea, this.progress, worlds, catalogue);
+  }
+
+  /** The page shown and how many there are, on the screens that have pages. */
+  private get pageInfo(): Paged | undefined {
     const state = this.deps.nav.state();
-    if (state.screen !== 'worldMap') return undefined;
-    const pages = mapPageCount(mapCardCount(this.deps.worlds, this.deps.teaser));
-    return pages > 1 ? { page: state.page, pages } : undefined;
+    if (state.screen === 'worldMap') {
+      const { worlds, teaser } = this.deps;
+      return {
+        page: state.page,
+        pages: mapPageCount(mapCardCount(worlds, teaser)),
+        width: this.screenSize.width,
+      };
+    }
+    if (state.screen !== 'look') return undefined;
+    const { page, pages, layout } = this.lookOf(state);
+    return { page, pages, width: layout.area.width, clip: layout.area };
+  }
+
+  /** The screen when its pages can be turned: more than one, and no window over them. */
+  private get paged(): Paged | undefined {
+    const state = this.deps.nav.state();
+    const info = this.pageInfo;
+    return info && info.pages > 1 && !(state.screen === 'look' && state.unlocking !== undefined) ? info : undefined;
+  }
+
+  private pageEvent(page: number): MenuEvent {
+    return this.deps.nav.state().screen === 'look' ? { type: 'lookPage', page } : { type: 'mapPage', page };
   }
 
   private cancelMotion(): void {
@@ -267,7 +318,7 @@ export class MenuScene extends Phaser.Scene {
     const view = showcaseView(SHOWCASE_NODES, stage, horizon);
     backdrop.draw(scenery.theme, view, SHOWCASE_NODES, screen, SHOWCASE_PIECES);
     const [start] = SHOWCASE_NODES;
-    rider.setLook(resolveLook(this.progress, CATALOGUE, this.deps.worlds));
+    rider.setLook(resolveLook(this.progress, this.deps.catalogue ?? CATALOGUE, this.deps.worlds));
     if (start) rider.draw(deckFigure(start, view.scale), view);
   }
 
@@ -305,7 +356,10 @@ export class MenuScene extends Phaser.Scene {
     return shown;
   }
 
-  private placePictures(items: readonly MenuItem[]): Map<string, Phaser.GameObjects.Image> {
+  private placePictures(
+    items: readonly MenuItem[],
+    pressed: string | undefined = this.pressed,
+  ): Map<string, Phaser.GameObjects.Image> {
     const ratio = ratioOf(this.scale);
     const shown = new Map<string, Phaser.GameObjects.Image>();
     const used = new Set<string>();
@@ -323,7 +377,7 @@ export class MenuScene extends Phaser.Scene {
         this.bakedPictures.add(key);
       }
       keys.add(key);
-      const shift = item.id === this.pressed && item.event !== undefined ? UI.press.shift : 0;
+      const shift = item.id === pressed && item.event !== undefined ? UI.press.shift : 0;
       const image = this.pictures.get(item.id) ?? this.make.image({ key }, false).setOrigin(0, 0);
       this.pictures.set(item.id, image);
       used.add(item.id);
@@ -394,56 +448,93 @@ export class MenuScene extends Phaser.Scene {
     sheet?.bake([gfx, ...previews, ...this.placeAppIcon(layer.items), overlay], crop);
   }
 
-  // bakes the current page and its neighbours while the map is at rest, so that a swipe only has to move them
-  private bakePages({ page, pages }: { readonly page: number; readonly pages: number }): void {
-    const screen = this.screenSize;
-    const { worlds, teaser = false } = this.deps;
-    const args = [worlds, this.progress, screen, this.safeArea, teaser] as const;
-    const chrome = worldMapChrome(...args, page);
-    const [card] = worldMapLayout(screen, this.safeArea, mapCardCount(worlds, teaser)).slots;
-    const band = card && {
-      x: 0,
-      y: card.y - PAGE_BLEED,
-      width: screen.width,
-      height: card.height + UI.lip + 2 * PAGE_BLEED,
-    };
-    this.bakeLayer(this.chromeSheet, chrome, undefined);
-    this.placeTexts(layerTexts(chrome), this.pool, DEPTH.text);
-    for (const slot of this.slots) {
-      const at = page + slot.step;
-      slot.layer = at >= 0 && at < pages ? worldMapPage(...args, at) : undefined;
-      if (slot.layer) this.bakeLayer(slot.sheet, slot.layer, undefined, [], band);
-      else slot.sheet.hide();
-      this.placeTexts(slot.layer ? layerTexts(slot.layer) : [], slot.pool, DEPTH.text);
+  private imagesOf(items: readonly MenuItem[]): Phaser.GameObjects.Image[] {
+    return items.flatMap(({ id }) => this.pictures.get(id) ?? []);
+  }
+
+  // bakes the current page and its neighbours while the screen is at rest, so that a swipe only has to move them
+  private bakePages({ page, pages, clip }: Paged): void {
+    const state = this.deps.nav.state();
+    if (state.screen === 'look') {
+      const look = this.lookOf(state);
+      this.bakeSlots(page, pages, look.chrome, look.cardsOf, clip);
+      this.fixed = look.fixed;
+      if (look.fixed.items.length > 0) this.bakeLayer(this.fixedSheet, look.fixed, undefined, [], look.layout.panel);
+      else this.fixedSheet?.hide();
+    } else {
+      const screen = this.screenSize;
+      const { worlds, teaser = false } = this.deps;
+      const args = [worlds, this.progress, screen, this.safeArea, teaser] as const;
+      const [card] = worldMapLayout(screen, this.safeArea, mapCardCount(worlds, teaser)).slots;
+      const band = card && {
+        x: 0,
+        y: card.y - PAGE_BLEED,
+        width: screen.width,
+        height: card.height + UI.lip + 2 * PAGE_BLEED,
+      };
+      this.bakeSlots(page, pages, worldMapChrome(...args, page), (at) => worldMapPage(...args, at), band);
     }
     this.showPress();
   }
 
+  private bakeSlots(
+    page: number,
+    pages: number,
+    chrome: MenuLayer,
+    pageAt: (page: number) => MenuLayer,
+    band: Rect | undefined,
+  ): void {
+    this.chromeLayer = chrome;
+    this.bakeLayer(this.chromeSheet, chrome, undefined, this.imagesOf(chrome.items));
+    for (const slot of this.slots) {
+      const at = page + slot.step;
+      slot.layer = at >= 0 && at < pages ? pageAt(at) : undefined;
+      if (slot.layer) this.bakeLayer(slot.sheet, slot.layer, undefined, this.imagesOf(slot.layer.items), band);
+      else slot.sheet.hide();
+      this.placeTexts(slot.layer ? layerTexts(slot.layer) : [], slot.pool, DEPTH.text);
+    }
+  }
+
   // a pressed card is baked into a sheet of its own over the resting ones, so that a drag drops it without a bake
   private showPress(): void {
+    if (this.chromeLayer) this.placeTexts(layerTexts(this.chromeLayer, this.pressed), this.pool, DEPTH.text);
     if (this.pressed !== undefined && this.shown) {
-      this.bakeLayer(this.sheet, this.shown.base, this.pressed);
+      const { items } = this.shown.base;
+      this.placePictures(items);
+      this.bakeLayer(this.sheet, this.shown.base, this.pressed, this.imagesOf(items));
       this.chromeSheet?.hide();
+      this.fixedSheet?.hide();
     } else {
       this.sheet?.hide();
       this.chromeSheet?.place(0);
+      if (this.fixed && this.fixed.items.length > 0) this.fixedSheet?.place(0);
+      else this.fixedSheet?.hide();
     }
     this.movePages();
   }
 
   private movePages(): void {
-    const { width } = this.screenSize;
+    const clip = this.current?.clip;
+    const reach = this.current?.width ?? this.screenSize.width;
     for (const { step, sheet, pool, layer } of this.slots) {
       if (!layer) continue;
-      const x = step * width + this.swipe.offset;
+      const x = step * reach + this.swipe.offset;
       if (step === 0 && this.pressed !== undefined) sheet.hide();
-      else sheet.place(x);
-      layerTexts(layer, this.pressed).forEach(({ at }, i) => pool[i]?.setPosition(at.x + x, at.y));
+      else sheet.place(x, clip);
+      layerTexts(layer, this.pressed).forEach(({ at, box }, i) => {
+        const text = pool[i];
+        if (!text) return;
+        text.setPosition(at.x + x, at.y);
+        // a label cannot be cropped with its card, so it stays hidden while any of it would lie outside
+        if (clip) text.setVisible(box.x + x >= clip.x && box.x + box.width + x <= clip.x + clip.width);
+      });
     }
   }
 
   private hidePages(): void {
     this.chromeSheet?.hide();
+    this.fixedSheet?.hide();
+    this.fixed = undefined;
     for (const slot of this.slots) {
       slot.sheet.hide();
       slot.layer = undefined;
@@ -452,9 +543,9 @@ export class MenuScene extends Phaser.Scene {
   }
 
   private restPage(step: -1 | 0 | 1): void {
-    const map = this.pagedMap;
-    if (map && step !== 0) {
-      this.apply({ type: 'mapPage', page: map.page + step });
+    const paged = this.current;
+    if (paged && step !== 0) {
+      this.apply(this.pageEvent(paged.page + step));
       return;
     }
     this.movePages();
@@ -466,25 +557,42 @@ export class MenuScene extends Phaser.Scene {
     const { gfx, overlay } = this;
     if (!gfx || !overlay) return;
     this.stale = false;
-    const paged = this.pagedMap;
+    const paged = this.paged;
+    this.current = paged;
     if (!paged) this.cancelMotion();
     const view = this.view;
     this.shown = view;
     const screen = this.screenSize;
     this.drawScenery(view.scenery, screen);
-    const pictures = this.placePictures([...view.base.items, ...(view.dialog?.items ?? [])]);
-    const picturesOf = (items: readonly MenuItem[]): Phaser.GameObjects.Image[] =>
-      items.flatMap(({ id }) => pictures.get(id) ?? []);
+    const state = this.deps.nav.state();
+    // the neighbours are baked unpressed, whatever is pressed; a pressed card is placed again for its own sheet
+    const neighbours =
+      paged && state.screen === 'look'
+        ? [-1, 1].flatMap((step) =>
+            paged.page + step >= 0 && paged.page + step < paged.pages
+              ? this.lookOf(state).cardsOf(paged.page + step).items
+              : [],
+          )
+        : [];
+    this.placePictures(
+      [...view.base.items, ...neighbours, ...(view.dialog?.items ?? [])],
+      paged ? undefined : this.pressed,
+    );
     if (paged) this.bakePages(paged);
     else {
       this.hidePages();
-      this.bakeLayer(this.sheet, view.base, this.pressed, picturesOf(view.base.items));
+      this.bakeLayer(this.sheet, view.base, this.pressed, this.imagesOf(view.base.items));
       this.placeTexts(layerTexts(view.base, this.pressed), this.pool, DEPTH.text);
     }
-    this.drawDialog(view.dialog, screen, picturesOf(view.dialog?.items ?? []));
+    this.drawDialog(view.dialog, screen, this.imagesOf(view.dialog?.items ?? []));
     this.showTextPage(view.page);
     this.hint?.setPosition(screen.width / 2, screen.height - this.safeArea.bottom - HINT_Y_FROM_BOTTOM);
     this.publish(view);
+  }
+
+  private pagesPublished(): { page: number; pages: number; settled: boolean } | undefined {
+    const info = this.pageInfo;
+    return info && { page: info.page, pages: info.pages, settled: !this.swipe.busy };
   }
 
   private publish(view: ReturnType<typeof menuView>): void {
@@ -494,11 +602,7 @@ export class MenuScene extends Phaser.Scene {
       scene: 'menu',
       screen: state.screen,
       ...(state.screen === 'levelSelect' && { worldId: state.worldId }),
-      ...(state.screen === 'worldMap' && {
-        page: state.page,
-        pages: mapPageCount(mapCardCount(this.deps.worlds, this.deps.teaser)),
-        settled: !this.swipe.busy,
-      }),
+      ...this.pagesPublished(),
       ...(view.scenery && { theme: view.scenery.theme }),
       progress: this.progress,
       labels: labels.map(({ text }) => text),
@@ -517,12 +621,15 @@ export class MenuScene extends Phaser.Scene {
   private readonly handlePress = (pointer: Phaser.Input.Pointer): void => {
     if (this.swipe.sliding) return;
     const at = toDp(pointer, this.scale);
-    const map = this.pagedMap;
-    if (map) this.swipe.start(at, map.page, map.pages, this.screenSize.width);
+    const paged = this.current;
+    // a drag that starts on the colours is no swipe, though they stand inside the cards area on a narrow screen
+    const onFixed = this.fixed?.items.some(({ rect }) => containsPoint(rect, at)) ?? false;
+    if (paged && !onFixed && (!paged.clip || containsPoint(paged.clip, at)))
+      this.swipe.start(at, paged.page, paged.pages, paged.width);
     const hit = hitItem(this.view, at);
     this.pressed = hit?.event ? hit.id : undefined;
     if (!this.pressed) return;
-    if (map) this.showPress();
+    if (paged) this.showPress();
     else this.render();
   };
 
@@ -553,10 +660,10 @@ export class MenuScene extends Phaser.Scene {
       return;
     }
     const event = tapEvent(this.view, toDp(pointer, this.scale));
-    const map = this.pagedMap;
-    if (event?.type === 'mapPage' && map) {
+    const paged = this.current;
+    if ((event?.type === 'mapPage' || event?.type === 'lookPage') && paged) {
       this.showPress();
-      this.swipe.slide(event.page > map.page ? 1 : -1, this.screenSize.width);
+      this.swipe.slide(event.page > paged.page ? 1 : -1, paged.width);
       if (this.swipe.busy && this.shown) this.publish(this.shown);
     } else if (event) this.apply(event);
     else this.render();
