@@ -6,6 +6,12 @@ import { WORLDS } from './worlds';
 const levels = WORLDS.flatMap((world) => world.levels.map((level) => ({ world, level })));
 
 describe('world content', () => {
+  it('has ten rainbow levels that open at 54 stars', () => {
+    const rainbow = WORLDS.find((world) => world.id === 'w4');
+    expect(rainbow?.levels).toHaveLength(10);
+    expect(rainbow?.unlock.minStars).toBe(54);
+  });
+
   it('loads at least one world, sorted by order, with unique ids', () => {
     expect(WORLDS.length).toBeGreaterThan(0);
     expect(WORLDS.map((w) => w.order)).toEqual([...WORLDS.map((w) => w.order)].sort((a, b) => a - b));

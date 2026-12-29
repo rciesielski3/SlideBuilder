@@ -30,6 +30,17 @@ describe('the pages of the look screen', () => {
     for (const id of ['propeller-cap', 'hawaiian-shirt', 'top-hat', 'pompom-hat']) expect(listed, id).toContain(id);
   });
 
+  it('spreads the real wardrobe over the pages the new things need', () => {
+    const pages = (['head', 'top', 'hair'] as const).map((tab) =>
+      lookPageCount(shownSkins(CATALOGUE, WORLDS, tab).length, tab),
+    );
+    expect(pages).toEqual(
+      (['head', 'top', 'hair'] as const).map((tab) =>
+        Math.ceil(CATALOGUE.skins.filter((s) => s.slot === tab).length / (tab === 'hair' ? 5 : 6)),
+      ),
+    );
+  });
+
   it('holds six things on a page of head or top and five of hair', () => {
     expect([
       lookPageCount(13, 'head'),
