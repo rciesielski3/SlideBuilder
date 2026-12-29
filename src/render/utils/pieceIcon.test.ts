@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PIECES, type PieceKind } from '../../core';
-import { pieceIcon } from './pieceIcon';
+import { offsetLine, pieceIcon } from './pieceIcon';
 
 const SIZE = 48;
 
@@ -34,5 +34,16 @@ describe('pieceIcon', () => {
     expect(Math.abs(end - start)).toBeLessThan(SIZE * 0.05);
     expect(bottom).toBe(Math.max(start, end));
     expect(start - top).toBeGreaterThan(SIZE * 0.15);
+  });
+});
+
+describe('offsetLine', () => {
+  it('moves a line to the right of the way it runs, as seen on screen', () => {
+    const eastward = [
+      { x: 0, y: 0 },
+      { x: 10, y: 0 },
+    ];
+    expect(offsetLine(eastward, 2).map((p) => p.y)).toEqual([2, 2]);
+    expect(offsetLine(eastward, -2).map((p) => p.y)).toEqual([-2, -2]);
   });
 });

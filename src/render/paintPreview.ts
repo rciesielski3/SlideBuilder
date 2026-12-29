@@ -3,6 +3,7 @@ import type { Theme } from '../content/themes';
 import {
   paintPlane,
   paintProps,
+  paintSkyArch,
   paintSun,
   paintTower,
   paintTrackBack,
@@ -13,13 +14,12 @@ import { HORIZONS, paintReflection } from './paintScenery';
 import { paintFigure } from './riderArt';
 import { css, PALETTE } from './theme';
 import { greyscale } from './utils/colour';
-import { PLANES, planeTop, sunCentre } from './utils/planes';
+import { archFrame, PLANES, planeTop, sunCentre } from './utils/planes';
 import { deckFigure, riderRadius } from './utils/riderPose';
 import { SHOWCASE_NODES, SHOWCASE_PIECES } from './utils/showcase';
 import { propsCorner, supportOf } from './utils/stageProps';
 import { textureHeightM, towerBox, towerPlacement, TOWER_REF_SCALE } from './utils/tower';
 import { jointsOf, trackBox } from './utils/trackLayer';
-import { trackStroke } from './utils/trackStroke';
 import { showcaseView, type Size } from './utils/view';
 
 // the card shows a miniature of a screen this wide, so the planes keep their proportions
@@ -64,9 +64,17 @@ export const paintPreview =
     const { size: sunSize } = theme.sunAt;
     const sun = sunCentre(theme.sunAt, screen, horizon);
     const reflection = HORIZONS[theme.horizon].reflection;
-    // as in the game, the sun shines through the haze of the clouds but behind the hills
-    PLANES.forEach((spec, i) => {
-      if (i === 1) at(ctx, sun.x - sunSize / 2, sun.y - sunSize / 2, 1, paintSun(theme, sunSize));
+    // as in the game, the sun shines through the haze of the clouds but behind the hills; an arch lifts it past the far ones
+    const { skyArch } = theme;
+    const inFrontOfSun = skyArch ? 'nearHills' : 'highClouds';
+    PLANES.forEach((spec) => {
+      if (spec.id === inFrontOfSun) {
+        if (skyArch) {
+          const { centre } = archFrame(skyArch, theme.stripes?.length ?? 0);
+          at(ctx, sun.x - centre.x, sun.y + skyArch.below - centre.y, 1, paintSkyArch(theme));
+        }
+        at(ctx, sun.x - sunSize / 2, sun.y - sunSize / 2, 1, paintSun(theme, sunSize));
+      }
       if (spec.id === 'fence' && reflection) {
         const y = horizon - reflection.aboveDp - reflection.height / 2;
         at(ctx, sun.x - reflection.width / 2, y, 1, paintReflection(theme, reflection));
@@ -104,8 +112,7 @@ export const paintPreview =
       at(ctx, props.x, props.y, towerScale, paintProps(theme));
       const track = trackBox(nodes, groundY, view.scale);
       const trackAt = view.toScreen({ x: track.left, y: track.top });
-      const stroke = trackStroke(nodes, view.scale);
-      at(ctx, trackAt.x, trackAt.y, 1, paintTrackBack(theme, stroke, supportOf(nodes), track, view.scale));
+      at(ctx, trackAt.x, trackAt.y, 1, paintTrackBack(theme, nodes, supportOf(nodes), track, view.scale));
       const figure = deckFigure(start, view.scale);
       if (rider && figure.kind === 'seated') paintFigure(ctx, figure.parts, view.toScreen, riderRadius(view.scale));
       at(
@@ -113,7 +120,7 @@ export const paintPreview =
         trackAt.x,
         trackAt.y,
         1,
-        paintTrackFront(theme, stroke, jointsOf(SHOWCASE_PIECES, nodes), track, view.scale),
+        paintTrackFront(theme, nodes, jointsOf(SHOWCASE_PIECES, nodes), track, view.scale),
       );
     }
     ctx.restore();

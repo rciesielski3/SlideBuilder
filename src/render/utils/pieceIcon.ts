@@ -14,3 +14,12 @@ export const pieceIcon = (kind: PieceKind, size: number): Point[] => {
     y: size / 2 - (y - middle) * scale * RISE_EXAGGERATION,
   }));
 };
+
+/** A polyline moved sideways by `distance`; positive is to the right of the way it runs, on screen. */
+export const offsetLine = (points: readonly Point[], distance: number): Point[] =>
+  points.map((p, i) => {
+    const from = points[i - 1] ?? p;
+    const to = points[i + 1] ?? p;
+    const length = Math.hypot(to.x - from.x, to.y - from.y) || 1;
+    return { x: p.x - ((to.y - from.y) / length) * distance, y: p.y + ((to.x - from.x) / length) * distance };
+  });

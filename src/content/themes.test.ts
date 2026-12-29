@@ -83,6 +83,69 @@ describe('themes', () => {
     },
   );
 
+  const arch = { radius: 112, band: 7, alpha: 0.28, below: 48 };
+  const look = {
+    stripes: ['#e8322f', '#1f8fff'],
+    trackWidth: 12,
+    farWall: '#2662a1',
+    joint: '#2f8fe8',
+    narrowJoint: 2,
+    rung: '#bfe4ff',
+    deck: '#ffffff',
+    handrail: 'loops',
+    floor: 'clouds',
+    skyArch: arch,
+    horizon: 'cloudbanks',
+    barrier: 'cloudbank',
+  };
+
+  it('reads the optional look of a theme', () => {
+    expect(parseTheme('t', { ...valid, ...look })).toMatchObject({
+      stripes: [0xe8322f, 0x1f8fff],
+      trackWidth: 12,
+      farWall: 0x2662a1,
+      joint: 0x2f8fe8,
+      narrowJoint: 2,
+      rung: 0xbfe4ff,
+      deck: 0xffffff,
+      handrail: 'loops',
+      floor: 'clouds',
+      skyArch: arch,
+      horizon: 'cloudbanks',
+      barrier: 'cloudbank',
+    });
+  });
+
+  it('leaves the optional look out of a theme that does not name it', () => {
+    expect(Object.keys(parseTheme('t', valid)).sort()).toEqual(Object.keys(valid).sort());
+  });
+
+  it.each([
+    { stripes: [] },
+    { stripes: '#e8322f' },
+    { stripes: ['red'] },
+    { trackWidth: 0 },
+    { trackWidth: 15 },
+    { trackWidth: '12' },
+    { farWall: 'navy' },
+    { joint: 1 },
+    { narrowJoint: 0 },
+    { narrowJoint: 4 },
+    { narrowJoint: '2' },
+    { rung: '#fff' },
+    { deck: null },
+    { handrail: 'bars' },
+    { floor: 'sand' },
+    { skyArch: 'rainbow' },
+    { skyArch: { ...arch, radius: 0 } },
+    { skyArch: { ...arch, band: -1 } },
+    { skyArch: { ...arch, alpha: 2 } },
+    { skyArch: { ...arch, below: undefined } },
+    { stripes: undefined },
+  ])('rejects the look %j', (patch) => {
+    expect(() => parseTheme('t', { ...valid, ...look, ...patch })).toThrow('theme t');
+  });
+
   it('accepts a sun centred on its anchor line', () => {
     expect(parseTheme('t', { ...valid, sunAt: { ...valid.sunAt, offset: 0 } }).sunAt.offset).toBe(0);
   });

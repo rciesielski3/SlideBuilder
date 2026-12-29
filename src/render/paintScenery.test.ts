@@ -284,8 +284,8 @@ describe.each([
     const box = towerBox(3);
     const track = { left: 0, top: 3, width: 100, height: 100 };
     const points = [
-      { x: 0, y: 3 },
-      { x: 2, y: 1 },
+      { x: 0, y: 3, heading: 0, distance: 0 },
+      { x: 2, y: 1, heading: 0, distance: 3 },
     ];
     const strokes = inked(paintTrackFront(theme, points, [], track, 10)).map((c) => c.stroke);
     expect(strokes).toContain(built.slide);
