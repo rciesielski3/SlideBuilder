@@ -20,6 +20,9 @@ export const resolveE2ePort = (env: Readonly<Record<string, string | undefined>>
   return DERIVED_BASE + (createHash('sha256').update(root).digest().readUInt32BE(0) % DERIVED_SPAN);
 };
 
+/** The port of the second server, which serves the production build next to the e2e one. */
+export const productionPort = (port: number): number => (port === MAX_PORT ? port - 1 : port + 1);
+
 export const isListening = (host: string, port: number): Promise<boolean> =>
   new Promise((resolve) => {
     const socket = connect({ host, port });
