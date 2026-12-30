@@ -153,3 +153,47 @@ describe('audio debugging', () => {
     expect(port.play).not.toHaveBeenCalled();
   });
 });
+
+describe('vibration debugging', () => {
+  const port = (): { fire: ReturnType<typeof vi.fn>; setEnabled: ReturnType<typeof vi.fn> } => ({
+    fire: vi.fn(),
+    setEnabled: vi.fn(),
+  });
+
+  it('uses the plugin port only when audio is on and the build is not e2e', async () => {
+    const create = vi.fn(port);
+    (await loadWith('production', false)).chooseHapticsPort(create);
+    (await loadWith('e2e', false)).chooseHapticsPort(create);
+    expect(create).not.toHaveBeenCalled();
+    (await loadWith('development', true)).chooseHapticsPort(create);
+    vi.stubEnv('VITE_AUDIO', '1');
+    (await loadWith('production', false)).chooseHapticsPort(create);
+    expect(create).toHaveBeenCalledTimes(2);
+  });
+
+  it('logs the vibrations the switch lets through, bounded, and publishes them with the combined play', async () => {
+    const page: { slideBuilderAudio?: AudioDebug } = {};
+    vi.stubGlobal('window', page);
+    const debug = await loadWith('e2e', false);
+    const inner = port();
+    const buzz = debug.withHapticLog(inner);
+    const sounds = createNullSoundPort();
+    debug.publishAudio(sounds, (event) => {
+      if (event === 'feet') buzz.fire('medium');
+    });
+    page.slideBuilderAudio?.playSound('feet');
+    buzz.setEnabled(false);
+    page.slideBuilderAudio?.playSound('feet');
+    expect(page.slideBuilderAudio?.vibrated()).toEqual(['medium']);
+    expect(inner.fire).toHaveBeenCalledTimes(2);
+    expect(inner.setEnabled).toHaveBeenCalledWith(false);
+    buzz.setEnabled(true);
+    for (let i = 0; i < 150; i += 1) buzz.fire('light');
+    expect(page.slideBuilderAudio?.vibrated()).toHaveLength(100);
+  });
+
+  it('passes the port through in a production build', async () => {
+    const inner = port();
+    expect((await loadWith('production', false)).withHapticLog(inner)).toBe(inner);
+  });
+});

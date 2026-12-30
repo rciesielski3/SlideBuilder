@@ -6,7 +6,8 @@ import './fonts.css';
 import { lockLandscape } from './platform/orientation';
 import { onAppResume } from './platform/appResume';
 import { initialAppActive, onAppActiveChange } from './platform/appState';
-import { createSoundPort } from './platform/audio';
+import { createSoundPort, type SoundPort } from './platform/audio';
+import { createHapticsPort } from './platform/haptics';
 import { registerBackToExit } from './platform/backButton';
 import { createPurchases } from './platform/purchases';
 import { createProgressStore } from './platform/progressStore';
@@ -17,14 +18,17 @@ import { TEASER } from './content/teaser';
 import { WORLDS } from './content/worlds';
 import {
   audioEnabled,
+  chooseHapticsPort,
   chooseSoundPort,
   debugCatalogue,
   debugPurchases,
   publishAudio,
+  withHapticLog,
   withPlayLog,
 } from './render/debugState';
 import { MenuScene } from './render/scenes/MenuScene';
 import { HINT_EVENT, RideScene } from './render/scenes/RideScene';
+import { hapticFor } from './render/utils/hapticFor';
 import { createNavigator } from './render/utils/navigator';
 import { loadUiFonts } from './render/utils/fonts';
 import { detectLocale, setLocale } from './render/locale';
@@ -55,8 +59,16 @@ const boot = async (): Promise<void> => {
   void initialAppActive().then((active) => {
     if (!activeReported) sounds.setActive(active);
   });
-  publishAudio(sounds);
-  const play = withPlayLog(sounds).play;
+  const haptics = withHapticLog(chooseHapticsPort(createHapticsPort));
+  haptics.setEnabled(vibration);
+  const logged = withPlayLog(sounds);
+  // the two switches are independent: the engine gates its own sound and the haptics port its own vibration
+  const play: SoundPort['play'] = (event) => {
+    logged.play(event);
+    const kind = hapticFor(event);
+    if (kind) haptics.fire(kind);
+  };
+  publishAudio(sounds, play);
   const catalogue = debugCatalogue();
   const nav = createNavigator({
     worlds: WORLDS,
@@ -73,6 +85,7 @@ const boot = async (): Promise<void> => {
       audio: { sound, vibration },
       saveSetting: (patch): void => {
         if (patch.sound !== undefined) sounds.setEnabled(patch.sound);
+        if (patch.vibration !== undefined) haptics.setEnabled(patch.vibration);
         void settings.save(patch);
       },
     }),

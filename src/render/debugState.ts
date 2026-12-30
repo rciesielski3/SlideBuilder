@@ -1,6 +1,7 @@
 import type { SkinCatalogue } from '../content/skins';
 import { SOUND_EVENTS, type SoundEvent } from '../content/sounds';
 import { createNullSoundPort, type AudioStatus, type SoundPort } from '../platform/audio';
+import { createNullHapticsPort, type HapticKind, type HapticsPort } from '../platform/haptics';
 import type { Purchases } from '../platform/purchases';
 import type { DebugState, MenuDebugState } from './debugTypes';
 
@@ -17,6 +18,8 @@ declare global {
 export interface AudioDebug {
   /** The last sounds the game asked for, oldest first, whether or not they could be heard. */
   readonly played: () => readonly SoundEvent[];
+  /** The last vibrations the game asked for while the switch was on, oldest first, whether or not the device felt them. */
+  readonly vibrated: () => readonly HapticKind[];
   readonly status: () => AudioStatus;
   readonly playSound: (event: string) => void;
   readonly startRide: () => void;
@@ -62,13 +65,40 @@ export const withPlayLog = (port: SoundPort): SoundPort =>
       }
     : port;
 
-export const publishAudio = (port: SoundPort): void => {
+/** The null port unless audio is enabled in this build and it is not an e2e build; the plugin is never touched otherwise. */
+export const chooseHapticsPort = (create: () => HapticsPort): HapticsPort =>
+  audioEnabled() && import.meta.env.MODE !== 'e2e' ? create() : createNullHapticsPort();
+
+const vibrationLog: HapticKind[] = [];
+
+/** Notes every vibration the switch lets through for the e2e specs, even when the port does nothing; production builds pass the port through. */
+export const withHapticLog = (port: HapticsPort): HapticsPort => {
+  if (!DEBUG) return port;
+  let enabled = true;
+  return {
+    fire: (kind): void => {
+      if (enabled) {
+        vibrationLog.push(kind);
+        if (vibrationLog.length > PLAY_LOG_SIZE) vibrationLog.shift();
+      }
+      port.fire(kind);
+    },
+    setEnabled: (next): void => {
+      enabled = next;
+      port.setEnabled(next);
+    },
+  };
+};
+
+/** `play` is what the game plays on, sound and vibration together; it defaults to the sound port alone. */
+export const publishAudio = (port: SoundPort, play: (event: SoundEvent) => void = port.play): void => {
   if (!DEBUG) return;
   window.slideBuilderAudio = {
     played: (): readonly SoundEvent[] => [...playLog],
+    vibrated: (): readonly HapticKind[] => [...vibrationLog],
     status: (): AudioStatus => port.status(),
     playSound: (event): void => {
-      if ((SOUND_EVENTS as readonly string[]).includes(event)) port.play(event as SoundEvent);
+      if ((SOUND_EVENTS as readonly string[]).includes(event)) play(event as SoundEvent);
     },
     startRide: (): void => {
       port.startRide();
