@@ -271,16 +271,17 @@ const eachShard = (
   }
 };
 
-const crystal = (ctx: CanvasRenderingContext2D, x: number, y: number): void => {
-  ctx.globalAlpha = CAVE.glowAlpha;
-  fill(ctx, CAVE.crystal);
-  ellipse(ctx, x, y - 12, 26, 14);
-  ctx.globalAlpha = 1;
-  eachShard(x, y, SHARDS, (at, h, w) => {
-    fill(ctx, CAVE.crystal);
+// a find is only a tint of the ground it lies in, so that it reads as rock and not as something to collect
+const LODE_TINT = { crystal: 0.3, crystalShine: 0.25, ore: 0.35, oreShine: 0.3 } as const;
+const tinted = (theme: Theme, part: keyof typeof LODE_TINT): number => mix(theme.ground, CAVE[part], LODE_TINT[part]);
+
+const crystal = (ctx: CanvasRenderingContext2D, theme: Theme, x: number, y: number, s: number): void => {
+  const shards = SHARDS.map(([dx, h, w, tilt]) => [dx * s, h * s, w * s, tilt] as const);
+  eachShard(x, y, shards, (at, h, w) => {
+    fill(ctx, tinted(theme, 'crystal'));
     polygon(ctx, [at(-w, 0), at(-w, w - h), at(0, -h), at(w, w - h), at(w, 0)]);
-    fill(ctx, CAVE.crystalShine);
-    polygon(ctx, [at(-w / 2, -3), at(-w / 2, w - h), at(0, w - h), at(0, -3)]);
+    fill(ctx, tinted(theme, 'crystalShine'));
+    polygon(ctx, [at(-w / 2, -3 * s), at(-w / 2, w - h), at(0, w - h), at(0, -3 * s)]);
   });
 };
 
@@ -308,23 +309,27 @@ const LUMPS = [
   [-10, 6, 6],
 ] as const;
 
-const lumps = (ctx: CanvasRenderingContext2D, x: number, y: number, kind: 'ore' | 'coal', s = 1): void => {
+const lumps = (ctx: CanvasRenderingContext2D, theme: Theme, x: number, y: number, s: number): void => {
   for (const [dx, dy, r] of LUMPS) {
-    fill(ctx, CAVE[kind]);
+    fill(ctx, tinted(theme, 'ore'));
     disc(ctx, x + dx * s, y + dy * s, r * s);
-    fill(ctx, CAVE[`${kind}Shine`]);
+    fill(ctx, tinted(theme, 'oreShine'));
     disc(ctx, x + (dx - 2) * s, y + (dy - 3) * s, 2 * s);
   }
 };
 
-// across one tile of the lode, as shares of its width
-const CRYSTALS = [0.08, 0.55] as const;
-const ORES = [0.29, 0.87] as const;
+// across one tile of the lode: where as a share of its width, how deep in dp (a crystal's foot, an ore's middle), size.
+// The build screen shows no more than a narrow strip of ground above the piece bar, so none may lie below it
+const LODE_FINDS = [
+  { paint: crystal, at: 0.05, depth: 14, size: 0.55 },
+  { paint: lumps, at: 0.24, depth: 11.5, size: 0.6 },
+  { paint: lumps, at: 0.6, depth: 6.5, size: 0.55 },
+  { paint: crystal, at: 0.73, depth: 17.5, size: 0.6 },
+] as const;
 
-export const LODES: Readonly<Record<LodeKind, (width: number, height: number) => Paint>> = {
-  crystals: (width, height) => (ctx) => {
-    for (const at of CRYSTALS) crystal(ctx, at * width, height - 4);
-    for (const at of ORES) lumps(ctx, at * width, height / 2, 'ore');
+export const LODES: Readonly<Record<LodeKind, (theme: Theme, width: number) => Paint>> = {
+  crystals: (theme, width) => (ctx) => {
+    for (const { paint, at, depth, size } of LODE_FINDS) paint(ctx, theme, at * width, depth, size);
   },
 };
 
@@ -560,7 +565,6 @@ export const BARRIERS: Readonly<Record<BarrierKind, Barrier>> = {
   },
   boulders: (ctx, theme, width, height) => {
     paintRock(mix(theme.ground, PALETTE.ink, 0.3), width, height, CAVE_ROCKS.boulders)(ctx);
-    for (const at of [0.19, 0.67]) lumps(ctx, at * width, height - 18, 'coal', 0.6);
   },
 };
 

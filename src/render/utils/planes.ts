@@ -33,7 +33,7 @@ export const PLANES: readonly PlaneSpec[] = [
 export const CEILING = { periodDp: 640, heightDp: 44, tuckDp: 2, factor: 0.12, quality: 0.75 } as const;
 
 /** The strip of finds in the ground: its top lies `dropDp` under the horizon and it is locked to the world. */
-export const LODE = { periodDp: 480, heightDp: 34, dropDp: 5, factor: 1, quality: 1 } as const;
+export const LODE = { periodDp: 720, heightDp: 34, dropDp: 5, factor: 1, quality: 1 } as const;
 
 /** Where the sun stands across the screen, as a share of its width. */
 const SUN_X = 0.78;

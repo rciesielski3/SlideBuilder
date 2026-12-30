@@ -119,9 +119,9 @@ export const paintCeiling =
   };
 
 export const paintLode =
-  (theme: Theme, width: number, height: number): Paint =>
+  (theme: Theme, width: number): Paint =>
   (ctx) => {
-    if (theme.lode) LODES[theme.lode](width, height)(ctx);
+    if (theme.lode) LODES[theme.lode](theme, width)(ctx);
   };
 
 const ARCH_CLOUD_SCALE = 1.35;

@@ -98,7 +98,7 @@ export const paintPreview =
 
     if (theme.lode) {
       for (let x = 0; x < screen.width; x += LODE.periodDp) {
-        at(ctx, x, horizon + LODE.dropDp, 1, paintLode(theme, LODE.periodDp, LODE.heightDp));
+        at(ctx, x, horizon + LODE.dropDp, 1, paintLode(theme, LODE.periodDp));
       }
     }
 

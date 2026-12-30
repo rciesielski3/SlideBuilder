@@ -361,10 +361,15 @@ const fillsOf = (id: PlaneId): { colour: string; low: number; high: number }[] =
 };
 
 const HORIZON_PLANES: readonly PlaneId[] = ['farHills', 'nearHills', 'fence'];
-const BRIGHT = [CAVE.crystal, CAVE.crystalShine, CAVE.ore, CAVE.oreShine].map(css);
+const BRIGHT = Object.values(CAVE).map(css);
 
 const roof = (): PaintCall[] => paintCalls(paintCeiling(theme, CEILING.periodDp, CEILING.heightDp));
-const lode = (): PaintCall[] => paintCalls(paintLode(theme, LODE.periodDp, LODE.heightDp));
+const lode = (): PaintCall[] => paintCalls(paintLode(theme, LODE.periodDp));
+const findColours = new Set(
+  lode()
+    .filter((c) => c.name === 'fill')
+    .map((c) => String(c.fill)),
+);
 
 /** Top and bottom of what one call of a painter adds to a shape. */
 const reach = ({ name, args }: PaintCall): number[] => {
@@ -403,13 +408,7 @@ describe('the cave', () => {
   });
 
   it('has its crystals and ore in the strip in the ground, under the horizon', () => {
-    expect(
-      new Set(
-        lode()
-          .filter((c) => c.name === 'fill')
-          .map((c) => c.fill),
-      ),
-    ).toEqual(new Set(BRIGHT));
+    expect(findColours.size).toBe(4);
     expect(LODE.dropDp).toBeGreaterThan(0);
     for (const y of lode().flatMap(reach)) {
       expect(y).toBeGreaterThanOrEqual(0);
@@ -417,11 +416,9 @@ describe('the cave', () => {
     }
   });
 
-  it('has nothing bright above the horizon, on the roof or in the sky', () => {
-    for (const { id } of PLANES) {
-      for (const { fill } of plane(id).painted) expect(BRIGHT).not.toContain(fill);
-    }
-    for (const { fill } of roof()) expect(BRIGHT).not.toContain(fill);
+  it('has nothing bright above the horizon, on the roof or in the sky, and none of the finds', () => {
+    const above = [...PLANES.flatMap(({ id }) => plane(id).painted), ...roof()].map((c) => String(c.fill));
+    for (const colour of [...BRIGHT, ...findColours]) expect(above).not.toContain(colour);
   });
 
   it('has a roof of one seamless tile that stays inside its band', () => {
@@ -439,7 +436,7 @@ describe('the cave', () => {
   it('has neither roof nor finds in a theme without them', () => {
     const open = themeOf('playground');
     expect(paintCalls(paintCeiling(open, CEILING.periodDp, CEILING.heightDp))).toEqual([]);
-    expect(paintCalls(paintLode(open, LODE.periodDp, LODE.heightDp))).toEqual([]);
+    expect(paintCalls(paintLode(open, LODE.periodDp))).toEqual([]);
   });
 });
 
@@ -495,6 +492,18 @@ const shotsOf = (screen: (typeof SCREENS)[number], safeArea: (typeof INSETS)[num
 
 const STARTS = [-10, -20, -25].map((startHeadingDeg) => ({ ...TRACK_START, startHeadingDeg, startSpeed: 0.5 }));
 
+/** The build screen of every track from each start a level of this world may have. */
+const draftsOf = (screen: (typeof SCREENS)[number], safeArea: (typeof INSETS)[number]): Shot[] => {
+  const layout = hudLayout(screen, safeArea);
+  return STARTS.flatMap((start) =>
+    TRACKS.map((pieces): Shot => {
+      const nodes = buildTrack({ ...start, pieces });
+      const view = buildView(nodes, screen, worldInsets('build', layout, 24), layout.topBar.height);
+      return { screen: 'build', view, nodes };
+    }),
+  );
+};
+
 const horizonOf = ({ view, nodes }: Shot): number => view.toScreen({ x: 0, y: groundYOf(nodes) }).y;
 
 /** The strongest the glow of a frame gets anywhere in a rectangle of the screen. */
@@ -505,6 +514,74 @@ const glowOn = ({ view, nodes }: Shot, screen: (typeof SCREENS)[number], { x, y,
   const nearY = Math.min(Math.max(glow.y, y), y + height);
   return (theme.glow ?? 0) * glowStrength(Math.hypot((nearX - glow.x) / glow.rx, (nearY - glow.y) / glow.ry));
 };
+
+/** The finds of one tile: the drawn points, split where bare rock lies between them. */
+const finds = (): { x: number; y: number; width: number; height: number }[] => {
+  const points = lode()
+    .flatMap(({ name, args }) => {
+      const [x = 0, y = 0, r = 0] = args;
+      if (name === 'moveTo' || name === 'lineTo') return [{ x, y }];
+      if (name !== 'arc') return [];
+      return [
+        { x: x - r, y: y - r },
+        { x: x + r, y: y + r },
+      ];
+    })
+    .sort((a, b) => a.x - b.x);
+  const groups: (typeof points)[] = [];
+  for (const point of points) {
+    const group = groups.at(-1);
+    if (group && point.x - (group.at(-1)?.x ?? 0) < 20) group.push(point);
+    else groups.push([point]);
+  }
+  return groups.map((group) => {
+    const xs = group.map((p) => p.x);
+    const ys = group.map((p) => p.y);
+    return {
+      x: (Math.min(...xs) + Math.max(...xs)) / 2,
+      y: (Math.min(...ys) + Math.max(...ys)) / 2,
+      width: Math.max(...xs) - Math.min(...xs),
+      height: Math.max(...ys) - Math.min(...ys),
+    };
+  });
+};
+
+describe('the finds in the ground', () => {
+  it('are tints of the ground without a halo, so that they read as rock', () => {
+    for (const colour of findColours) {
+      expect(contrast(colour, theme.ground)).toBeGreaterThan(1.15);
+      expect(contrast(colour, theme.ground)).toBeLessThan(2.5);
+    }
+    expect(lode().filter((c) => c.name === 'ellipse')).toEqual([]);
+    for (const { alpha } of lode()) expect(alpha).toBe(1);
+  });
+
+  it('are small, few, and lie at uneven spots and depths', () => {
+    const found = finds();
+    expect(found).toHaveLength(4);
+    // at most one in 150 dp
+    expect(LODE.periodDp / found.length).toBeGreaterThan(150);
+    for (const { width, height } of found) {
+      expect(width).toBeLessThan(24);
+      expect(height).toBeLessThan(17);
+    }
+    const xs = found.map((f) => f.x);
+    const gaps = xs.map((x, i) => (xs[i + 1] ?? (xs[0] ?? 0) + LODE.periodDp) - x);
+    for (const [i, gap] of gaps.entries()) {
+      for (const other of gaps.slice(i + 1)) expect(Math.abs(gap - other)).toBeGreaterThan(20);
+    }
+    const depths = found.map((f) => f.y);
+    expect(Math.max(...depths) - Math.min(...depths)).toBeGreaterThan(4);
+  });
+
+  it.each(CASES)('are never cut by the piece bar, on %j with insets %j', (screen, safeArea) => {
+    const layout = hudLayout(screen, safeArea);
+    const deepest = LODE.dropDp + Math.max(...lode().flatMap(reach));
+    for (const shot of [...shotsOf(screen, safeArea), ...draftsOf(screen, safeArea)]) {
+      if (shot.screen === 'build') expect(horizonOf(shot) + deepest).toBeLessThanOrEqual(layout.bottomBar.y);
+    }
+  });
+});
 
 describe('the top row over the cave', () => {
   it.each(CASES)('never has a bright thing under its goals or buttons, on %j with insets %j', (screen, safeArea) => {
@@ -567,14 +644,7 @@ describe('the crystals on the back wall', () => {
     const layout = hudLayout(screen, safeArea);
     // the pills scroll nothing but the crystals do, so only the height can keep them apart
     const top = [layout.back, layout.goals, layout.rideGoals, layout.count].map((r) => r.y + r.height + UI.lip);
-    const drafts = STARTS.flatMap((start) =>
-      TRACKS.map((pieces): Shot => {
-        const nodes = buildTrack({ ...start, pieces });
-        const view = buildView(nodes, screen, worldInsets('build', layout, 24), layout.topBar.height);
-        return { screen: 'build', view, nodes };
-      }),
-    );
-    for (const shot of [...shotsOf(screen, safeArea), ...drafts]) {
+    for (const shot of [...shotsOf(screen, safeArea), ...draftsOf(screen, safeArea)]) {
       const horizon = horizonOf(shot);
       expect(horizon - high).toBeGreaterThanOrEqual(Math.max(...top));
       const buttons = shot.screen === 'build' ? layout.barButtons : [];
@@ -767,7 +837,7 @@ describe('the world card of the cave', () => {
   });
 
   it('shows its roof and finds, and no sun', () => {
-    expect(fills).toContain(css(CAVE.crystal));
+    for (const colour of findColours) expect(fills).toContain(colour);
     expect(fills).toContain(css(mix(theme.ground, PALETTE.ink, 0.45)));
     expect(fills).not.toContain(css(theme.sun));
   });

@@ -45,7 +45,7 @@ export const DEPTH = {
   skyArch: -9.62,
   archedSun: -9.61,
   planes: -10,
-  // over the rock walls and behind the boulders, whose coal it would wash out
+  // over the rock walls and behind the boulders, which stand dark before it
   glow: -9.42,
   // on the water of the near plane and behind the fence plane
   reflection: -9.4,
@@ -340,9 +340,7 @@ export class Backdrop {
       : undefined;
     ceiling?.sprite.setPosition(0, -CEILING.tuckDp);
     const strip = { width: LODE.periodDp, height: LODE.heightDp };
-    const lode = theme.lode
-      ? band('lode', strip, LODE.quality, DEPTH.lode, paintLode(theme, strip.width, strip.height))
-      : undefined;
+    const lode = theme.lode ? band('lode', strip, LODE.quality, DEPTH.lode, paintLode(theme, strip.width)) : undefined;
 
     const ground = scene.add.rectangle(0, 0, 1, 1, theme.ground).setOrigin(0, 0).setDepth(DEPTH.ground);
 
