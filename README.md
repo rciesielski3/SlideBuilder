@@ -38,7 +38,8 @@ Release signing reads the `UPLOAD_STORE_FILE`, `UPLOAD_STORE_PASSWORD`, `UPLOAD_
 Day to day:
 
 ```bash
-pnpm cap:sync     # build + copy web assets into android/
+pnpm cap:sync     # build + copy web assets into android/ (no sound: the Play release)
+pnpm cap:sync:dev # the same with sound and its switches on, for the .dev test app
 pnpm cap:open     # run on a device or emulator from Android Studio
 ```
 
@@ -49,7 +50,7 @@ pnpm measure:crash            # desktop Playwright Chromium (install it first, s
 pnpm measure:crash --device   # attached phone over adb; set ANDROID_SERIAL if several are attached
 ```
 
-`--device` installs a debuggable e2e build, then reinstalls the normal web assets in a non-debuggable, debug-signed APK. It needs `adb` on `PATH`, and `ANDROID_HOME` or `android/local.properties` for Gradle. Keep the phone unlocked. It installs `com.adateo.slidebuilder.dev` and leaves the Play version alone. Gradle needs JDK 21 or newer in `JAVA_HOME` (Android Studio's bundled JBR works). Capacitor enables WebView debugging only when `SLIDE_WEBVIEW_DEBUG=1` is set during `cap sync`, but WebView itself always allows it in a debuggable APK, including a plain `installDebug`.
+`--device` installs a debuggable e2e build, then reinstalls the normal web assets (without sound; run it as `VITE_AUDIO=1 pnpm measure:crash --device` to keep sound in the app it leaves behind) in a non-debuggable, debug-signed APK. It needs `adb` on `PATH`, and `ANDROID_HOME` or `android/local.properties` for Gradle. Keep the phone unlocked. It installs `com.adateo.slidebuilder.dev` and leaves the Play version alone. Gradle needs JDK 21 or newer in `JAVA_HOME` (Android Studio's bundled JBR works). Capacitor enables WebView debugging only when `SLIDE_WEBVIEW_DEBUG=1` is set during `cap sync`, but WebView itself always allows it in a debuggable APK, including a plain `installDebug`.
 
 ## Release
 

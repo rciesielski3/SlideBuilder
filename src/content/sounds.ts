@@ -29,6 +29,8 @@ export interface SoundEntry {
   /** Playback rate is drawn from 1 +- jitter on every play. */
   readonly jitter: number;
   readonly loop: boolean;
+  /** Most instances of this event that may sound at once, 1 to 8; two when absent. */
+  readonly voices?: number;
   /** For own work a note naming the tool, for a third-party file the URL it came from. */
   readonly source: string;
   readonly author: string;

@@ -19,7 +19,8 @@ Imported by `CLAUDE.md`. Agent definitions live in `.claude/agents/`.
 - `pnpm sim:report [seed] [count]`: outcome, score and dismount stats over seeded random tracks; not part of `verify`.
 - `pnpm levels:report [level id...] [--suggest]`: enumerates every legal track of each level in `src/content/worlds` (parallel, minutes for the largest levels); star shares vs difficulty targets, suggested `minScore`, reference and margin, bump-dominance check; `--suggest` prints only the suggested thresholds; not part of `verify`.
 - `pnpm measure:crash [--device]`: crash computation time in desktop Chromium (CPU-throttled) or on an attached phone; not part of `verify`.
-- `pnpm cap:sync`: build web assets and sync them into `android/`.
+- `pnpm cap:sync`: build web assets and sync them into `android/`; the build has no sound (Play release).
+- `pnpm cap:sync:dev`: the same with `VITE_AUDIO=1`, so sound and its settings switches are on (the `.dev` test app). Release workflows never set it.
 - `pnpm cap:open`: open `android/` in Android Studio.
 - `pnpm version:check` / `pnpm version:bump <patch|minor|major>`: app version in `android/app/build.gradle` + `package.json`.
 - `pnpm fix`: auto-fix lint and formatting.

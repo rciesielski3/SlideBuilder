@@ -1446,6 +1446,92 @@ describe('RideScene', () => {
   });
 });
 
+describe('RideScene sounds', () => {
+  const played = (...ids: readonly string[]): string[] => {
+    const play = vi.fn();
+    const scene = start({ play });
+    tap(scene, ...ids);
+    return play.mock.calls.map(([event]) => event as string);
+  };
+
+  it('plays place, undo and trash once each and start alone for Jedz', () => {
+    expect(played('straight', 'curve-down', 'undo', 'clear', 'straight', 'ride')).toEqual([
+      'place',
+      'place',
+      'undo',
+      'trash',
+      'place',
+      'start',
+    ]);
+  });
+
+  it('plays nothing for buttons that are dimmed and for a tap on nothing', () => {
+    const play = vi.fn();
+    const scene = start({ play });
+    expect(published().find((b) => b.id === 'undo')).toBeDefined();
+    tap(scene, 'undo', 'clear', 'ride');
+    skip(scene);
+    expect(play).not.toHaveBeenCalled();
+  });
+
+  it('plays nothing for a piece the level will not take any more', () => {
+    const play = vi.fn();
+    const scene = start({ play });
+    for (let i = 0; i < 20; i += 1) tap(scene, 'straight');
+    const placed = play.mock.calls.length;
+    tap(scene, 'straight');
+    expect(placed).toBeGreaterThan(0);
+    expect(play).toHaveBeenCalledTimes(placed);
+  });
+
+  it('plays one tap for the clear question and trash only once it is confirmed', () => {
+    expect(played('straight', 'straight', 'straight', 'clear', 'cancel')).toEqual([
+      'place',
+      'place',
+      'place',
+      'tap',
+      'tap',
+    ]);
+    expect(played('straight', 'straight', 'straight', 'clear', 'confirm')).toEqual([
+      'place',
+      'place',
+      'place',
+      'tap',
+      'trash',
+    ]);
+  });
+
+  it('leaves the sound of Levels and Android back to the navigator, so each gives one sound and not two', () => {
+    const play = vi.fn();
+    const onExitLevel = vi.fn();
+    const scene = start({ play, onExitLevel });
+    scene.handleBack();
+    tap(scene, 'straight', 'ride');
+    skip(scene);
+    scene.update(0, 600);
+    tap(scene, 'levels');
+    expect(onExitLevel).toHaveBeenCalledTimes(2);
+    expect(play.mock.calls.map(([event]) => event as string)).toEqual(['place', 'start']);
+  });
+
+  it('is silent for the tap that skips the ride and taps once for Build on the result', () => {
+    const play = vi.fn();
+    const scene = start({ play });
+    tap(scene, 'straight', 'ride');
+    skip(scene);
+    scene.update(0, 600);
+    tap(scene, 'build');
+    expect(play.mock.calls.map(([event]) => event as string)).toEqual(['place', 'start', 'tap']);
+  });
+
+  it('plays nothing on its own when no sound port is given', () => {
+    const scene = start();
+    expect(() => {
+      tap(scene, 'straight', 'ride');
+    }).not.toThrow();
+  });
+});
+
 describe('RideScene reward window', () => {
   const cap = { kind: 'skin', id: 'cap', when: 'complete' } as const;
   const rewarded = {

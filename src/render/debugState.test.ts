@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SkinCatalogue } from '../content/skins';
-import type { SoundPort } from '../platform/audio';
+import { createNullSoundPort, type SoundPort } from '../platform/audio';
 import type { Purchases } from '../platform/purchases';
 import type { AudioDebug } from './debugState';
 
@@ -43,6 +43,63 @@ describe('debugCatalogue', () => {
   it('ignores a planted catalogue in a production build', async () => {
     vi.stubGlobal('window', { slideBuilderCatalogue: catalogue });
     expect((await loadWith('production', false)).debugCatalogue()).toBeUndefined();
+  });
+});
+
+describe('audio switch of the build', () => {
+  const nullPort = (): SoundPort => ({ ...createNullSoundPort() });
+
+  it('is off in a production build, on in dev and e2e, and on in a production build made with VITE_AUDIO=1', async () => {
+    expect((await loadWith('production', false)).audioEnabled()).toBe(false);
+    expect((await loadWith('development', true)).audioEnabled()).toBe(true);
+    expect((await loadWith('e2e', false)).audioEnabled()).toBe(true);
+    vi.stubEnv('VITE_AUDIO', '1');
+    expect((await loadWith('production', false)).audioEnabled()).toBe(true);
+    vi.stubEnv('VITE_AUDIO', '0');
+    expect((await loadWith('production', false)).audioEnabled()).toBe(false);
+  });
+
+  it('never creates the engine in a production build, whatever the address says', async () => {
+    const create = vi.fn(nullPort);
+    const prod = await loadWith('production', false);
+    expect(prod.chooseSoundPort('', create).status().state).toBe('off');
+    expect(prod.chooseSoundPort('?audio=1', create).status().state).toBe('off');
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('creates the engine in a production build made with VITE_AUDIO=1 and in development', async () => {
+    const create = vi.fn(nullPort);
+    vi.stubEnv('VITE_AUDIO', '1');
+    (await loadWith('production', false)).chooseSoundPort('', create);
+    expect(create).toHaveBeenCalledTimes(1);
+    vi.unstubAllEnvs();
+    (await loadWith('development', true)).chooseSoundPort('', create);
+    expect(create).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the e2e build silent unless the page asks for the engine', async () => {
+    const create = vi.fn(nullPort);
+    const e2e = await loadWith('e2e', false);
+    e2e.chooseSoundPort('', create);
+    expect(create).not.toHaveBeenCalled();
+    e2e.chooseSoundPort('?audio=1', create);
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it('logs requested sounds in dev and e2e builds only, newest last and bounded', async () => {
+    const port = { ...nullPort(), play: vi.fn() };
+    const page: { slideBuilderAudio?: AudioDebug } = {};
+    vi.stubGlobal('window', page);
+    const e2e = await loadWith('e2e', false);
+    const logged = e2e.withPlayLog(port);
+    e2e.publishAudio(port);
+    logged.play('place');
+    logged.play('start');
+    expect(page.slideBuilderAudio?.played()).toEqual(['place', 'start']);
+    expect(port.play).toHaveBeenCalledWith('start');
+    for (let i = 0; i < 150; i += 1) logged.play('tap');
+    expect(page.slideBuilderAudio?.played()).toHaveLength(100);
+    expect((await loadWith('production', false)).withPlayLog(port)).toBe(port);
   });
 });
 

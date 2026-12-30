@@ -90,6 +90,18 @@ describe('sound manifest', () => {
     }
   });
 
+  it('limits simultaneous voices to 1..8, three for the frequent taps and one for start and ride', () => {
+    for (const entry of SOUND_MANIFEST) {
+      if (entry.voices === undefined) continue;
+      expect(Number.isInteger(entry.voices)).toBe(true);
+      expect(entry.voices).toBeGreaterThanOrEqual(1);
+      expect(entry.voices).toBeLessThanOrEqual(8);
+    }
+    const voices = (event: string): number | undefined => SOUND_MANIFEST.find((e) => e.event === event)?.voices;
+    for (const event of ['tap', 'place', 'undo', 'trash']) expect(voices(event)).toBe(3);
+    for (const event of ['start', 'ride']) expect(voices(event)).toBe(1);
+  });
+
   it('loops only the ride sound', () => {
     expect(SOUND_MANIFEST.filter((entry) => entry.loop).map((entry) => entry.event)).toEqual(['ride']);
   });
@@ -138,5 +150,25 @@ describe('sound manifest', () => {
       const join = Math.abs((samples[0] ?? 0) - (samples[samples.length - 1] ?? 0));
       expect(join).toBeLessThanOrEqual(largestStep);
     });
+  });
+});
+
+describe('audio flag outside the source', () => {
+  const ROOT = new URL('../../', import.meta.url);
+  const workflows = (): string[] =>
+    readdirSync(new URL('.github/workflows/', ROOT)).map((name) =>
+      readFileSync(new URL(`.github/workflows/${name}`, ROOT), 'utf8'),
+    );
+
+  it('is set by no CI workflow', () => {
+    expect(workflows().length).toBeGreaterThan(0);
+    for (const text of workflows()) expect(text).not.toContain('VITE_AUDIO');
+  });
+
+  it('is set by the dev sync script only, not by the release scripts', () => {
+    const { scripts } = JSON.parse(readFileSync(new URL('package.json', ROOT), 'utf8')) as {
+      scripts: Record<string, string>;
+    };
+    expect(Object.keys(scripts).filter((name) => scripts[name]?.includes('VITE_AUDIO'))).toEqual(['cap:sync:dev']);
   });
 });

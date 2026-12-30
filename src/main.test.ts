@@ -131,7 +131,7 @@ beforeEach(async () => {
       observe = mocks.observe;
     },
   );
-  const port = { setEnabled: mocks.setEnabled, setActive: mocks.setActive } as unknown as SoundPort;
+  const port = { play: vi.fn(), setEnabled: mocks.setEnabled, setActive: mocks.setActive } as unknown as SoundPort;
   mocks.initialAppActive.mockResolvedValue(true);
   mocks.createSoundPort.mockReturnValue(port);
   mocks.createNullSoundPort.mockReturnValue({ ...port, tag: 'null' } as unknown as SoundPort);
@@ -481,15 +481,41 @@ describe('settings wiring', () => {
     vi.unstubAllEnvs();
   });
 
-  it('plays sound in a production build', async () => {
+  it('never creates the sound engine in a production build, for any address', async () => {
+    vi.stubEnv('DEV', false);
     vi.stubEnv('MODE', 'production');
     vi.resetModules();
     mocks.createSoundPort.mockClear();
+    mocks.createNullSoundPort.mockClear();
+    mocks.createGame.mockClear();
+    vi.stubGlobal('window', {
+      devicePixelRatio: 2,
+      screen: { width: 914, height: 412 },
+      location: { search: '?audio=1' },
+    });
     await import('./main');
     await vi.waitFor(() => {
-      expect(mocks.createSoundPort).toHaveBeenCalledTimes(1);
+      expect(mocks.createGame).toHaveBeenCalled();
     });
     vi.unstubAllEnvs();
+    expect(mocks.createNullSoundPort).toHaveBeenCalledTimes(1);
+    expect(mocks.createSoundPort).not.toHaveBeenCalled();
+  });
+
+  it('plays sound and shows the switches in a production build made with VITE_AUDIO=1', async () => {
+    vi.stubEnv('DEV', false);
+    vi.stubEnv('MODE', 'production');
+    vi.stubEnv('VITE_AUDIO', '1');
+    vi.resetModules();
+    mocks.createSoundPort.mockClear();
+    mocks.createGame.mockClear();
+    await import('./main');
+    await vi.waitFor(() => {
+      expect(mocks.createGame).toHaveBeenCalled();
+    });
+    vi.unstubAllEnvs();
+    expect(mocks.createSoundPort).toHaveBeenCalledTimes(1);
+    expect(wired().nav.audio()).toEqual({ sound: true, vibration: true });
   });
 
   it('hides the switches in a production build', async () => {
@@ -503,6 +529,15 @@ describe('settings wiring', () => {
     });
     vi.unstubAllEnvs();
     expect(wired().nav.audio()).toBeUndefined();
+  });
+
+  it('gives the menu and the ride scene the sound port to play on', () => {
+    const { play } = mocks.createSoundPort() as unknown as { play: ReturnType<typeof vi.fn> };
+    wired().nav.dispatch({ type: 'play' });
+    expect(play.mock.calls).toEqual([['tap']]);
+    const [config] = mocks.createGame.mock.calls[0] as [{ scene: { deps: { play?: (event: string) => void } }[] }];
+    config.scene[1]?.deps.play?.('start');
+    expect(play.mock.calls).toEqual([['tap'], ['start']]);
   });
 
   it('saves the cleared progress after a confirmed reset', () => {

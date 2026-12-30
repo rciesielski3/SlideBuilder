@@ -1,4 +1,5 @@
 import { describe, expect, it, vi, type Mock } from 'vitest';
+import type { SoundEvent } from '../../content/sounds';
 import { freshProgress, keysAvailable, recordResult, type Progress, type WorldDef } from '../../core';
 import { fakePurchases, TEST_WORLD, type FakePurchases } from '../testFixtures';
 import type { ExternalLink } from '../../platform/externalLinks';
@@ -15,6 +16,7 @@ interface Setup {
   readonly pickLanguage: Mock<(locale: string) => void>;
   readonly saveSetting: Mock<(patch: Partial<AudioSettings>) => void>;
   readonly saveProgress: Mock<(progress: Progress) => void>;
+  readonly play: Mock<(event: SoundEvent) => void>;
   readonly openLink: Mock<(link: ExternalLink) => void>;
   readonly nav: Navigator;
 }
@@ -26,6 +28,7 @@ const setup = (progress: Progress = freshProgress(), audio?: AudioSettings): Set
     saveSetting: vi.fn(),
     ...(audio && { audio }),
     saveProgress: vi.fn(),
+    play: vi.fn(),
     openLink: vi.fn(),
     year: (): number => YEAR,
     purchases: fakePurchases().purchases,
@@ -93,6 +96,86 @@ describe('navigator', () => {
     expect(nav.dispatch({ type: 'language', locale: 'en' })).toBe(true);
     expect(pickLanguage.mock.calls).toEqual([['en'], ['en']]);
     expect(nav.state()).toEqual({ screen: 'settings', confirmingReset: false });
+  });
+
+  describe('sounds', () => {
+    it('plays one tap for each accepted event and none for an event the screen ignores', () => {
+      const { nav, play } = setup();
+      nav.dispatch({ type: 'level', index: 0 });
+      nav.dispatch({ type: 'askReset' });
+      expect(play).not.toHaveBeenCalled();
+      nav.dispatch({ type: 'play' });
+      expect(play.mock.calls).toEqual([['tap']]);
+      nav.dispatch({ type: 'world', worldId: 'tw' });
+      expect(play.mock.calls).toEqual([['tap'], ['tap']]);
+    });
+
+    it('plays one tap when a level is left, whichever scene asks', () => {
+      const { nav, play } = setup();
+      nav.dispatch({ type: 'play' });
+      nav.dispatch({ type: 'world', worldId: 'tw' });
+      nav.dispatch({ type: 'level', index: 0 });
+      expect(nav.state().screen).toBe('level');
+      play.mockClear();
+      nav.dispatch({ type: 'back' });
+      expect(play.mock.calls).toEqual([['tap']]);
+    });
+
+    it('stays silent for a level that is still locked and for a world that is not open', () => {
+      const { nav, play } = setup();
+      nav.dispatch({ type: 'play' });
+      play.mockClear();
+      nav.dispatch({ type: 'world', worldId: 'nowhere' });
+      expect(play).not.toHaveBeenCalled();
+    });
+
+    it('taps once for a switch and a language, and not for a switch outside the settings', () => {
+      const { nav, play } = setup(freshProgress(), { sound: true, vibration: true });
+      nav.dispatch({ type: 'toggle', setting: 'sound' });
+      expect(play).not.toHaveBeenCalled();
+      nav.dispatch({ type: 'settings' });
+      play.mockClear();
+      nav.dispatch({ type: 'toggle', setting: 'sound' });
+      nav.dispatch({ type: 'language', locale: 'en' });
+      expect(play.mock.calls).toEqual([['tap'], ['tap']]);
+    });
+
+    it('is silent for a reset question with nothing to reset and for wearing what is already worn', () => {
+      const { nav, play } = setup();
+      nav.dispatch({ type: 'settings' });
+      play.mockClear();
+      nav.dispatch({ type: 'askReset' });
+      expect(play).not.toHaveBeenCalled();
+      nav.dispatch({ type: 'back' });
+      nav.dispatch({ type: 'look' });
+      play.mockClear();
+      nav.dispatch({ type: 'wear', id: 'nothing' });
+      expect(play).not.toHaveBeenCalled();
+    });
+
+    it('is silent when the app comes back and closes the grown-ups area', () => {
+      const { nav, play } = setup(freshProgress());
+      nav.dispatch({ type: 'settings' });
+      nav.dispatch({ type: 'gate' });
+      play.mockClear();
+      nav.resume();
+      expect(nav.state().screen).toBe('settings');
+      expect(play).not.toHaveBeenCalled();
+    });
+
+    it('makes no sound when the build gives no player', () => {
+      const nav = createNavigator({
+        worlds: [TEST_WORLD],
+        progress: freshProgress(),
+        show: vi.fn(),
+        pickLanguage: vi.fn(),
+        saveProgress: vi.fn(),
+        openLink: vi.fn(),
+        year: (): number => YEAR,
+        purchases: fakePurchases().purchases,
+      });
+      expect(() => nav.dispatch({ type: 'play' })).not.toThrow();
+    });
   });
 
   describe('sound and vibration switches', () => {

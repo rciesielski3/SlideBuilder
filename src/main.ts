@@ -6,7 +6,7 @@ import './fonts.css';
 import { lockLandscape } from './platform/orientation';
 import { onAppResume } from './platform/appResume';
 import { initialAppActive, onAppActiveChange } from './platform/appState';
-import { createNullSoundPort, createSoundPort } from './platform/audio';
+import { createSoundPort } from './platform/audio';
 import { registerBackToExit } from './platform/backButton';
 import { createPurchases } from './platform/purchases';
 import { createProgressStore } from './platform/progressStore';
@@ -15,7 +15,14 @@ import { createSettingsStore } from './platform/settingsStore';
 import { samePacks } from './core';
 import { TEASER } from './content/teaser';
 import { WORLDS } from './content/worlds';
-import { DEBUG, debugCatalogue, debugPurchases, publishAudio, realAudio } from './render/debugState';
+import {
+  audioEnabled,
+  chooseSoundPort,
+  debugCatalogue,
+  debugPurchases,
+  publishAudio,
+  withPlayLog,
+} from './render/debugState';
 import { MenuScene } from './render/scenes/MenuScene';
 import { HINT_EVENT, RideScene } from './render/scenes/RideScene';
 import { createNavigator } from './render/utils/navigator';
@@ -26,8 +33,8 @@ import { backingSize, pixelRatio } from './render/utils/density';
 import { PALETTE } from './render/theme';
 
 const EXIT_WINDOW_MS = 2000;
-// no sound or vibration exists yet, so players do not see the switches; dev and e2e builds do
-const SHOW_AUDIO_SETTINGS = false as boolean;
+// off in the Play release: no switches and no engine; dev, e2e and a VITE_AUDIO=1 build (the .dev test app) have both
+const AUDIO_ENABLED = audioEnabled();
 
 const boot = async (): Promise<void> => {
   const store = createProgressStore();
@@ -38,7 +45,7 @@ const boot = async (): Promise<void> => {
     loadUiFonts(document.fonts),
   ]);
   setLocale(locale ?? detectLocale(navigator.languages));
-  const sounds = realAudio(window.location.search) ? createSoundPort() : createNullSoundPort();
+  const sounds = chooseSoundPort(window.location.search, createSoundPort);
   sounds.setEnabled(sound);
   let activeReported = false;
   onAppActiveChange((active) => {
@@ -49,6 +56,7 @@ const boot = async (): Promise<void> => {
     if (!activeReported) sounds.setActive(active);
   });
   publishAudio(sounds);
+  const play = withPlayLog(sounds).play;
   const catalogue = debugCatalogue();
   const nav = createNavigator({
     worlds: WORLDS,
@@ -61,7 +69,7 @@ const boot = async (): Promise<void> => {
       setLocale(next);
       void settings.saveLocale(next);
     },
-    ...((SHOW_AUDIO_SETTINGS || DEBUG) && {
+    ...(AUDIO_ENABLED && {
       audio: { sound, vibration },
       saveSetting: (patch): void => {
         if (patch.sound !== undefined) sounds.setEnabled(patch.sound);
@@ -69,6 +77,7 @@ const boot = async (): Promise<void> => {
       },
     }),
     saveProgress: (next) => void store.save(next),
+    play,
     openLink: (link) => {
       openExternal(link);
     },
@@ -108,6 +117,7 @@ const boot = async (): Promise<void> => {
         launch: nav.launch,
         onExitLevel: (): void => void nav.dispatch({ type: 'back' }),
         onNextWorld: (): void => void nav.dispatch({ type: 'nextWorld' }),
+        play,
       }),
     ],
   });

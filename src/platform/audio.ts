@@ -101,6 +101,14 @@ export const createNullSoundPort = (): SoundPort => {
   };
 };
 
+interface Voice {
+  readonly source: SourceLike;
+  readonly gain: GainLike;
+}
+
+export const DEFAULT_VOICES = 2;
+export const STEAL_FADE_S = 0.015;
+
 interface Ride {
   readonly source: SourceLike;
   readonly filter: FilterLike;
@@ -134,6 +142,7 @@ export const createSoundPort = (deps: AudioDeps = {}): SoundPort => {
   const buffers = new Map<SoundEvent, AudioBuffer>();
   const entries = new Map<SoundEvent, SoundEntry>(manifest.map((entry) => [entry.event, entry]));
   const live = new Set<SourceLike>();
+  const voicesOf = new Map<SoundEvent, Voice[]>();
   let loaded = 0;
   let failed = 0;
   let enabled = true;
@@ -182,6 +191,15 @@ export const createSoundPort = (deps: AudioDeps = {}): SoundPort => {
       }
     }
     live.clear();
+    voicesOf.clear();
+  };
+
+  // the newest sound is always heard; the oldest of the same event gives way with a short fade, not a click
+  const steal = ({ source, gain }: Voice): void => {
+    const now = context.currentTime;
+    gain.gain.cancelScheduledValues(now);
+    gain.gain.setTargetAtTime(0, now, STEAL_FADE_S / 3);
+    source.stop(now + STEAL_FADE_S);
   };
 
   const rideParams = (speed: number, entry: SoundEntry | undefined): [number, number, number] => [
@@ -213,6 +231,8 @@ export const createSoundPort = (deps: AudioDeps = {}): SoundPort => {
   const target = deps.gestureTarget ?? (typeof document === 'undefined' ? undefined : document);
   let armed = false;
   let resuming = false;
+  // a resume was asked for while another was in flight; the first one may have been overtaken by a suspend
+  let resumeAgain = false;
   const arm = (): void => {
     if (armed) return;
     armed = true;
@@ -223,7 +243,11 @@ export const createSoundPort = (deps: AudioDeps = {}): SoundPort => {
     for (const type of GESTURES) target?.removeEventListener(type, unlock, { capture: true });
   };
   const resumeIfWanted = (): void => {
-    if (!unlocked || !audible() || resuming) return;
+    if (!unlocked || !audible()) return;
+    if (resuming) {
+      resumeAgain = true;
+      return;
+    }
     resuming = true;
     void new Promise<void>((resolve) => {
       resolve(context.resume());
@@ -236,6 +260,9 @@ export const createSoundPort = (deps: AudioDeps = {}): SoundPort => {
       })
       .finally(() => {
         resuming = false;
+        const again = resumeAgain;
+        resumeAgain = false;
+        if (again && context.state !== 'running') resumeIfWanted();
       });
   };
   function unlock(): void {
@@ -261,11 +288,21 @@ export const createSoundPort = (deps: AudioDeps = {}): SoundPort => {
       gain.gain.value = MASTER_GAIN * factor(entry.gainDb);
       source.connect(gain);
       gain.connect(context.destination);
+      const voices = voicesOf.get(event) ?? [];
+      voicesOf.set(event, voices);
+      const voice = { source, gain };
+      voices.push(voice);
+      live.add(source);
       source.onended = (): void => {
         live.delete(source);
         gain.disconnect();
+        const at = voices.indexOf(voice);
+        if (at !== -1) voices.splice(at, 1);
       };
-      live.add(source);
+      while (voices.length > (entry.voices ?? DEFAULT_VOICES)) {
+        const oldest = voices.shift();
+        if (oldest) steal(oldest);
+      }
       source.start();
     }),
     startRide: guarded(() => {
