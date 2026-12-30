@@ -112,4 +112,22 @@ describe('flowSound', () => {
     expect(soundOf(initialFlow, tap(initialFlow, 'wear'), true)).toBe('tap');
     expect(soundOf(initialFlow, tap(initialFlow, 'later'), false)).toBeUndefined();
   });
+
+  it('stays silent for Levels and Build on a result that is not ready yet and taps once it is', () => {
+    const one = reduceFlow(initialFlow, tap(initialFlow, 'straight'));
+    const playing = reduceFlow(one, tap(one, 'ride'));
+    const score = reduceFlow(playing, tap(playing));
+    expect(score.screen).toBe('score');
+    for (const button of ['levels', 'build', 'next'] as const)
+      expect(soundOf(score, tap(score, button))).toBeUndefined();
+    const ready = reduceFlow(score, { type: 'tick', dt: 60 });
+    expect(soundOf(ready, tap(ready, 'build'))).toBe('tap');
+    expect(soundOf(ready, tap(ready, 'levels'))).toBe('tap');
+  });
+
+  it('is silent for the tap that skips the ride', () => {
+    const one = reduceFlow(initialFlow, tap(initialFlow, 'straight'));
+    const playing = reduceFlow(one, tap(one, 'ride'));
+    expect(soundOf(playing, tap(playing))).toBeUndefined();
+  });
 });

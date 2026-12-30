@@ -1501,6 +1501,29 @@ describe('RideScene sounds', () => {
     ]);
   });
 
+  it('leaves the sound of Levels and Android back to the navigator, so each gives one sound and not two', () => {
+    const play = vi.fn();
+    const onExitLevel = vi.fn();
+    const scene = start({ play, onExitLevel });
+    scene.handleBack();
+    tap(scene, 'straight', 'ride');
+    skip(scene);
+    scene.update(0, 600);
+    tap(scene, 'levels');
+    expect(onExitLevel).toHaveBeenCalledTimes(2);
+    expect(play.mock.calls.map(([event]) => event as string)).toEqual(['place', 'start']);
+  });
+
+  it('is silent for the tap that skips the ride and taps once for Build on the result', () => {
+    const play = vi.fn();
+    const scene = start({ play });
+    tap(scene, 'straight', 'ride');
+    skip(scene);
+    scene.update(0, 600);
+    tap(scene, 'build');
+    expect(play.mock.calls.map(([event]) => event as string)).toEqual(['place', 'start', 'tap']);
+  });
+
   it('plays nothing on its own when no sound port is given', () => {
     const scene = start();
     expect(() => {

@@ -110,6 +110,17 @@ describe('navigator', () => {
       expect(play.mock.calls).toEqual([['tap'], ['tap']]);
     });
 
+    it('plays one tap when a level is left, whichever scene asks', () => {
+      const { nav, play } = setup();
+      nav.dispatch({ type: 'play' });
+      nav.dispatch({ type: 'world', worldId: 'tw' });
+      nav.dispatch({ type: 'level', index: 0 });
+      expect(nav.state().screen).toBe('level');
+      play.mockClear();
+      nav.dispatch({ type: 'back' });
+      expect(play.mock.calls).toEqual([['tap']]);
+    });
+
     it('stays silent for a level that is still locked and for a world that is not open', () => {
       const { nav, play } = setup();
       nav.dispatch({ type: 'play' });
