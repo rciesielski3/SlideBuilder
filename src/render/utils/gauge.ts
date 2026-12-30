@@ -11,9 +11,11 @@ export const GAUGE_RED_KMH = toKmh(DISMOUNT_MAX_SPEED);
 const START_DEGREES = -210;
 const SWEEP_DEGREES = 240;
 
-/** Canvas angle, in radians, of a speed on the dial; the scale ends at the maximum. */
-export const gaugeAngle = (kmh: number): number =>
-  ((START_DEGREES + (Math.min(GAUGE_MAX_KMH, Math.max(0, kmh)) / GAUGE_MAX_KMH) * SWEEP_DEGREES) * Math.PI) / 180;
+/** How far along the dial a speed is, 0 to 1; the scale ends at the maximum. */
+export const gaugeShare = (kmh: number): number => Math.min(GAUGE_MAX_KMH, Math.max(0, kmh)) / GAUGE_MAX_KMH;
+
+/** Canvas angle, in radians, of a speed on the dial. */
+export const gaugeAngle = (kmh: number): number => ((START_DEGREES + gaugeShare(kmh) * SWEEP_DEGREES) * Math.PI) / 180;
 
 export const gaugeColour = (kmh: number): number => {
   if (kmh >= GAUGE_RED_KMH) return PALETTE.fail;

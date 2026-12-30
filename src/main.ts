@@ -25,6 +25,7 @@ import {
   publishAudio,
   withHapticLog,
   withPlayLog,
+  withRideLog,
 } from './render/debugState';
 import { MenuScene } from './render/scenes/MenuScene';
 import { HINT_EVENT, RideScene } from './render/scenes/RideScene';
@@ -132,6 +133,7 @@ const boot = async (): Promise<void> => {
         onNextWorld: (): void => void nav.dispatch({ type: 'nextWorld' }),
         onOpenWorld: (worldId): void => void nav.dispatch({ type: 'openWorld', worldId }),
         play,
+        rideLoop: withRideLog(sounds),
       }),
     ],
   });

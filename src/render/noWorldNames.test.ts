@@ -3,7 +3,7 @@ import themes from '../content/themes.json';
 import { WORLDS } from '../content/worlds';
 
 const sources = import.meta.glob<string>(
-  ['./**/*.ts', '!./**/*.test.ts', '!./testFixtures.ts', '../content/themes.ts'],
+  ['./**/*.ts', '!./**/*.test.ts', '!./testFixtures.ts', '!./recordedRides.ts', '../content/themes.ts'],
   {
     query: '?raw',
     import: 'default',

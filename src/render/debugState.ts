@@ -20,6 +20,8 @@ export interface AudioDebug {
   readonly played: () => readonly SoundEvent[];
   /** The last vibrations the game asked for while the switch was on, oldest first, whether or not the device felt them. */
   readonly vibrated: () => readonly HapticKind[];
+  /** True between the game starting the ride noise and stopping it, whether or not it could be heard. */
+  readonly rideRunning: () => boolean;
   readonly status: () => AudioStatus;
   readonly playSound: (event: string) => void;
   readonly startRide: () => void;
@@ -90,12 +92,33 @@ export const withHapticLog = (port: HapticsPort): HapticsPort => {
   };
 };
 
+let rideRunning = false;
+
+/** The ride noise controls the scene gets; dev and e2e builds note whether the game has it running. */
+export const withRideLog = (port: SoundPort): Pick<SoundPort, 'startRide' | 'setRideSpeed' | 'stopRide'> =>
+  DEBUG
+    ? {
+        startRide: (): void => {
+          rideRunning = true;
+          port.startRide();
+        },
+        setRideSpeed: (speed): void => {
+          port.setRideSpeed(speed);
+        },
+        stopRide: (): void => {
+          rideRunning = false;
+          port.stopRide();
+        },
+      }
+    : port;
+
 /** `play` is what the game plays on, sound and vibration together; it defaults to the sound port alone. */
 export const publishAudio = (port: SoundPort, play: (event: SoundEvent) => void = port.play): void => {
   if (!DEBUG) return;
   window.slideBuilderAudio = {
     played: (): readonly SoundEvent[] => [...playLog],
     vibrated: (): readonly HapticKind[] => [...vibrationLog],
+    rideRunning: (): boolean => rideRunning,
     status: (): AudioStatus => port.status(),
     playSound: (event): void => {
       if ((SOUND_EVENTS as readonly string[]).includes(event)) play(event as SoundEvent);

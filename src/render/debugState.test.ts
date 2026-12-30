@@ -104,6 +104,27 @@ describe('audio switch of the build', () => {
   });
 });
 
+describe('ride noise log', () => {
+  const nullPort = (): SoundPort => createNullSoundPort();
+
+  it('tells the page whether the game has the ride noise running, in dev and e2e builds only', async () => {
+    const port = { ...nullPort(), startRide: vi.fn(), stopRide: vi.fn(), setRideSpeed: vi.fn() };
+    const page: { slideBuilderAudio?: AudioDebug } = {};
+    vi.stubGlobal('window', page);
+    const e2e = await loadWith('e2e', false);
+    const loop = e2e.withRideLog(port);
+    e2e.publishAudio(port);
+    expect(page.slideBuilderAudio?.rideRunning()).toBe(false);
+    loop.startRide();
+    loop.setRideSpeed(0.4);
+    expect(page.slideBuilderAudio?.rideRunning()).toBe(true);
+    loop.stopRide();
+    expect(page.slideBuilderAudio?.rideRunning()).toBe(false);
+    expect([port.startRide, port.setRideSpeed, port.stopRide].map((f) => f.mock.calls.length)).toEqual([1, 1, 1]);
+    expect((await loadWith('production', false)).withRideLog(port)).toBe(port);
+  });
+});
+
 describe('audio debugging', () => {
   const fakePort = (): SoundPort => ({
     play: vi.fn(),
