@@ -296,10 +296,6 @@ test.describe('new world window', () => {
       expect(title.y + half(TEXT_SIZE.heading), 'title above the picture').toBeLessThanOrEqual(preview.y);
       expect(preview.y + preview.height, 'picture above the name').toBeLessThanOrEqual(name.y - half(TEXT_SIZE.label));
       expect(name.y + half(TEXT_SIZE.label), 'name above the buttons').toBeLessThanOrEqual(later.y);
-
-      const [widest] = [...names].sort((a, b) => widthOf(b, TEXT_SIZE.label) - widthOf(a, TEXT_SIZE.label));
-      // eslint-disable-next-line no-console -- says which name to check by eye
-      console.log(`widest ${locale} world name: ${widest ?? ''} ${String(widthOf(widest ?? '', TEXT_SIZE.label))} dp`);
     });
   }
 });
