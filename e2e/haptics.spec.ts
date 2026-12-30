@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import type { MenuDebugState } from '../src/render/debugTypes';
 
 interface DebugWindow {
-  slideBuilder?: { screen: string; items?: { id: string; x: number; y: number; width: number; height: number }[] };
+  slideBuilder?: MenuDebugState;
   slideBuilderAudio: { vibrated: () => string[]; playSound: (event: string) => void };
 }
 
@@ -10,8 +10,8 @@ const screenOf = (page: Page): Promise<string | undefined> =>
   page.evaluate(() => (window as unknown as DebugWindow).slideBuilder?.screen);
 
 const tap = async (page: Page, id: string): Promise<void> => {
-  const current = await page.evaluate(() => (window as unknown as DebugWindow).slideBuilder as MenuDebugState);
-  const target = current.items.find((item) => item.id === id);
+  const current = await page.evaluate(() => (window as unknown as DebugWindow).slideBuilder);
+  const target = current?.items.find((item) => item.id === id);
   if (!target) throw new Error(`no ${id} on screen`);
   await page.touchscreen.tap(target.x + target.width / 2, target.y + target.height / 2);
 };

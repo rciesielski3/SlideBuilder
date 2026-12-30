@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SkinCatalogue } from '../content/skins';
 import { createNullSoundPort, type SoundPort } from '../platform/audio';
+import type { HapticsPort } from '../platform/haptics';
 import type { Purchases } from '../platform/purchases';
 import type { AudioDebug } from './debugState';
 
@@ -155,9 +156,9 @@ describe('audio debugging', () => {
 });
 
 describe('vibration debugging', () => {
-  const port = (): { fire: ReturnType<typeof vi.fn>; setEnabled: ReturnType<typeof vi.fn> } => ({
-    fire: vi.fn(),
-    setEnabled: vi.fn(),
+  const port = (): HapticsPort => ({
+    fire: vi.fn<HapticsPort['fire']>(),
+    setEnabled: vi.fn<HapticsPort['setEnabled']>(),
   });
 
   it('uses the plugin port only when audio is on and the build is not e2e', async () => {
