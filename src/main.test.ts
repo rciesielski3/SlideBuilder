@@ -206,6 +206,10 @@ describe('app bootstrap', () => {
     });
   });
 
+  it('leaves Phaser audio off so only our engine opens an audio context', () => {
+    expect(mocks.createGame).toHaveBeenCalledWith(expect.objectContaining({ audio: { noAudio: true } }));
+  });
+
   it('paints the canvas with the theme background', () => {
     expect(mocks.createGame).toHaveBeenCalledWith(expect.objectContaining({ backgroundColor: PALETTE.sky }));
   });

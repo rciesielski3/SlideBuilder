@@ -90,6 +90,8 @@ const boot = async (): Promise<void> => {
     backgroundColor: PALETTE.sky,
     // the WebGL canvas is opaque black until its first frame; the host's sky shows through until then
     canvasStyle: 'visibility: hidden',
+    // our own sound engine owns the only AudioContext; Phaser's manager would open a second, unused one
+    audio: { noAudio: true },
     scale: { mode: Phaser.Scale.NONE, ...backing(), zoom: 1 / ratio },
     scene: [
       new MenuScene({ worlds: WORLDS, nav, teaser: TEASER, version: APP_VERSION, ...(catalogue && { catalogue }) }),
