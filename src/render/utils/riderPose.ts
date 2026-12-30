@@ -14,6 +14,7 @@ import {
   type RideSample,
   type RiderPosition,
 } from '../../core';
+import type { ViewTransform } from './view';
 
 export const DRAW_ORDER = ['arm2', 'leg', 'torso', 'arm', 'head'] as const;
 export type PartName = (typeof DRAW_ORDER)[number];
@@ -118,6 +119,7 @@ const STANDING = {
 /** From hanging down to where the arms of the standing rider point. */
 export const RAISED_ARM_ANGLE = STANDING.armAngle;
 const HAND_REACH = 56 * STANDING_UNIT;
+const HAND_RADIUS = 24.5;
 /** How much bigger the standing head is than the seated one. */
 export const STANDING_HEAD_SCALE = (100 * STANDING_UNIT) / HEAD_RADIUS;
 // the far leg's place beside the near one in the art of the two legs, y down
@@ -635,6 +637,34 @@ export const ragdollParts = (
 export const farArmMirrored = ({ torso, arm2 }: Parts): boolean => {
   const middle = Math.PI / 6;
   return wrapAngle(arm2.angle - torso.angle - middle) + middle < 0;
+};
+
+/**
+ * The screen box of what an effect word must not hide: the head up to the top of its hat, and both raised hands of a
+ * standing rider. `headTop` is in rider radii.
+ */
+export const faceOn = (figure: Figure, view: ViewTransform, headTop: number): Bounds => {
+  const radius = riderRadius(view.scale);
+  if (figure.kind === 'standing') {
+    const feet = view.toScreen(figure.at);
+    const unit = STANDING_UNIT * radius;
+    const head = feet.y - STANDING.headHeight * unit;
+    const half = (STANDING.hand.x + HAND_RADIUS) * unit;
+    return {
+      left: feet.x - half,
+      right: feet.x + half,
+      top: Math.min(head - headTop * STANDING_HEAD_SCALE * radius, feet.y - (STANDING.hand.y + HAND_RADIUS) * unit),
+      bottom: head + HELMET_TOP * STANDING_HEAD_SCALE * radius,
+    };
+  }
+  const head = view.toScreen(figure.parts.head);
+  const grown = (figure.kind === 'seated' ? (figure.landing?.headScale ?? 1) : 1) * radius;
+  return {
+    left: head.x - HELMET_TOP * grown,
+    right: head.x + HELMET_TOP * grown,
+    top: head.y - headTop * grown,
+    bottom: head.y + HELMET_TOP * grown,
+  };
 };
 
 /** dp from the track start up to the top of the helmet, or of a taller hat (`headTop`, in rider radii), of the rider on the deck. */

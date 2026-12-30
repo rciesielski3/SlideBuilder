@@ -45,8 +45,43 @@ export const tiltedFit = (
   const radians = (Math.abs(degrees) * Math.PI) / 180;
   const across = width * Math.cos(radians) + height * Math.sin(radians);
   const down = height * Math.cos(radians) + width * Math.sin(radians);
-  const share = Math.min(1, (area.right - area.left) / across, (area.bottom - area.top) / down);
+  const share = Math.max(0, Math.min(1, (area.right - area.left) / across, (area.bottom - area.top) / down));
   return { share, width: across * share, height: down * share };
+};
+
+/** Where a word goes: above the rider's head, or left or right of it. */
+export type CueSide = -1 | 0 | 1;
+
+const FACE_GAP = 6;
+
+/** The area left to a word on one side of the face. */
+export const besideFace = (side: -1 | 1, face: Bounds, area: Bounds): Bounds =>
+  side < 0 ? { ...area, right: face.left - FACE_GAP } : { ...area, left: face.right + FACE_GAP };
+
+/**
+ * Decides for a word of `width` by `height` at its biggest, centred on `x`: above while its height fits between the top
+ * of the area and the head, else on the side of the face that lets it stay bigger.
+ */
+export const cueSide = (
+  width: number,
+  height: number,
+  degrees: number,
+  x: number,
+  headTop: number,
+  face: Bounds,
+  area: Bounds,
+): CueSide => {
+  const peak = tiltedFit(width, height, degrees, area);
+  const centre = clampCentre(x, peak.width, area.left, area.right);
+  const clear =
+    area.top + peak.height <= Math.min(face.top, headTop) - FACE_GAP ||
+    centre + peak.width / 2 <= face.left ||
+    centre - peak.width / 2 >= face.right;
+  const shareOn = (side: -1 | 1): number => tiltedFit(width, height, degrees, besideFace(side, face, area)).share;
+  const left = shareOn(-1);
+  const right = shareOn(1);
+  if (clear || Math.max(left, right) <= 0) return 0;
+  return right >= left ? 1 : -1;
 };
 
 export const PUFF_LIFE = 0.45;
@@ -68,6 +103,8 @@ export const rnd = (i: number): number => {
   const v = Math.sin(i * 127.1) * 43758.5;
   return v - Math.floor(v);
 };
+
+export const PEAK_POP = 1.2;
 
 export const popScale = (age: number): number => {
   if (age < POP_IN_S) return 0.5 + (age / POP_IN_S) * 0.7;

@@ -15,7 +15,11 @@ import { STRINGS } from './strings';
 import { CONFETTI_COLOURS, css, FONT_FAMILY, PALETTE } from './theme';
 import { ratioOf } from './utils/density';
 import {
+  besideFace,
   clampCentre,
+  cueSide,
+  PEAK_POP,
+  type CueSide,
   BURST,
   CONFETTI_COUNT,
   confettiAt,
@@ -73,6 +77,8 @@ export interface EffectsFrame {
   readonly view: ViewTransform;
   /** Screen area, in dp, the cues must stay inside. */
   readonly bounds: Bounds;
+  /** Screen box of the rider's head, which no word may hide. */
+  readonly face?: Bounds | undefined;
   readonly reducedMotion: boolean;
 }
 
@@ -93,6 +99,8 @@ interface CueSprite {
   readonly image: Phaser.GameObjects.Image;
   key: string;
   visible: boolean;
+  /** Where a word stands; once beside the head it does not change sides while it is up. */
+  place: { readonly side: CueSide; readonly born: number; readonly bounds: Bounds } | undefined;
 }
 
 interface Baked {
@@ -260,15 +268,17 @@ export class RideEffects {
         HOP_CUE.life,
         clock - hop.landingT,
         path.landing,
+        hop.landingT,
         frame,
       );
     } else this.hideCue(parts.hopCue);
-    if (end && last) this.placeCue(parts.endCue, end.key, end.life, sinceEnd, last, frame);
+    if (end && last) this.placeCue(parts.endCue, end.key, end.life, sinceEnd, last, ride.time, frame);
     else this.hideCue(parts.endCue);
     const impact = crash && impactKey ? this.impactAt(crash) : undefined;
     const fallen = crash ? ragdollTimeAt(crash, sinceEnd) : undefined;
     if (crash && impact && impactKey && fallen !== undefined) {
-      this.placeCue(parts.impactCue, impactKey, impactLife(crash, sinceEnd), fallen - impact.t, impact, frame);
+      const life = impactLife(crash, sinceEnd);
+      this.placeCue(parts.impactCue, impactKey, life, fallen - impact.t, impact, impact.t, frame);
     } else this.hideCue(parts.impactCue);
   }
 
@@ -358,7 +368,15 @@ export class RideEffects {
     parts.confetti.show(count);
   }
 
-  private placeCue(cue: CueSprite, key: string, life: number, age: number, at: Point, frame: EffectsFrame): void {
+  private placeCue(
+    cue: CueSprite,
+    key: string,
+    life: number,
+    age: number,
+    at: Point,
+    born: number,
+    frame: EffectsFrame,
+  ): void {
     const frameOf = this.cue;
     const size = this.baked?.keys.get(key);
     if (!size || !cueAt(age, life, frame.reducedMotion, frameOf)) {
@@ -366,16 +384,32 @@ export class RideEffects {
       return;
     }
     const ratio = ratioOf(this.scene.scale);
-    const { bounds } = frame;
+    const { bounds, face } = frame;
+    const headTop = this.sy(at.y) - RIDER_HEIGHT * this.zoom - CUE_GAP_PX;
+    const width0 = size.width / ratio;
+    const height0 = size.height / ratio;
+    const sideFor = (scale: number, estimate: number): CueSide =>
+      face ? cueSide(width0 * scale, height0 * scale, CUE_TILT_DEG, this.sx(at.x), estimate, face, bounds) : 0;
+    if (cue.place?.born !== born || cue.place.bounds !== bounds) {
+      cue.place = { side: sideFor(frame.reducedMotion ? 1 : PEAK_POP, headTop), born, bounds };
+    } else if (cue.place.side === 0 && headTop - height0 * frameOf.scale - frameOf.rise < bounds.top) {
+      // the top now holds the word down onto the head; lower down, a head rising into a word leaves it be
+      cue.place = { side: sideFor(frameOf.scale, Number.POSITIVE_INFINITY), born, bounds };
+    }
+    const { side } = cue.place;
+    const beside = side !== 0 && face ? face : undefined;
+    const area = beside && side !== 0 ? besideFace(side, beside, bounds) : bounds;
     const { share, width, height } = tiltedFit(
       (size.width / ratio) * frameOf.scale,
       (size.height / ratio) * frameOf.scale,
       CUE_TILT_DEG,
-      bounds,
+      area,
     );
-    const headTop = this.sy(at.y) - RIDER_HEIGHT * this.zoom - CUE_GAP_PX;
-    const x = clampCentre(this.sx(at.x), width, bounds.left, bounds.right);
-    const y = clampCentre(headTop - height / 2 - frameOf.rise, height, bounds.top, bounds.bottom);
+    // hugging the face on its side, and level with it
+    const wanted = beside ? (side < 0 ? area.right - width / 2 : area.left + width / 2) : this.sx(at.x);
+    const level = beside ? (beside.top + beside.bottom) / 2 : headTop - height / 2;
+    const x = clampCentre(wanted, width, area.left, area.right);
+    const y = clampCentre(level - frameOf.rise, height, bounds.top, bounds.bottom);
     if (cue.key !== key) {
       cue.key = key;
       cue.image.setTexture(this.textureKey(key));
@@ -393,6 +427,7 @@ export class RideEffects {
   private hideCue(cue: CueSprite): void {
     if (!cue.visible) return;
     cue.visible = false;
+    cue.place = undefined;
     cue.image.setVisible(false);
   }
 
@@ -410,7 +445,10 @@ export class RideEffects {
   private dropCues(): void {
     const { parts } = this;
     if (parts) {
-      for (const cue of [parts.hopCue, parts.endCue, parts.impactCue]) cue.key = '';
+      for (const cue of [parts.hopCue, parts.endCue, parts.impactCue]) {
+        cue.key = '';
+        cue.place = undefined;
+      }
     }
     for (const key of this.baked?.keys.keys() ?? []) this.scene.textures.remove(this.textureKey(key));
     this.baked = undefined;
@@ -526,6 +564,7 @@ export class RideEffects {
       image: add.image(0, 0, this.key('disc')).setAngle(CUE_TILT_DEG).setDepth(DEPTH.cues).setVisible(false),
       key: '',
       visible: false,
+      place: undefined,
     });
     this.parts = {
       ratio,

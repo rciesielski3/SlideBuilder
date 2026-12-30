@@ -35,6 +35,9 @@ import {
   type Figure,
   type Parts,
   type RideFigure,
+  faceOn,
+  HELMET_TOP,
+  STANDING_HEAD_SCALE,
 } from './riderPose';
 import { paintedSpots, type Spot } from '../lookArt/recordingContext';
 import { riderArt, RIDER_ART } from '../riderArt';
@@ -114,6 +117,36 @@ const partsOf = (figure: Figure): Parts => {
 
 const largestJump = (a: Parts, b: Parts): number =>
   Math.max(...DRAW_ORDER.map((n) => Math.hypot(a[n].x - b[n].x, a[n].y - b[n].y)));
+
+describe('faceOn', () => {
+  const onScreen = {
+    scale: 40,
+    toScreen: ({ x, y }: { x: number; y: number }): { x: number; y: number } => ({ x: 100 + x * 40, y: 300 - y * 40 }),
+  };
+  const radius = riderRadius(40);
+
+  it('takes in the head and both raised hands of the standing rider', () => {
+    const face = faceOn({ kind: 'standing', at: { x: 2, y: 1 } }, onScreen, HELMET_TOP);
+    const unit = STANDING_UNIT * radius;
+    expect(face.left).toBeLessThanOrEqual(180 - 137 * unit);
+    expect(face.right).toBeGreaterThanOrEqual(180 + 137 * unit);
+    expect(face.top).toBeLessThanOrEqual(260 - 352 * unit - HELMET_TOP * STANDING_HEAD_SCALE * radius);
+    expect(face.bottom).toBeGreaterThan(260 - 352 * unit);
+    expect(face.bottom).toBeLessThan(260);
+  });
+
+  it('is around the drawn head of a sitting rider, up to the top of a taller hat', () => {
+    const head = { x: 2, y: 1, angle: 0 };
+    const parts = { torso: head, leg: head, arm: head, arm2: head, head };
+    const face = faceOn({ kind: 'ragdoll', parts }, onScreen, 0.3);
+    expect(face).toEqual({
+      left: 180 - HELMET_TOP * radius,
+      right: 180 + HELMET_TOP * radius,
+      top: 260 - 0.3 * radius,
+      bottom: 260 + HELMET_TOP * radius,
+    });
+  });
+});
 
 describe('riderRadius', () => {
   it('draws the rider 1.6 times the world scale, never under 42 dp per metre', () => {

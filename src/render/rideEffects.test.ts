@@ -14,6 +14,7 @@ import { getLocale, setLocale, type Locale } from './locale';
 import { RideEffects, type EffectsFrame } from './rideEffects';
 import { STRINGS } from './strings';
 import {
+  type Bounds,
   CONFETTI_COUNT,
   hopCueBonus,
   hopCueGold,
@@ -382,6 +383,99 @@ describe('RideEffects', () => {
       }
     }
     expect([...seen].sort((a, b) => a - b)).toEqual([CUES + 1, CUES + 2]);
+  });
+
+  describe('a word that would hide the rider', () => {
+    const bounds = { left: 0, top: 60, right: 640, bottom: 360 };
+    const face = (x: number, top = 90): Bounds => ({ left: x - 20, top, right: x + 20, bottom: top + 40 });
+    // a tiny scale puts every point of the track at the same spot of the screen
+    const still = { scale: 1e-6, toScreen: (): { x: number; y: number } => ({ x: 320, y: 150 }) };
+    const shown = (run: { ride: RideResult; crash?: Ragdoll }, clock: number, head: Bounds): EffectsFrame => ({
+      ...frame(run.ride, clock, false, run.crash),
+      view: still,
+      bounds,
+      face: head,
+    });
+    const WORDS = [
+      ['the hop word', { ride: hopped }, hop.landingT, 0.9, CUES],
+      ['the landing word', { ride: landed }, landed.time, 2.4, CUES + 1],
+      ['the finish word', { ride: FELL_AT_FINISH.ride }, FELL_AT_FINISH.ride.time, 1.5, CUES + 1],
+      ['the fall word', { ride: FLEW.ride }, FLEW.ride.time, 1.5, CUES + 1],
+    ] as const;
+
+    it.each(WORDS)('puts %s beside the head, below the top and on screen', (_name, run, born, life, slot) => {
+      baked.textWidth = 360;
+      const { effects, sprites } = setup();
+      const head = face(300);
+      for (let age = 0.01; age < life; age += 0.05) {
+        effects.update(shown(run, born + age, head));
+        const box = covered(sprites[slot]);
+        expect(box.left >= head.right || box.right <= head.left).toBe(true);
+        expect(box.left).toBeGreaterThanOrEqual(bounds.left - 1e-6);
+        expect(box.right).toBeLessThanOrEqual(bounds.right + 1e-6);
+        expect(box.top).toBeGreaterThanOrEqual(bounds.top - 1e-6);
+      }
+    });
+
+    it('stays on the side it took while the head crosses the screen', () => {
+      const { effects, sprites } = setup();
+      for (let i = 0; i <= 10; i++) {
+        const head = face(250 + i * 14);
+        effects.update(shown({ ride: landed }, landed.time + 0.05 + i * 0.1, head));
+        expect(covered(sprites[CUES + 1]).left).toBeGreaterThanOrEqual(head.right);
+      }
+    });
+
+    const anchored = (y: number): EffectsFrame['view'] => ({
+      scale: 1e-6,
+      toScreen: (): { x: number; y: number } => ({ x: 320, y }),
+    });
+
+    it('moves beside once when the rider carries a word shown above to the top, and stays there', () => {
+      baked.textWidth = 360;
+      const { effects, sprites } = setup();
+      const at = (age: number, y: number, head: Bounds): void => {
+        effects.update({ ...shown({ ride: landed }, landed.time + age, head), view: anchored(y) });
+      };
+      at(0.3, 300, face(320, 300));
+      expect(sprites[CUES + 1]?.x).toBeCloseTo(320);
+      at(0.4, 150, face(320));
+      expect(covered(sprites[CUES + 1]).left).toBeGreaterThanOrEqual(340);
+      at(0.5, 300, face(320, 300));
+      expect(covered(sprites[CUES + 1]).left).toBeGreaterThanOrEqual(340);
+    });
+
+    it('does not move a word the head merely rises into, away from the top', () => {
+      baked.textWidth = 360;
+      const { effects, sprites } = setup();
+      const at = (age: number, head: Bounds): void => {
+        effects.update({ ...shown({ ride: landed }, landed.time + age, head), view: anchored(320) });
+      };
+      at(0.3, face(320, 320));
+      at(0.4, face(320, 200));
+      expect(sprites[CUES + 1]?.x).toBeCloseTo(320);
+    });
+
+    it('chooses again for a word shown anew', () => {
+      baked.textWidth = 360;
+      const { effects, sprites } = setup();
+      effects.update(shown({ ride: landed }, landed.time + 0.5, face(250)));
+      expect(sprites[CUES + 1]?.x).toBeGreaterThan(250);
+      effects.update(undefined);
+      effects.update(shown({ ride: landed }, landed.time + 0.5, face(400)));
+      expect(sprites[CUES + 1]?.x).toBeLessThan(400);
+    });
+
+    it('leaves a word where it was when it fits above the head', () => {
+      const at = (head?: Bounds): [number | undefined, number | undefined, number | undefined] => {
+        const { effects, sprites } = setup();
+        const low = { scale: 1e-6, toScreen: (): { x: number; y: number } => ({ x: 320, y: 300 }) };
+        effects.update({ ...frame(landed, landed.time + 0.5), view: low, face: head });
+        const cue = sprites[CUES + 1];
+        return [cue?.x, cue?.y, cue?.scale];
+      };
+      expect(at(face(320, 290))).toEqual(at());
+    });
   });
 
   it('puts the hop cue above the landing point of the rider', () => {

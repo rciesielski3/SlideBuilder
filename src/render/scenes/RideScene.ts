@@ -66,7 +66,7 @@ import {
 } from '../utils/layout';
 import { prepareRide } from '../utils/prepareRide';
 import { rewardView } from '../utils/rewardView';
-import { deckFigure, figureAt, rideMotion, type Motion } from '../utils/riderPose';
+import { deckFigure, faceOn, figureAt, rideMotion, type Motion } from '../utils/riderPose';
 import { flowSound } from '../utils/soundFor';
 import { isTap } from '../utils/tap';
 import type { Bounds } from '../utils/rideEffects';
@@ -159,6 +159,7 @@ export class RideScene extends Phaser.Scene {
   private effectClock = 0;
   private reducedMotion = false;
   private bounds: Bounds = { left: 0, top: 0, right: 0, bottom: 0 };
+  private face: Bounds | undefined;
   private readonly sounds: RideSounds;
 
   constructor(private readonly deps: SceneDeps = defaultDeps) {
@@ -336,6 +337,7 @@ export class RideScene extends Phaser.Scene {
       clock: this.effectClock,
       view,
       bounds: this.bounds,
+      face: this.face,
       reducedMotion: this.reducedMotion,
     });
   }
@@ -543,7 +545,9 @@ export class RideScene extends Phaser.Scene {
         groundY: groundYOf(nodes),
         headOutline: rider.headOutline,
       };
-      rider.draw(figureAt(figure, playback, elapsed, this.holdSeconds, view.scale), view);
+      const drawn = figureAt(figure, playback, elapsed, this.holdSeconds, view.scale);
+      rider.draw(drawn, view);
+      this.face = faceOn(drawn, view, rider.deckHeadTop);
     }
     this.replaying = state.screen === 'playing' && replaying;
     this.bars?.update(this.replaying, screen, this.safeArea);
