@@ -5,7 +5,7 @@ import { RideSounds } from './rideSounds';
 import { RECORDED, recordedRun } from './recordedRides';
 import { speedLevel } from './utils/rideCues';
 import { sampleAt } from './utils/rideEffects';
-import { REWARD_LOCK, reduceGame, startLevel, type GameState } from './utils/game';
+import { REWARD_LOCK, reduceGame, startLevel, type GameState, type ResultWindow } from './utils/game';
 import { SCORE_DWELL } from './utils/flow';
 
 const cap: Reward = { kind: 'skin', id: 'cap', when: 'complete' };
@@ -26,10 +26,10 @@ const playing = (run: DraftRun, elapsed: number): GameState => {
   return { ...game, flow: { screen: 'playing', session: game.flow.session, draft: game.flow.draft, run, elapsed } };
 };
 
-const scored = (run: DraftRun, shown = 0, extra: Partial<GameState> = {}): GameState => {
+const scored = (run: DraftRun, dwell = 0, extra: Partial<GameState> = {}): GameState => {
   const game = reduceGame(playing(run, 0), { type: 'tap' }, WORLDS);
   if (game.flow.screen !== 'score') throw new Error('expected the result');
-  return { ...game, flow: { ...game.flow, shown }, prompt: undefined, newRewards: [], unlockedWorlds: [], ...extra };
+  return { ...game, flow: { ...game.flow, shown: dwell }, windows: [], shown: 0, ...extra };
 };
 
 const rig = (): {
@@ -310,52 +310,55 @@ describe('RideSounds loop exits', () => {
 
 describe('RideSounds announcements of the result', () => {
   const run = ride('hopAndFeet');
-  const worlds = (): readonly WorldDef[] => [world('w1')];
-  const reward = (shown: number): GameState => scored(run, SCORE_DWELL, { prompt: { reward: cap, shown } });
+  const rewardWindow = (): ResultWindow => ({ kind: 'reward', reward: cap });
+  const worldWindow = (): ResultWindow => ({ kind: 'world', world: world('w1') });
+  const showing = (windows: readonly ResultWindow[], shown = 0): GameState =>
+    scored(run, SCORE_DWELL, { windows, shown });
+  const announced = (log: readonly string[]): string[] => log.filter((e) => e === 'reward' || e === 'world');
 
   it('plays reward once when its window opens, however many ticks it stays open or becomes active', () => {
     const { sounds, count } = rig();
-    sounds.update(scored(run, 0.3, { prompt: { reward: cap, shown: 0 } }));
+    const window = rewardWindow();
+    sounds.update(scored(run, 0.3, { windows: [window] }));
     expect(count('reward')).toBe(0);
-    for (const shown of [0, 0.1, 0.3, REWARD_LOCK, REWARD_LOCK]) sounds.update(reward(shown));
+    for (const shown of [0, 0.1, 0.3, REWARD_LOCK, REWARD_LOCK]) sounds.update(showing([window], shown));
     expect(count('reward')).toBe(1);
   });
 
-  it('plays world once for a banner that stays on screen', () => {
+  it('plays world once for a window that stays on screen', () => {
     const { sounds, count } = rig();
-    const unlocked = worlds();
-    for (let i = 0; i < 5; i += 1) sounds.update(scored(run, SCORE_DWELL, { unlockedWorlds: unlocked }));
+    const window = worldWindow();
+    for (let i = 0; i < 5; i += 1) sounds.update(showing([window]));
     expect(count('world')).toBe(1);
   });
 
-  it('plays world again for a different set of worlds in a later window and in order', () => {
-    const { sounds, log } = rig();
-    sounds.update(scored(run, SCORE_DWELL, { unlockedWorlds: worlds() }));
-    sounds.update(scored(run, SCORE_DWELL, { unlockedWorlds: worlds() }));
-    expect(log.filter((e) => e === 'world')).toHaveLength(2);
+  it('plays world again for a different window in a later result', () => {
+    const { sounds, count } = rig();
+    sounds.update(showing([worldWindow()]));
+    sounds.update(showing([worldWindow()]));
+    expect(count('world')).toBe(2);
   });
 
   it('plays reward and world each at their own opening, never together, and nothing again once answered', () => {
     const { sounds, log } = rig();
-    const unlocked = worlds();
-    const both = (prompt: GameState['prompt']): GameState =>
-      scored(run, SCORE_DWELL, { unlockedWorlds: unlocked, ...(prompt && { prompt }) });
-    sounds.update(both({ reward: cap, shown: 0 }));
-    sounds.update(both({ reward: cap, shown: REWARD_LOCK }));
-    expect(log.filter((e) => e === 'reward' || e === 'world')).toEqual(['reward']);
-    sounds.update(both(undefined));
-    sounds.update(both(undefined));
-    expect(log.filter((e) => e === 'reward' || e === 'world')).toEqual(['reward', 'world']);
+    const reward = rewardWindow();
+    const opens = worldWindow();
+    sounds.update(showing([reward, opens]));
+    sounds.update(showing([reward, opens], REWARD_LOCK));
+    expect(announced(log)).toEqual(['reward']);
+    sounds.update(showing([opens]));
+    sounds.update(showing([opens]));
+    expect(announced(log)).toEqual(['reward', 'world']);
+    sounds.update(showing([]));
     sounds.update(base());
-    sounds.update(base());
-    expect(log.filter((e) => e === 'reward' || e === 'world')).toEqual(['reward', 'world']);
+    expect(announced(log)).toEqual(['reward', 'world']);
   });
 
   it('plays the same reward again on a later ride of the same level', () => {
     const { sounds, count } = rig();
-    sounds.update(reward(REWARD_LOCK));
+    sounds.update(showing([rewardWindow()], REWARD_LOCK));
     sounds.update(base());
-    sounds.update(reward(REWARD_LOCK));
+    sounds.update(showing([rewardWindow()], REWARD_LOCK));
     expect(count('reward')).toBe(2);
   });
 });

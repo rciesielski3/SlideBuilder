@@ -1,6 +1,5 @@
 import type { SoundEvent } from '../../content/sounds';
-import { isScoreReady } from './flow';
-import { rewardDialog, type GameState } from './game';
+import { resultDialog, type GameState } from './game';
 
 /** `ref` is what the window shows; the same object across frames is the same window, a new one is a new window. */
 export type Prompt =
@@ -18,10 +17,8 @@ export const promptSound = (prompt: Prompt | undefined): Extract<SoundEvent, 're
   }
 };
 
-/** What the result shows to be answered or read right now; the world banner waits until the reward window is closed. */
+/** The window on screen right now; the next one waits until it is answered. */
 export const visiblePrompt = (game: GameState): Prompt | undefined => {
-  const dialog = rewardDialog(game);
-  if (dialog) return { kind: 'reward', ref: dialog.reward };
-  const ready = isScoreReady(game.flow) && game.prompt === undefined;
-  return ready && game.unlockedWorlds.length > 0 ? { kind: 'world', ref: game.unlockedWorlds } : undefined;
+  const dialog = resultDialog(game);
+  return dialog && { kind: dialog.window.kind, ref: dialog.window };
 };
