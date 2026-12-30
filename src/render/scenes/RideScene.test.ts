@@ -15,12 +15,14 @@ import { WORLDS } from '../../content/worlds';
 import { RECORDED, recordedRun } from '../recordedRides';
 import { STRINGS } from '../strings';
 import { cartSpots, riderSpots, TEST_WORLD, testSession } from '../testFixtures';
+import { ROLL_FADE_S } from '../rideSounds';
+import { cartRestsAt } from '../utils/cart';
 import { prepareRide } from '../utils/prepareRide';
 import { firstTouchOf } from '../utils/firstTouch';
 import { hudLayout, rewardLayout, type Button, type Rect } from '../utils/layout';
 import { DRAW_ORDER, HELMET_TOP, riderRadius, type Figure, type Parts } from '../utils/riderPose';
 import { TAP_SLOP_PX } from '../utils/tap';
-import { INTRO_S, type ViewTransform } from '../utils/view';
+import { INTRO_S, MIN_PLAYBACK_SCALE, type ViewTransform } from '../utils/view';
 import { runRagdollTask, type RagdollWorkerRequest, type RagdollWorkerResponse } from '../workers/ragdollTask';
 import { HINT_EVENT, RideScene, type SceneDeps } from './RideScene';
 
@@ -1480,12 +1482,13 @@ describe('RideScene sounds', () => {
   });
 
   it.each([
-    ['lands on the feet', ['straight'], 'feet', true],
-    ['falls', FELL_PIECES, 'fall', false],
+    ['lands on the feet', ['straight'] as const, 'feet', true],
+    ['falls', FELL_PIECES, 'fall', true],
     ['flies off the rail', CRASH_PIECES, 'fall', false],
   ])(
-    'sounds a ride in a cart that %s as on a slide, rolling only with a rider',
-    async (_name, pieces, outcome, jumps) => {
+    'sounds a ride in a cart that %s as on a slide, rolling only while the cart does',
+    async (_name, pieces, outcome, stands) => {
+      const fades: (number | undefined)[] = [];
       const heard = async (theme: string): Promise<string[]> => {
         const log: string[] = [];
         let frames = 0;
@@ -1502,7 +1505,8 @@ describe('RideScene sounds', () => {
             setRideSpeed: (level: number) => {
               note(`speed ${String(level)}`);
             },
-            stopRide: () => {
+            stopRide: (fadeS?: number) => {
+              fades.push(fadeS);
               note('loop:stop');
             },
           },
@@ -1525,15 +1529,14 @@ describe('RideScene sounds', () => {
       expect(inCart.filter((entry) => entry.includes('speed'))).toEqual(
         onSlide.filter((entry) => entry.includes('speed') && Number(entry.split(' ')[0]) < stopped(inCart)),
       );
-      if (!jumps) {
-        expect(inCart).toEqual(onSlide);
-        return;
-      }
-      // the cart is empty from the takeoff of the landing, a flight before the feet
-      const run = prepareRide({ pieces: ['straight'] }, levelContext(TEST_WORLD, testSession().level));
-      const airtime = run?.ride.dismount?.airtime ?? 0;
-      expect(airtime).toBeGreaterThan(0.05);
-      expect(Math.abs(stopped(onSlide) - stopped(inCart) - airtime / 0.016)).toBeLessThanOrEqual(1);
+      // the cart comes to stand at the stop, and only then does the rider take off or fall
+      const early = stopped(onSlide) - stopped(inCart);
+      const run = prepareRide({ pieces: [...pieces] }, levelContext(TEST_WORLD, testSession().level));
+      if (!run) throw new Error('no ride');
+      const rest = cartRestsAt(run.ride, run.nodes, MIN_PLAYBACK_SCALE);
+      expect(Math.abs(early - (run.ride.time - rest) / 0.016)).toBeLessThanOrEqual(1);
+      expect(early > 1).toBe(stands);
+      expect(fades).toEqual([undefined, ROLL_FADE_S]);
     },
   );
 

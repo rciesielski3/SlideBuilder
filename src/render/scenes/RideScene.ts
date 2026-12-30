@@ -65,12 +65,13 @@ import {
 } from '../utils/layout';
 import { prepareRide } from '../utils/prepareRide';
 import { rewardView } from '../utils/rewardView';
-import { cartFigureAt, deckOf, leftAt } from '../utils/cart';
+import { cartFigureAt, cartRestsAt, deckOf } from '../utils/cart';
 import { figureAt, rideMotion, type Motion } from '../utils/riderPose';
 import { flowSound } from '../utils/soundFor';
 import { isTap } from '../utils/tap';
 import type { Bounds } from '../utils/rideEffects';
 import {
+  MIN_PLAYBACK_SCALE,
   buildView,
   cameraFocus,
   easeIntoPlayback,
@@ -502,8 +503,8 @@ export class RideScene extends Phaser.Scene {
   }
 
   private rollEnd(flow: FlowState): number | undefined {
-    if (flow.screen !== 'playing' || !themeOf(this.themeOf(flow.session)).cart) return undefined;
-    return leftAt(flow.run.ride);
+    if (flow.screen === 'build' || !themeOf(this.themeOf(flow.session)).cart) return undefined;
+    return cartRestsAt(flow.run.ride, flow.run.nodes, this.view?.scale ?? MIN_PLAYBACK_SCALE);
   }
 
   private render(): void {

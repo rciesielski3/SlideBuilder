@@ -26,7 +26,7 @@ import { cartArt } from '../lookArt/cart';
 import { paintedSpots } from '../lookArt/recordingContext';
 import { BUFFER as PAINTED_BUFFER } from '../paintBackdrop';
 import { headOutline, deckHeadTop, RIDER_ART } from '../riderArt';
-import { aboardParts, CART_STOP, cartDeckFigure, cartFigureAt, cartRun, deckOf, EXIT_LIFT } from './cart';
+import { aboardParts, CART_STOP, cartDeckFigure, cartFigureAt, cartRestsAt, cartRun, deckOf, EXIT_LIFT } from './cart';
 import { hudLayout, worldInsets } from './layout';
 import { prepareRide } from './prepareRide';
 import { RAIL } from './rail';
@@ -248,13 +248,15 @@ describe('the cart on the rail', () => {
       const draw = drawer(run, scale);
       const { leaveT, stopT } = cartRun(run.ride, run.nodes, scale);
       const motion = rideMotion(run.ride);
-      for (const { takeoffT, landingT } of run.ride.hops) {
+      for (const { takeoffT, landingT, airtime } of run.ride.hops) {
         for (let t = takeoffT; t < Math.min(landingT, stopT ?? leaveT); t += 1 / 120) {
           const figure = draw(t);
           const at = playbackAt(run.ride, undefined, t, run.params.gravity);
           if (at.phase !== 'ride' || figure.kind !== 'seated') throw new Error('not riding');
           const pose = cartOf(figure);
           expect([pose.x, pose.y]).toEqual([at.rider.x, at.rider.y]);
+          // the ride's own heading in the air, up to the turn to the slope it lands on
+          if (t < landingT - Math.min(0.12, airtime)) expect(pose.angle).toBe(at.rider.heading);
           expect(figure.parts).toEqual(aboardParts({ ...at.rider, heading: pose.angle }, motion(t), scale));
         }
       }
@@ -262,10 +264,9 @@ describe('the cart on the rail', () => {
   });
 
   it.each(SCALES)('never jumps, at take-off, landing, the stop or the end, at %f dp a metre', (scale) => {
-    // dp in a thousandth of a second, on top of what the ride itself moves in it; the measured worst, rounded up.
-    // Where two pieces join, the cart turns at once and takes the head, high above the rail, the furthest
+    // dp in a thousandth of a second, on top of what the ride itself moves in it; the measured worst, rounded up
     const step = 1 / 1000;
-    const limits = { torso: 4, head: 7, leg: 4 } as const;
+    const limits = { torso: 2, head: 3.5, leg: 4 } as const;
     const cartLimit = 0.5;
     const turn = 0.12;
     for (const run of SOME.filter((_, i) => i % 3 === 0)) {
@@ -294,6 +295,86 @@ describe('the cart on the rail', () => {
         was = is;
       }
     }
+  });
+});
+
+describe('the turn of a cart where the track turns', () => {
+  // dp a frame by which the head may outrun the slide's on one and the same track, as over a crest it must: it sits
+  // high above the rail; the measured worst, rounded up
+  it.each([
+    [60, 1.25],
+    [120, 0.6],
+  ])('moves the head no further in a frame than on a slide, at %i fps', (rate, ownTrack) => {
+    for (const scale of SCALES) {
+      const worst = { slide: 0, cart: 0 };
+      for (const run of runs) {
+        const { ride, nodes } = run;
+        const input = { ride, crash: undefined, motion: rideMotion(ride), groundY: groundYOf(nodes) };
+        const { stopT, leaveT } = cartRun(ride, nodes, scale);
+        const own = { slide: 0, cart: 0 };
+        let before: { slide: Point; cart: Point } | undefined;
+        for (let t = 0; t < Math.min(stopT ?? leaveT, ride.time); t += 1 / rate) {
+          // a hop and its landing are not a turn of the rail
+          if (ride.hops.some(({ takeoffT, landingT }) => t >= takeoffT - 2 / rate && t <= landingT + 3 / rate)) {
+            before = undefined;
+            continue;
+          }
+          const playback = playbackAt(ride, undefined, t, run.params.gravity);
+          const slide = figureAt(input, playback, t, 0, scale);
+          const inCart = cartFigureAt(input, nodes, playback, t, 0, scale);
+          if (slide.kind !== 'seated' || inCart.kind !== 'seated') throw new Error('not seated');
+          const now = { slide: slide.parts.head, cart: inCart.parts.head };
+          if (before) {
+            for (const key of ['slide', 'cart'] as const) {
+              own[key] = Math.max(own[key], Math.hypot(now[key].x - before[key].x, now[key].y - before[key].y) * scale);
+            }
+          }
+          before = now;
+        }
+        expect(own.cart - own.slide, `track of ${String(run.ride.time)} s`).toBeLessThanOrEqual(ownTrack);
+        worst.slide = Math.max(worst.slide, own.slide);
+        worst.cart = Math.max(worst.cart, own.cart);
+      }
+      expect(worst.cart).toBeLessThanOrEqual(worst.slide);
+    }
+  });
+});
+
+describe('when a cart comes to stand', () => {
+  const scale = MAX_BUILD_SCALE;
+
+  it('is when it reaches the stop, before the rider takes off or falls', () => {
+    for (const run of [...ofKind('landed').slice(0, 20), ...ofKind('fell').slice(0, 8)]) {
+      const rest = cartRestsAt(run.ride, run.nodes, scale);
+      const draw = drawer(run, scale);
+      expect(rest).toBeLessThan(run.ride.time);
+      expect(cartOf(draw(rest))).toEqual(cartOf(draw(run.ride.time)));
+      expect(cartOf(draw(rest - 0.02))).not.toEqual(cartOf(draw(rest)));
+    }
+  });
+
+  it('is at the throw for a cart left behind on the way', () => {
+    const thrown = ofKind('flew-off').filter((run) => cartRun(run.ride, run.nodes, scale).stopT === undefined);
+    expect(thrown.length).toBeGreaterThan(0);
+    for (const run of thrown) expect(cartRestsAt(run.ride, run.nodes, scale)).toBe(run.ride.time);
+  });
+
+  it('is never before it stops moving for a ride that stalls', () => {
+    for (const run of ofKind('stalled')) {
+      const rest = cartRestsAt(run.ride, run.nodes, scale);
+      const draw = drawer(run, scale);
+      expect(rest).toBeLessThanOrEqual(run.ride.time);
+      expect(cartOf(draw(rest))).toEqual(cartOf(draw(run.ride.time)));
+    }
+  });
+
+  it('waits for the landing of a hop that passes the stop', () => {
+    const [context] = lastLevelContext(0, false);
+    const run = context && prepareRide({ pieces: ['curve-up', 'curve-down', 'bump'] }, context);
+    if (!run) throw new Error('no ride');
+    const { restT } = cartRun(run.ride, run.nodes, scale);
+    expect(run.ride.hops.map(({ landingT }) => landingT)).toContain(restT);
+    expect(cartRestsAt(run.ride, run.nodes, scale)).toBe(restT);
   });
 });
 

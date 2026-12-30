@@ -10,6 +10,9 @@ import { sampleAt } from './utils/rideEffects';
 
 export type RideLoop = Pick<SoundPort, 'startRide' | 'setRideSpeed' | 'stopRide'>;
 
+/** The loop of a cart dies away this slowly as the cart comes to stand. */
+export const ROLL_FADE_S = 0.15;
+
 const STAR_SOUNDS = ['star1', 'star2', 'star3'] as const;
 
 /**
@@ -33,18 +36,19 @@ export class RideSounds {
   ) {}
 
   /**
-   * `skipped`: the tap that ended the ride, so the cues it never reached are dropped. `rollEnd` cuts the loop off
-   * before the ride ends, for a cart that has no rider left to carry.
+   * `skipped`: the tap that ended the ride, so the cues it never reached are dropped. `rollEnd`, given for a cart,
+   * is when it comes to stand: the loop dies away there, though the ride may go on.
    */
-  update(game: GameState, skipped = false, rollEnd = Number.POSITIVE_INFINITY): void {
+  update(game: GameState, skipped = false, rollEnd?: number): void {
     const { flow } = game;
     if (flow.screen === 'build') {
       this.stop();
       return;
     }
     if (this.run?.ride !== flow.run.ride) this.begin(flow);
-    if (flow.screen === 'playing') this.riding(flow, rollEnd);
-    else this.result(flow, skipped, game);
+    const fadeS = rollEnd === undefined ? undefined : ROLL_FADE_S;
+    if (flow.screen === 'playing') this.riding(flow, rollEnd ?? flow.run.ride.time, fadeS);
+    else this.result(flow, skipped, game, fadeS);
   }
 
   stop(): void {
@@ -63,16 +67,21 @@ export class RideSounds {
     this.announced.clear();
   }
 
-  private riding({ run, elapsed }: Extract<FlowState, { screen: 'playing' }>, rollEnd: number): void {
+  private riding({ run, elapsed }: Extract<FlowState, { screen: 'playing' }>, rollEnd: number, fadeS?: number): void {
     const { ride } = run;
     if (elapsed < Math.min(ride.time, rollEnd)) this.steer(run, elapsed);
-    else this.stopLoop();
+    else this.stopLoop(fadeS);
     this.playDue(run, elapsed);
     if (this.closed && outcomeSound(ride) === 'feet') this.lightStars(starsLit(elapsed - ride.time, this.earned));
   }
 
-  private result(flow: Extract<FlowState, { screen: 'score' }>, skipped: boolean, game: GameState): void {
-    this.stopLoop();
+  private result(
+    flow: Extract<FlowState, { screen: 'score' }>,
+    skipped: boolean,
+    game: GameState,
+    fadeS?: number,
+  ): void {
+    this.stopLoop(fadeS);
     if (skipped) this.next = Infinity;
     this.playDue(flow.run, Infinity);
     this.close(outcomeSound(flow.run.ride));
@@ -99,10 +108,10 @@ export class RideSounds {
     loop.startRide();
   }
 
-  private stopLoop(): void {
+  private stopLoop(fadeS?: number): void {
     if (!this.looping) return;
     this.looping = false;
-    this.loop?.stopRide();
+    this.loop?.stopRide(fadeS);
   }
 
   private playDue({ ride, crash, nodes }: DraftRun, elapsed: number): void {

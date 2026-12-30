@@ -664,6 +664,13 @@ describe('ride loop', () => {
     expect(ctx.gains[0]?.disconnected).toBe(1);
   });
 
+  it('fades out over the time it is given', async () => {
+    const { ctx, port } = await unlocked();
+    port.startRide();
+    port.stopRide(0.15);
+    expect(ctx.sources[0]?.stopped).toEqual([10.15]);
+  });
+
   it('can start again after a stop', async () => {
     const { ctx, port } = await unlocked();
     port.startRide();

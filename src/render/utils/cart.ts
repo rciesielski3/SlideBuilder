@@ -155,8 +155,8 @@ export interface CartRun {
 const past = (at: Point, stop: RiderPosition): boolean =>
   (at.x - stop.x) * Math.cos(stop.heading) + (at.y - stop.y) * Math.sin(stop.heading) >= 0;
 
-/** When the rider of a ride that leaves the rail does so: at the takeoff of a landing, else as the ride ends. */
-export const leftAt = ({ time, dismount }: RideResult): number =>
+// the takeoff of a landing, else the end of the ride
+const leftAt = ({ time, dismount }: RideResult): number =>
   time - (dismount?.result === 'landed' ? dismount.airtime : 0);
 
 const findRun = (ride: RideResult, nodes: readonly TrackNode[], reach: number): CartRun => {
@@ -188,6 +188,18 @@ export const cartRun = (ride: RideResult, nodes: readonly TrackNode[], scale: nu
   return run;
 };
 
+/** When the cart comes to stand for the rest of the ride: on the stop, or where its rider is thrown off. */
+export const cartRestsAt = (ride: RideResult, nodes: readonly TrackNode[], scale: number): number => {
+  const { leaveT, restT, stop } = cartRun(ride, nodes, scale);
+  if (leaveT !== Number.POSITIVE_INFINITY) return Math.min(restT ?? leaveT, ride.time);
+  // a ride that ends sitting stands from when the cart last came to the stop
+  const { reach } = cartRun(ride, nodes, scale);
+  const parked = (at: Point): boolean => past(at, stop) && Math.hypot(at.x - stop.x, at.y - stop.y) <= reach;
+  let i = ride.samples.length;
+  for (let at = ride.samples[i - 1]; at && parked(at); at = ride.samples[i - 1]) i--;
+  return ride.samples[i]?.t ?? ride.time;
+};
+
 // a landing turns the ride to the new slope at once, which a whole cart would show as a jerk
 const levelled = (ride: RideResult, rider: RiderPosition, t: number): RiderPosition => {
   const hop = ride.hops.find(({ takeoffT, landingT }) => t >= takeoffT && t < landingT);
@@ -199,6 +211,39 @@ const levelled = (ride: RideResult, rider: RiderPosition, t: number): RiderPosit
   return { x: rider.x, y: rider.y, heading: rider.heading + wrapAngle(landing.heading - rider.heading) * k };
 };
 
+// the track turns at once where two segments join, which the whole cart would show as a jerk of the rider's head
+const TURN_HALF_S = 0.08;
+const TURN_SAMPLES = 8;
+
+/**
+ * The rail at `t` for a cart: its heading is eased over the joints of the stretch it is on, and is the ride's own at
+ * both ends of the stretch, so a hop, the start and the stop are untouched.
+ */
+const carriedAt = (ride: RideResult, t: number, until: number): RiderPosition => {
+  const at = levelled(ride, riderAt(ride, t), t);
+  let from = 0;
+  let to = until;
+  for (const { takeoffT, landingT } of ride.hops) {
+    if (t >= takeoffT && t < landingT) return at;
+    if (landingT <= t) from = Math.max(from, landingT);
+    // a moment before, as the ride already heads into the air at the takeoff itself
+    else to = Math.min(to, takeoffT - 1e-6);
+  }
+  const half = Math.min(TURN_HALF_S, to - from);
+  if (t >= to || half <= 0) return at;
+  const turnAt = (near: number): number => wrapAngle(riderAt(ride, near).heading - at.heading);
+  // past an end the turn goes on as its own mirror image, which leaves the end itself exact
+  const mirrored = (near: number): number => {
+    const end = near < from ? from : near > to ? to : undefined;
+    return end === undefined ? turnAt(near) : 2 * turnAt(end) - turnAt(2 * end - near);
+  };
+  let turn = 0;
+  for (let i = -TURN_SAMPLES; i <= TURN_SAMPLES; i++) turn += mirrored(t + (half * i) / TURN_SAMPLES);
+  return { x: at.x, y: at.y, heading: at.heading + turn / (2 * TURN_SAMPLES + 1) };
+};
+
+const easedUntil = (ride: RideResult, { stopT, leaveT }: CartRun): number => stopT ?? Math.min(leaveT, ride.time);
+
 const blend = (from: RiderPosition, to: RiderPosition, k: number): RiderPosition => ({
   x: from.x + (to.x - from.x) * k,
   y: from.y + (to.y - from.y) * k,
@@ -209,7 +254,7 @@ const blend = (from: RiderPosition, to: RiderPosition, k: number): RiderPosition
 const cartAt = (ride: RideResult, run: CartRun, elapsed: number): RiderPosition => {
   const { reach, leaveT, stop, stopT, restT } = run;
   const t = Math.min(elapsed, leaveT, ride.time);
-  const on = levelled(ride, riderAt(ride, t), t);
+  const on = carriedAt(ride, t, easedUntil(ride, run));
   if (stopT !== undefined && restT !== undefined) {
     if (elapsed < stopT) return on;
     if (elapsed >= restT) return stop;
@@ -262,7 +307,7 @@ const onRail = (
   const rider =
     leaveT === Number.POSITIVE_INFINITY || !('rider' in playback)
       ? { x: cart.x, y: cart.y, heading: cart.angle }
-      : levelled(ride, playback.rider, elapsed);
+      : carriedAt(ride, elapsed, easedUntil(ride, run));
   return { kind: 'seated', parts: climbingParts(rider, springs, scale, climbed(ride, run, elapsed)) };
 };
 
