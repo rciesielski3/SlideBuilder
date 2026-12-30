@@ -56,6 +56,7 @@ const riders = vi.hoisted(
     [] as {
       look?: unknown;
       draw: ReturnType<typeof vi.fn>;
+      setCart: ReturnType<typeof vi.fn>;
       destroy: ReturnType<typeof vi.fn>;
       setLook: ReturnType<typeof vi.fn>;
     }[],
@@ -84,6 +85,7 @@ vi.mock('../debugState', () => ({
 vi.mock('../rider', () => ({
   Rider: class {
     draw = vi.fn();
+    setCart = vi.fn();
     destroy = vi.fn();
     look: unknown;
     setLook = vi.fn((look: unknown) => {
@@ -141,6 +143,7 @@ const backdrops = vi.hoisted(() => [] as { draw: ReturnType<typeof vi.fn> }[]);
 vi.mock('../backdrop', () => ({
   Backdrop: class {
     draw = vi.fn();
+    setCart = vi.fn();
     destroy = vi.fn();
     constructor() {
       backdrops.push(this);
@@ -1333,10 +1336,16 @@ describe('RideScene', () => {
     expect(riders.at(-1)?.destroy).toHaveBeenCalledOnce();
   });
 
-  it('keeps the held rider moving until the ragdoll arrives, then hands over without a jump', async () => {
+  it.each([
+    ['playground', 0],
+    ['mine', 0],
+    ['mine', 50],
+    ['mine', 100],
+    ['mine', 200],
+  ])('keeps the held rider moving on %s and hands over to a ragdoll %i ms late without a jump', async (theme, late) => {
     TestWorker.autoReply = false;
     motions.built.mockClear();
-    const scene = start();
+    const scene = start({ worlds: [{ ...TEST_WORLD, theme }] });
     const figure = (): Figure => riders.at(-1)?.draw.mock.lastCall?.[0] as Figure;
     const partsNow = (): Parts => {
       const now = figure();
@@ -1351,7 +1360,7 @@ describe('RideScene', () => {
     if (!worker || !request || !draft) throw new Error('expected a crashing ride');
     scene.update(0, draft.ride.time * 1000);
     const early = partsNow();
-    scene.update(0, 100);
+    scene.update(0, 100 + late);
     const held = partsNow();
     expect(figure().kind).toBe('seated');
     expect(held.arm.angle).not.toBeCloseTo(early.arm.angle, 3);
@@ -1465,6 +1474,44 @@ describe('RideScene sounds', () => {
       'place',
       'start',
     ]);
+  });
+
+  it('sounds a ride in a cart at the same moments as one on a slide', () => {
+    const heard = (theme: string): string[] => {
+      const play = vi.fn();
+      const startRide = vi.fn();
+      const scene = start({
+        play,
+        worlds: [{ ...TEST_WORLD, theme }],
+        rideLoop: {
+          startRide,
+          setRideSpeed: (level: number) => {
+            play(level);
+          },
+          stopRide: () => {
+            play('stop');
+          },
+        },
+      });
+      tap(scene, 'straight', 'curve-up', 'ride');
+      for (let i = 0; i < 400; i += 1) scene.update(0, 16);
+      return play.mock.calls.map(([event]) => String(event));
+    };
+    const onSlide = heard('playground');
+    expect(onSlide).toContain('start');
+    expect(heard('mine')).toEqual(onSlide);
+  });
+
+  it('gives the rider the cart of the world, on the deck and on the ride', () => {
+    const scene = start({ worlds: [{ ...TEST_WORLD, theme: 'mine' }] });
+    const figure = (): Figure => riders.at(-1)?.draw.mock.lastCall?.[0] as Figure;
+    expect(riders.at(-1)?.setCart).toHaveBeenLastCalledWith(themeOf('mine').cart);
+    expect(figure().cart).toBeDefined();
+    tap(scene, 'straight', 'ride');
+    scene.update(0, 200);
+    expect(figure().cart).toBeDefined();
+    skip(scene);
+    expect(figure().cart).toBeDefined();
   });
 
   it('plays nothing for buttons that are dimmed and for a tap on nothing', () => {

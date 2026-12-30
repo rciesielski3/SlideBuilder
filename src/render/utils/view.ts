@@ -10,7 +10,7 @@ import {
 } from '../../core';
 import type { Insets } from '../../platform/safeArea';
 import { boundsPoints } from './ragdollView';
-import { deckHeadroom } from './riderPose';
+import { deckHeadroom, type Seat } from './riderPose';
 import { flagPoint, sandboxSpan, sceneExtent } from './stageProps';
 
 export interface Size {
@@ -71,19 +71,32 @@ export const buildView = (
   insets: Insets,
   hudBottom = Number.NEGATIVE_INFINITY,
   headTop?: number,
+  seat?: Seat,
 ): ViewTransform => {
   const extent = sceneExtent(nodes);
   const view = centredFit(extent, screen, insets);
   const [start] = nodes;
   if (!start || view.scale === 0) return view;
   // the rider has a minimum size, so on a small scale it outgrows the framing of the tower
-  const headroom = deckHeadroom(start, view.scale, headTop);
-  if (view.toScreen(start).y - headroom >= hudBottom) return view;
-  return centredFit([...extent, { x: start.x, y: start.y + headroom / view.scale }], screen, insets);
+  const clipped = ({ scale, toScreen }: ViewTransform): boolean =>
+    toScreen(start).y - deckHeadroom(start, scale, headTop, seat) < hudBottom;
+  if (!clipped(view)) return view;
+  const roomy = ({ scale }: ViewTransform): ViewTransform => {
+    const headroom = deckHeadroom(start, scale, headTop, seat);
+    return centredFit([...extent, { x: start.x, y: start.y + headroom / scale }], screen, insets);
+  };
+  const fitted = roomy(view);
+  // room measured at the larger scale can fall short at the smaller one, and a rider in a cart sits high enough to show it
+  return seat && clipped(fitted) ? roomy(fitted) : fitted;
 };
 
 /** The menu's slide: fitted into `region` with its ground on `horizonY`, so it stands on the backdrop's grass. */
-export const showcaseView = (nodes: readonly TrackNode[], region: Point & Size, horizonY: number): ViewTransform => {
+export const showcaseView = (
+  nodes: readonly TrackNode[],
+  region: Point & Size,
+  horizonY: number,
+  seat?: Seat,
+): ViewTransform => {
   const [start] = nodes;
   const ground = groundYOf(nodes);
   const { minX, maxX, maxY } = boundsOf(sceneExtent(nodes));
@@ -94,7 +107,7 @@ export const showcaseView = (nodes: readonly TrackNode[], region: Point & Size, 
       Math.min(MAX_BUILD_SCALE, region.width / width, (horizonY - region.y) / (maxY + headroom - ground || 1)),
     );
   const rough = fit(0);
-  const scale = start && rough > 0 ? fit(deckHeadroom(start, rough) / rough) : rough;
+  const scale = start && rough > 0 ? fit(deckHeadroom(start, rough, undefined, seat) / rough) : rough;
   const left = region.x + (region.width - width * scale) / 2;
   return { scale, toScreen: (p) => ({ x: left + (p.x - minX) * scale, y: horizonY - (p.y - ground) * scale }) };
 };

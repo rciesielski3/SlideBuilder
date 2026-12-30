@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_LOOK, buildTrack, TRACK_START } from '../core';
 import { DEPTH } from './backdrop';
 import { Rider, RIDER_DEPTH } from './rider';
+import { cartDeckFigure } from './utils/cart';
 import { deckFigure, DRAW_ORDER, riderRadius, type Figure } from './utils/riderPose';
 import { MAX_BUILD_SCALE, type ViewTransform } from './utils/view';
 
@@ -314,5 +315,71 @@ describe('Rider', () => {
     expect(spare?.visible).toBe(false);
     expect([head?.scale, hair?.scale]).toEqual([base, base]);
     expect([hair, spare, head, leg].map((i) => i?.depth)).toEqual(Array(4).fill(RIDER_DEPTH.seated));
+  });
+});
+
+describe('Rider in a cart', () => {
+  const cart = { body: 0xb97a45, plank: 0xa06434, strap: 0x8a4a2c };
+  const riding = cartDeckFigure(start, view.scale);
+  const cartImage = (images: FakeImage[]): FakeImage | undefined =>
+    images.filter((i) => i.key === 'ride:rider:cart' && !i.destroyed).at(-1);
+
+  it('stands the cart on the rail, in front of the seated rider and behind a fallen one', () => {
+    const { rider, images } = setup();
+    rider.setCart(cart);
+    rider.draw(riding, view);
+    const image = cartImage(images);
+    const [torso] = partImages(images).slice(2);
+    expect(image?.visible).toBe(true);
+    expect(image?.position).toEqual([start.x * 30, -start.y * 30]);
+    expect(image?.rotation).toBe(-start.heading);
+    expect(torso?.depth).toBe(RIDER_DEPTH.aboard);
+    expect(DEPTH.trackFront).toBeLessThan(RIDER_DEPTH.aboard);
+    expect(image?.depth).toBeGreaterThan(RIDER_DEPTH.aboard);
+    expect(image?.depth).toBeLessThan(RIDER_DEPTH.ragdoll);
+
+    // still over the cart, so a fall does not jump in front of it
+    rider.draw({ ...riding, kind: 'ragdoll' } as Figure, view);
+    expect(torso?.depth).toBe(RIDER_DEPTH.aboard);
+
+    rider.draw({ ...riding, kind: 'ragdoll', inCart: false } as Figure, view);
+    expect(torso?.depth).toBe(RIDER_DEPTH.ragdoll);
+
+    rider.draw({ ...riding, inCart: false }, view);
+    expect(torso?.depth).toBe(RIDER_DEPTH.standing);
+  });
+
+  it('bakes the cart once, however many frames are drawn', () => {
+    const { rider, images } = setup();
+    rider.setCart(cart);
+    for (let i = 0; i < 5; i++) rider.draw(riding, view);
+    expect(images.filter((i) => i.key === 'ride:rider:cart')).toHaveLength(1);
+  });
+
+  it('keeps the cart through a change of look and frees it with the rest', () => {
+    const { rider, images, keys } = setup();
+    rider.setCart(cart);
+    rider.draw(riding, view);
+    rider.setLook({ ...DEFAULT_LOOK, head: 'cap' });
+    rider.draw(riding, view);
+    expect(cartImage(images)?.visible).toBe(true);
+    rider.hide();
+    expect(cartImage(images)?.visible).toBe(false);
+    rider.destroy();
+    expect(cartImage(images)).toBeUndefined();
+    expect(keys.size).toBe(0);
+  });
+
+  it('makes no cart for a world without one, and takes it away on the way back to one', () => {
+    const { rider, images, keys } = setup();
+    rider.draw(seated, view);
+    expect(keys.has('ride:rider:cart')).toBe(false);
+    rider.setCart(cart);
+    rider.draw(riding, view);
+    rider.setCart(undefined);
+    rider.draw(seated, view);
+    expect(cartImage(images)).toBeUndefined();
+    expect(keys.has('ride:rider:cart')).toBe(false);
+    expect(partImages(images).every((i) => i.depth === RIDER_DEPTH.seated)).toBe(true);
   });
 });

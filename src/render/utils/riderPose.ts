@@ -23,10 +23,14 @@ export interface GettingUp {
   readonly headScale: number;
 }
 
-export type Figure =
+/** `cart` is where the middle of a cart stands on the rail, when the world has one; `inCart` while the rider is over it. */
+export type Figure = (
   | { readonly kind: 'seated'; readonly parts: Parts; readonly landing?: GettingUp }
   | { readonly kind: 'ragdoll'; readonly parts: Parts }
-  | { readonly kind: 'standing'; readonly at: Point };
+  | { readonly kind: 'standing'; readonly at: Point }
+) & { readonly cart?: Pose; readonly inCart?: boolean };
+
+export type Seat = (at: RiderPosition, springs: Springs, scale: number) => Parts;
 
 /** Angles of the torso from vertical (+ leans back) and of the arms from straight down (+ forward). */
 export interface Springs {
@@ -71,6 +75,8 @@ const NECK_LIMIT = (33 * Math.PI) / 180;
 const NECK_SMOOTHING = 3;
 const NECK_HEIGHT = RIDER_SHAPES.torso.kind === 'box' ? RIDER_SHAPES.torso.height / 2 : 0;
 const NECK_TO_HEAD = RIDER_SHAPES.head.kind === 'circle' ? RIDER_SHAPES.head.radius : 0;
+// about how far a hat reaches to either side of the head's centre; it counts once the head tilts
+const HEAD_SIDE = 0.3;
 // the helmet and its outline reach this far above the head's centre
 export const HELMET_TOP = 0.197;
 /** The standing figure's art unit, in rider radii; the ride parts are drawn in it too. */
@@ -392,9 +398,15 @@ export const ragdollParts = (
 };
 
 /** dp from the track start up to the top of the helmet, or of a taller hat (`headTop`, in rider radii), of the rider on the deck. */
-export const deckHeadroom = (start: RiderPosition, scale: number, headTop = HELMET_TOP): number => {
-  const { head } = seatedParts(start, DECK_SPRINGS, scale);
-  return (head.y - start.y) * scale + headTop * riderRadius(scale);
+export const deckHeadroom = (
+  start: RiderPosition,
+  scale: number,
+  headTop = HELMET_TOP,
+  seat: Seat = seatedParts,
+): number => {
+  const { head } = seat(start, DECK_SPRINGS, scale);
+  const reach = headTop * Math.cos(head.angle) + HEAD_SIDE * Math.abs(Math.sin(head.angle));
+  return (head.y - start.y) * scale + reach * riderRadius(scale);
 };
 
 export const deckFigure = (start: RiderPosition, scale: number): Figure => ({
@@ -408,6 +420,8 @@ export interface RideFigure {
   readonly motion: Motion;
   readonly groundY: number;
   readonly headOutline?: readonly Circle[];
+  /** How the rider sits once the ride is over, in place of the pose on a slide. */
+  readonly seat?: Seat;
 }
 
 const lastSample = ({ samples }: RideResult): RideSample => {
@@ -417,8 +431,14 @@ const lastSample = ({ samples }: RideResult): RideSample => {
 };
 
 /** The seated pose, never under the ground. */
-const groundedParts = (at: RiderPosition, springs: Springs, groundY: number, scale: number): Parts => {
-  const parts = seatedParts(at, springs, scale);
+const groundedParts = (
+  at: RiderPosition,
+  springs: Springs,
+  groundY: number,
+  scale: number,
+  seat: Seat = seatedParts,
+): Parts => {
+  const parts = seat(at, springs, scale);
   return lifted(parts, liftNeeded(parts, groundY, riderRadius(scale) / scale));
 };
 
@@ -537,7 +557,7 @@ export const figureAt = (
   held: number,
   scale: number,
 ): Figure => {
-  const { ride, crash, motion, groundY } = input;
+  const { ride, crash, motion, groundY, seat } = input;
   if (playback.phase === 'ride') {
     if (ride.dismount?.result === 'landed') {
       return landingFigure(input, playback.rider, elapsed, ride.dismount.airtime, scale);
@@ -548,10 +568,10 @@ export const figureAt = (
   if (crash && 'pose' in playback && playback.pose) {
     const { pose } = playback;
     const t = crash.frames.find((frame) => frame.pose === pose)?.t ?? Number.POSITIVE_INFINITY;
-    const from = groundedParts(lastSample(ride), end, groundY, scale);
+    const from = groundedParts(lastSample(ride), end, groundY, scale, seat);
     return { kind: 'ragdoll', parts: ragdollParts(crash, pose, t, from, scale, input.headOutline) };
   }
   if (!('rider' in playback)) throw new Error('crash pose without a crash');
   if (ride.dismount?.result === 'landed') return { kind: 'standing', at: playback.rider };
-  return { kind: 'seated', parts: groundedParts(playback.rider, end, groundY, scale) };
+  return { kind: 'seated', parts: groundedParts(playback.rider, end, groundY, scale, seat) };
 };

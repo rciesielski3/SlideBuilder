@@ -1,0 +1,469 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  buildTrack,
+  groundYOf,
+  MAX_PIECES,
+  needsRagdoll,
+  PIECES,
+  playbackAt,
+  simulateRagdoll,
+  TRACK_START,
+  type DraftRun,
+  type PieceKind,
+  type Point,
+  type Pose,
+  type Ragdoll,
+  type TrackNode,
+} from '../../core';
+import { levelContext } from '../../core/levels';
+import { createRng } from '../../core/utils/rng';
+import { SKINS } from '../../content/skins';
+import { themeOf } from '../../content/themes';
+import { WORLDS } from '../../content/worlds';
+import { cartArt } from '../lookArt/cart';
+import { paintedSpots } from '../lookArt/recordingContext';
+import { headOutline, deckHeadTop, RIDER_ART } from '../riderArt';
+import { aboardParts, CART_STOP, cartDeckFigure, cartFigureAt, cartRun, deckOf, EXIT_LIFT } from './cart';
+import { hudLayout, worldInsets } from './layout';
+import { prepareRide } from './prepareRide';
+import {
+  deckFigure,
+  DRAW_ORDER,
+  figureAt,
+  HEAD_UNIT,
+  rideMotion,
+  riderRadius,
+  seatedParts,
+  STANDING_UNIT,
+  type Figure,
+  type PartName,
+} from './riderPose';
+import { buildView, MAX_BUILD_SCALE, MIN_PLAYBACK_SCALE } from './view';
+
+vi.setConfig({ testTimeout: 60_000 });
+
+const cart = themeOf('mine').cart;
+if (!cart) throw new Error('the mine has no cart');
+
+const KINDS = Object.keys(PIECES) as PieceKind[];
+const SCALES = [MIN_PLAYBACK_SCALE, MAX_BUILD_SCALE];
+// the furthest a rail may show between a wheel and the ride line, or a wheel may sink into it; the rail is 10 dp thick
+const WHEEL_GAP_DP = 3.5;
+const WHEEL_AT = 0.25;
+// the buffer of paintBackdrop, dp from the end of the rail: back to front along it, and its top above it
+const BUFFER = { from: -4, to: 5, top: 13 };
+// how deep the ink edge of the climbing rider may brush the tip of the buffer
+const BRUSH_DP = 1;
+const SHORT_FLIGHT_S = 0.22;
+
+const artSpots = paintedSpots(cartArt(cart).paint);
+
+const randomTracks = (count: number): PieceKind[][] => {
+  const rng = createRng(11);
+  return Array.from({ length: count }, () =>
+    Array.from(
+      { length: 1 + Math.floor(rng() * MAX_PIECES) },
+      () => KINDS[Math.floor(rng() * KINDS.length)] ?? 'straight',
+    ),
+  );
+};
+
+const runs: readonly DraftRun[] = WORLDS.flatMap((world, w) => {
+  const level = world.levels.at(-1);
+  if (!level) return [];
+  const context = { ...levelContext(world, level), pieces: KINDS, budget: MAX_PIECES };
+  const tracks = [...KINDS.flatMap((a) => KINDS.map((b) => [a, a, b])), ...randomTracks(150 + w)];
+  return tracks.flatMap((pieces) => prepareRide({ pieces }, context) ?? []);
+});
+
+const ofKind = (kind: 'landed' | 'fell' | 'flew-off' | 'stalled'): DraftRun[] =>
+  runs.filter(({ ride }) => (ride.dismount?.result ?? ride.outcome) === kind);
+
+const crashes = new Map<DraftRun, Ragdoll | undefined>();
+const crashOf = (run: DraftRun): Ragdoll | undefined => {
+  if (!crashes.has(run)) {
+    crashes.set(run, needsRagdoll(run.ride) ? simulateRagdoll(run.nodes, run.ride, undefined, run.params) : undefined);
+  }
+  return crashes.get(run);
+};
+
+// falls are slow to simulate
+const SOME: readonly DraftRun[] = [
+  ...ofKind('landed').slice(0, 60),
+  ...ofKind('fell').slice(0, 12),
+  ...ofKind('flew-off').slice(0, 24),
+  ...ofKind('stalled').slice(0, 12),
+];
+
+const drawer = (run: DraftRun, scale: number): ((t: number) => Figure) => {
+  const { ride, nodes } = run;
+  const crash = crashOf(run);
+  const input = { ride, crash, motion: rideMotion(ride), groundY: groundYOf(nodes) };
+  return (t) => cartFigureAt(input, nodes, playbackAt(ride, crash, t, run.params.gravity), t, 0, scale);
+};
+
+const endOf = (run: DraftRun): number => run.ride.time + (crashOf(run)?.crashEnd ?? 0.1);
+
+const toSegment = (p: Point, a: Point, b: Point): number => {
+  const [dx, dy] = [b.x - a.x, b.y - a.y];
+  const k = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy)));
+  return Math.hypot(p.x - a.x - k * dx, p.y - a.y - k * dy);
+};
+
+const toRail = (p: Point, nodes: readonly TrackNode[]): number =>
+  Math.min(...nodes.slice(1).map((b, i) => toSegment(p, nodes[i] ?? b, b)));
+
+const wheels = ({ x, y, angle }: Pose, scale: number): Point[] => {
+  const reach = (WHEEL_AT * riderRadius(scale)) / scale;
+  return [-1, 1].map((side) => ({ x: x + side * reach * Math.cos(angle), y: y + side * reach * Math.sin(angle) }));
+};
+
+const cartOf = (figure: Figure): Pose => {
+  if (!figure.cart) throw new Error('no cart');
+  return figure.cart;
+};
+
+/** A spot of a part or of the cart in the world, from art coordinates with y down. */
+const place = (pose: Pose, x: number, y: number, unit: number): Point => ({
+  x: pose.x + (x * Math.cos(pose.angle) + y * Math.sin(pose.angle)) * unit,
+  y: pose.y + (x * Math.sin(pose.angle) - y * Math.cos(pose.angle)) * unit,
+});
+
+const partSpots = Object.fromEntries(DRAW_ORDER.map((name) => [name, paintedSpots(RIDER_ART[name].paint)])) as Record<
+  PartName,
+  ReturnType<typeof paintedSpots>
+>;
+
+describe('the rides tried', () => {
+  it('cover landings, falls, throws off the rail and stalls', () => {
+    for (const kind of ['landed', 'fell', 'flew-off', 'stalled'] as const) {
+      expect(ofKind(kind).length, kind).toBeGreaterThan(10);
+    }
+  });
+});
+
+describe('the cart on the rail', () => {
+  it.each(SCALES)('has both wheels on the ride line at the start of every track, at %f dp a metre', (scale) => {
+    for (const kind of KINDS) {
+      const nodes = buildTrack({ ...TRACK_START, pieces: [kind, kind] });
+      const [start] = nodes;
+      if (!start) throw new Error('no start');
+      for (const wheel of wheels(cartOf(cartDeckFigure(start, scale)), scale)) {
+        // the rear wheel hangs back over the deck
+        const onDeck = { x: start.x - 1, y: start.y - Math.tan(start.heading) };
+        expect(Math.min(toRail(wheel, nodes), toSegment(wheel, onDeck, start)) * scale).toBeLessThanOrEqual(
+          WHEEL_GAP_DP,
+        );
+      }
+    }
+  });
+
+  it.each(SCALES)('keeps both wheels on the rail all the way along every piece, at %f dp a metre', (scale) => {
+    let worst = 0;
+    for (const run of runs) {
+      const draw = drawer({ ...run, ride: { ...run.ride, outcome: 'stalled', dismount: undefined } }, scale);
+      // the samples of a landing go on through its flight
+      const { leaveT } = cartRun(run.ride, run.nodes, scale);
+      const reach = (riderRadius(scale) * CART_STOP) / scale;
+      const hops = run.ride.hops;
+      const last = run.nodes.at(-1)?.distance ?? 0;
+      for (let t = 0; t < Math.min(run.ride.time, leaveT); t += 1 / 30) {
+        if (hops.some(({ takeoffT, landingT }) => t > takeoffT - 0.05 && t < landingT + 0.05)) continue;
+        const pose = cartOf(draw(t));
+        // the two ends of the rail, where a wheel hangs over
+        const near = run.nodes.find((n) => Math.hypot(n.x - pose.x, n.y - pose.y) < 0.2)?.distance;
+        if (near !== undefined && near > last - reach / 3) continue;
+        const [first] = run.nodes;
+        if (first && Math.hypot(first.x - pose.x, first.y - pose.y) < reach / 2) continue;
+        for (const wheel of wheels(pose, scale)) worst = Math.max(worst, toRail(wheel, run.nodes) * scale);
+      }
+    }
+    expect(worst).toBeLessThanOrEqual(WHEEL_GAP_DP);
+  });
+
+  it.each(SCALES)('leaves the rail on a hop with the rider still in it, at %f dp a metre', (scale) => {
+    const hopping = SOME.filter(({ ride }) => ride.hops.length > 0);
+    expect(hopping.length).toBeGreaterThan(5);
+    for (const run of hopping) {
+      const draw = drawer(run, scale);
+      const { leaveT, stopT } = cartRun(run.ride, run.nodes, scale);
+      const motion = rideMotion(run.ride);
+      for (const { takeoffT, landingT } of run.ride.hops) {
+        for (let t = takeoffT; t < Math.min(landingT, stopT ?? leaveT); t += 1 / 120) {
+          const figure = draw(t);
+          const at = playbackAt(run.ride, undefined, t, run.params.gravity);
+          if (at.phase !== 'ride' || figure.kind !== 'seated') throw new Error('not riding');
+          const pose = cartOf(figure);
+          expect([pose.x, pose.y]).toEqual([at.rider.x, at.rider.y]);
+          expect(figure.parts).toEqual(aboardParts({ ...at.rider, heading: pose.angle }, motion(t), scale));
+        }
+      }
+    }
+  });
+
+  it.each(SCALES)('never jumps, at take-off, landing, the stop or the end, at %f dp a metre', (scale) => {
+    // dp in a thousandth of a second: the fastest ride is 1 dp in it, and the sim's own steps are a few dp
+    const step = 1 / 1000;
+    const limit = 10;
+    const turn = 0.12;
+    for (const run of SOME.filter((_, i) => i % 3 === 0)) {
+      const draw = drawer(run, scale);
+      let before: Figure | undefined;
+      for (let t = 0; t < endOf(run); t += step) {
+        const figure = draw(t);
+        if (before && before.kind !== 'standing' && figure.kind !== 'standing') {
+          // the fall itself is the simulation's, which moves in its own steps
+          for (const name of figure.kind === 'seated' ? (['torso', 'head', 'leg'] as const) : []) {
+            const [a, b] = [before.parts[name], figure.parts[name]];
+            expect(Math.hypot(b.x - a.x, b.y - a.y) * scale, `${name} at ${String(t)}`).toBeLessThan(limit);
+          }
+        }
+        if (before) {
+          const [a, b] = [cartOf(before), cartOf(figure)];
+          expect(Math.hypot(b.x - a.x, b.y - a.y) * scale, `cart at ${String(t)}`).toBeLessThan(limit);
+          expect(Math.abs(Math.sin(b.angle - a.angle)), `cart turn at ${String(t)}`).toBeLessThan(turn);
+        }
+        before = figure;
+      }
+    }
+  });
+});
+
+describe('the end of the track', () => {
+  const endFrame = (run: DraftRun, scale: number): ((p: Point) => Point) => {
+    const end = run.nodes.at(-1);
+    if (!end) throw new Error('no end');
+    const [cos, sin] = [Math.cos(end.heading), Math.sin(end.heading)];
+    return (p) => ({
+      x: ((p.x - end.x) * cos + (p.y - end.y) * sin) * scale,
+      y: ((p.y - end.y) * cos - (p.x - end.x) * sin) * scale,
+    });
+  };
+  const leaving = [...ofKind('landed'), ...ofKind('fell').slice(0, 12)];
+
+  it.each(SCALES)('stops the empty cart, lamp and all, short of the buffer and keeps it there, at %f', (scale) => {
+    for (const run of leaving) {
+      const draw = drawer(run, scale);
+      const { stop, restT } = cartRun(run.ride, run.nodes, scale);
+      expect(restT).toBeDefined();
+      const along = endFrame(run, scale);
+      for (const t of [restT ?? 0, run.ride.time, run.ride.time + 0.5, run.ride.time + 30, Number.POSITIVE_INFINITY]) {
+        if (needsRagdoll(run.ride) && !crashOf(run)) continue;
+        const pose = cartOf(draw(t));
+        expect(pose).toEqual({ x: stop.x, y: stop.y, angle: stop.heading });
+      }
+      const pose = { x: stop.x, y: stop.y, angle: stop.heading };
+      const unit = riderRadius(scale) / scale;
+      for (const { x, y, r } of artSpots) {
+        const at = along(place(pose, x, y, unit));
+        const reach = r * unit * scale;
+        const clear = at.x + reach < BUFFER.from || at.y - reach > BUFFER.top;
+        expect(clear, `${String(at.x)} ${String(at.y)}`).toBe(true);
+      }
+    }
+  });
+
+  it.each(SCALES)('takes the rider over the buffer without touching it, at %f dp a metre', (scale) => {
+    for (const run of leaving) {
+      const draw = drawer(run, scale);
+      const along = endFrame(run, scale);
+      const { stopT } = cartRun(run.ride, run.nodes, scale);
+      const f = riderRadius(scale) / scale;
+      for (let t = stopT ?? 0; t < endOf(run); t += 1 / 60) {
+        const figure = draw(t);
+        if (figure.kind === 'standing') continue;
+        // a flight this short brings the rider down before they are past the buffer; they stay above the rail there
+        const hasty = (run.ride.dismount?.airtime ?? 0) < SHORT_FLIGHT_S;
+        const clear = hasty ? 0 : BUFFER.top - BRUSH_DP;
+        for (const name of ['torso', 'leg'] as const) {
+          const unit = STANDING_UNIT * f;
+          for (const { x, y, r } of partSpots[name]) {
+            const at = along(place(figure.parts[name], x, y, unit));
+            const reach = r * unit * scale;
+            if (at.x + reach < BUFFER.from || at.x - reach > BUFFER.to) continue;
+            expect(at.y - reach, `${name} at ${String(t - run.ride.time)}`).toBeGreaterThan(clear);
+          }
+        }
+      }
+    }
+  });
+
+  it.each(SCALES)('has the rider that far above the rail as the track ends, at %f dp a metre', (scale) => {
+    for (const run of ofKind('landed').slice(0, 20)) {
+      const { leaveT } = cartRun(run.ride, run.nodes, scale);
+      const figure = drawer(run, scale)(leaveT);
+      const at = playbackAt(run.ride, undefined, leaveT, run.params.gravity);
+      if (at.phase !== 'ride' || figure.kind !== 'seated') throw new Error('not in the air');
+      const f = riderRadius(scale) / scale;
+      const plain = seatedParts(at.rider, rideMotion(run.ride)(leaveT), scale);
+      expect(figure.parts.torso.y - plain.torso.y).toBeCloseTo(EXIT_LIFT * f, 1);
+      expect(figure.parts.torso.x).toBeCloseTo(plain.torso.x, 1);
+    }
+  });
+
+  it('keeps the rider in the cart of a ride that stalls, and never takes it past the stop', () => {
+    for (const run of ofKind('stalled')) {
+      const scale = MAX_BUILD_SCALE;
+      const figure = drawer(run, scale)(Number.POSITIVE_INFINITY);
+      const pose = cartOf(figure);
+      if (figure.kind !== 'seated') throw new Error('not seated');
+      expect(figure.parts).toEqual(
+        aboardParts({ x: pose.x, y: pose.y, heading: pose.angle }, rideMotion(run.ride)(run.ride.time), scale),
+      );
+    }
+  });
+
+  it('leaves the cart where the rider was thrown off before the end', () => {
+    const scale = MAX_BUILD_SCALE;
+    const early = ofKind('flew-off')
+      .filter((run) => cartRun(run.ride, run.nodes, scale).stopT === undefined)
+      .slice(0, 10);
+    expect(early.length).toBeGreaterThan(0);
+    for (const run of early) {
+      const draw = drawer(run, scale);
+      const last = run.ride.samples.at(-1);
+      expect(cartOf(draw(endOf(run)))).toMatchObject({ x: last?.x, y: last?.y });
+      expect(cartOf(draw(run.ride.time))).toEqual(cartOf(draw(endOf(run))));
+    }
+  });
+});
+
+describe('the fall of a rider from a cart', () => {
+  it('replays in slow motion with the cart standing where it stood', () => {
+    const [run] = ofKind('fell');
+    if (!run) throw new Error('no fall');
+    const crash = crashOf(run);
+    if (!crash) throw new Error('no crash');
+    const draw = drawer(run, MAX_BUILD_SCALE);
+    const live = cartOf(draw(run.ride.time));
+    for (const since of [crash.crashEnd + 0.01, crash.crashEnd + 1, crash.crashEnd + 2]) {
+      const figure = draw(run.ride.time + since);
+      expect(figure.kind).toBe('ragdoll');
+      expect(figure.cart).toEqual(live);
+    }
+  });
+
+  it('starts the fall from the pose held while the ragdoll is being made', () => {
+    for (const run of [...ofKind('fell').slice(0, 5), ...ofKind('flew-off').slice(0, 5)]) {
+      const scale = MAX_BUILD_SCALE;
+      const { ride, nodes } = run;
+      const input = { ride, crash: undefined, motion: rideMotion(ride), groundY: groundYOf(nodes) };
+      const held = cartFigureAt(input, nodes, playbackAt(ride, undefined, ride.time), ride.time, 0, scale);
+      const first = drawer(run, scale)(ride.time);
+      if (held.kind !== 'seated' || first.kind !== 'ragdoll') throw new Error('wrong figures');
+      expect(Math.abs(first.parts.torso.x - held.parts.torso.x) * scale).toBeLessThan(2);
+      expect(Math.abs(first.parts.torso.y - held.parts.torso.y) * scale).toBeLessThan(2);
+    }
+  });
+});
+
+describe('a rider getting clear of the cart', () => {
+  // the boards of the cart, in rider radii from where it stands on the rail
+  const BOARDS = { back: -0.45, front: 0.46, floor: 0.11, rim: 0.43 };
+
+  it.each(SCALES)('stays behind its front until no longer over it, at %f dp a metre', (scale) => {
+    let cleared = 0;
+    for (const run of SOME) {
+      const draw = drawer(run, scale);
+      const f = riderRadius(scale) / scale;
+      for (let t = 0; t < endOf(run); t += 1 / 60) {
+        const figure = draw(t);
+        if (figure.kind === 'standing' || figure.inCart) continue;
+        cleared++;
+        const pose = cartOf(figure);
+        const [cos, sin] = [Math.cos(pose.angle), Math.sin(pose.angle)];
+        for (const name of ['torso', 'leg'] as const) {
+          for (const { x, y } of partSpots[name]) {
+            const at = place(figure.parts[name], x, y, STANDING_UNIT * f);
+            const u = ((at.x - pose.x) * cos + (at.y - pose.y) * sin) / f;
+            const v = ((at.y - pose.y) * cos - (at.x - pose.x) * sin) / f;
+            const over = u > BOARDS.back && u < BOARDS.front && v > BOARDS.floor && v < BOARDS.rim;
+            expect(over, `${name} at ${String(t - run.ride.time)}`).toBe(false);
+          }
+        }
+      }
+    }
+    expect(cleared).toBeGreaterThan(100);
+  });
+
+  it('sits behind the front of the cart on the deck and for the whole of a ride that ends sitting', () => {
+    const [run] = ofKind('stalled');
+    if (!run) throw new Error('no stall');
+    const [start] = run.nodes;
+    if (!start) throw new Error('no start');
+    expect(cartDeckFigure(start, MAX_BUILD_SCALE).inCart).toBe(true);
+    expect(drawer(run, MAX_BUILD_SCALE)(Number.POSITIVE_INFINITY).inCart).toBe(true);
+  });
+});
+
+describe('the cart on the deck of the build screen', () => {
+  const phones = [
+    { width: 568, height: 320 },
+    { width: 640, height: 360 },
+    { width: 844, height: 390 },
+  ];
+  const insets = [
+    { top: 0, right: 0, bottom: 0, left: 0 },
+    { top: 0, right: 44, bottom: 21, left: 44 },
+  ];
+  const hats = SKINS.filter((skin) => skin.slot === 'head').map((skin) => skin.id);
+
+  it('keeps the cart and the tallest hat on screen and under the top bar on every phone', () => {
+    const tracks = [
+      ...KINDS.map((kind) => [kind]),
+      ...KINDS.map((kind) => Array<PieceKind>(MAX_PIECES).fill(kind)),
+      ...randomTracks(60),
+    ];
+    for (const screen of phones) {
+      for (const safe of insets) {
+        const layout = hudLayout(screen, safe, KINDS);
+        for (const pieces of tracks) {
+          const nodes = buildTrack({ ...TRACK_START, pieces });
+          const [start] = nodes;
+          if (!start) throw new Error('no start');
+          for (const head of hats) {
+            const look = { head, top: 'tshirt', hair: 'short', hairColor: 'brown' };
+            const view = buildView(
+              nodes,
+              screen,
+              worldInsets('build', layout, 16),
+              layout.topBar.height,
+              deckHeadTop(look),
+              aboardParts,
+            );
+            const figure = cartDeckFigure(start, view.scale);
+            if (figure.kind !== 'seated') throw new Error('not seated');
+            const f = riderRadius(view.scale) / view.scale;
+            const points = [
+              ...headOutline(look).map(([x, y, r]) => {
+                const at = view.toScreen(place(figure.parts.head, x, y, HEAD_UNIT * f));
+                return { x: at.x, y: at.y, r: r * HEAD_UNIT * f * view.scale };
+              }),
+              ...artSpots.map(({ x, y, r }) => ({
+                ...view.toScreen(place(cartOf(figure), x, y, f)),
+                r: r * f * view.scale,
+              })),
+            ];
+            const label = `${String(screen.width)} ${String(safe.left)} ${head} ${pieces.join()}`;
+            expect(Math.min(...points.map(({ y, r }) => y - r)), label).toBeGreaterThanOrEqual(layout.topBar.height);
+            expect(Math.min(...points.map(({ x, r }) => x - r)), label).toBeGreaterThanOrEqual(safe.left);
+            expect(Math.max(...points.map(({ x, r }) => x + r)), label).toBeLessThanOrEqual(screen.width - safe.right);
+          }
+        }
+      }
+    }
+  });
+});
+
+describe('a world without a cart', () => {
+  it('keeps the rider on the deck and on the ride as before', () => {
+    const deck = deckOf(undefined);
+    expect(deck).toEqual({ figure: deckFigure, seat: undefined });
+    for (const run of SOME.slice(0, 10)) {
+      const { ride, nodes } = run;
+      const input = { ride, crash: undefined, motion: rideMotion(ride), groundY: groundYOf(nodes) };
+      const figure = figureAt(input, playbackAt(ride, undefined, ride.time / 2), ride.time / 2, 0, 30);
+      expect(figure).not.toHaveProperty('cart');
+    }
+  });
+});

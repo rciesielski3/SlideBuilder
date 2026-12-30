@@ -29,7 +29,7 @@ import type { MenuItem, MenuLayer, MenuScenery, TextSpec } from '../ui/types';
 import { activeLayer, hitItem, layerTexts, menuView, tapEvent, worldMapChrome, worldMapPage } from '../utils/menuView';
 import type { Navigator } from '../utils/navigator';
 import { textureSize } from '../utils/planes';
-import { deckFigure } from '../utils/riderPose';
+import { deckOf } from '../utils/cart';
 import { SHOWCASE_NODES, SHOWCASE_PIECES } from '../utils/showcase';
 import { isTap } from '../utils/tap';
 import { showcaseView, type Size } from '../utils/view';
@@ -325,11 +325,14 @@ export class MenuScene extends Phaser.Scene {
       return;
     }
     const { stage, horizon } = homeLayout(screen, this.safeArea);
-    const view = showcaseView(SHOWCASE_NODES, stage, horizon);
+    const { cart } = themeOf(scenery.theme);
+    const deck = deckOf(cart);
+    const view = showcaseView(SHOWCASE_NODES, stage, horizon, deck.seat);
     backdrop.draw(scenery.theme, view, SHOWCASE_NODES, screen, SHOWCASE_PIECES);
     const [start] = SHOWCASE_NODES;
     rider.setLook(resolveLook(this.progress, this.deps.catalogue ?? CATALOGUE, this.deps.worlds));
-    if (start) rider.draw(deckFigure(start, view.scale), view);
+    rider.setCart(cart);
+    if (start) rider.draw(deck.figure(start, view.scale), view);
   }
 
   // each preview is painted once per theme, look and size and then only moved

@@ -65,7 +65,8 @@ import {
 } from '../utils/layout';
 import { prepareRide } from '../utils/prepareRide';
 import { rewardView } from '../utils/rewardView';
-import { deckFigure, figureAt, rideMotion, type Motion } from '../utils/riderPose';
+import { cartFigureAt, deckOf } from '../utils/cart';
+import { figureAt, rideMotion, type Motion } from '../utils/riderPose';
 import { flowSound } from '../utils/soundFor';
 import { isTap } from '../utils/tap';
 import type { Bounds } from '../utils/rideEffects';
@@ -504,16 +505,19 @@ export class RideScene extends Phaser.Scene {
     const { backdrop, rider, state } = this;
     if (!backdrop || !rider) return;
     const themeId = this.themeOf(state.session);
+    const { cart } = themeOf(themeId);
+    rider.setCart(cart);
     const screen = this.screenSize;
     const layout = this.hud;
     let replaying = false;
     if (state.screen === 'build') {
       const nodes = this.draftNodes(state.draft, state.session.context);
       const insets = worldInsets(state.screen, layout, BUILD_MARGIN_PX);
-      const view = buildView(nodes, screen, insets, layout.topBar.height, rider.deckHeadTop);
+      const deck = deckOf(cart);
+      const view = buildView(nodes, screen, insets, layout.topBar.height, rider.deckHeadTop, deck.seat);
       backdrop.draw(themeId, view, nodes, screen, state.draft.pieces);
       const [start] = nodes;
-      if (start) rider.draw(deckFigure(start, view.scale), view);
+      if (start) rider.draw(deck.figure(start, view.scale), view);
       this.view = undefined;
       this.buildFrame = { view, size: screen };
     } else {
@@ -542,7 +546,12 @@ export class RideScene extends Phaser.Scene {
         groundY: groundYOf(nodes),
         headOutline: rider.headOutline,
       };
-      rider.draw(figureAt(figure, playback, elapsed, this.holdSeconds, view.scale), view);
+      rider.draw(
+        cart
+          ? cartFigureAt(figure, nodes, playback, elapsed, this.holdSeconds, view.scale)
+          : figureAt(figure, playback, elapsed, this.holdSeconds, view.scale),
+        view,
+      );
     }
     this.replaying = state.screen === 'playing' && replaying;
     this.bars?.update(this.replaying, screen, this.safeArea);

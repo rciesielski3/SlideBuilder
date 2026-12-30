@@ -57,6 +57,13 @@ export interface Rail {
   readonly buffer: number;
 }
 
+/** A cart on the rail that carries the rider; the colours of its boards. */
+export interface Cart {
+  readonly body: number;
+  readonly plank: number;
+  readonly strap: number;
+}
+
 export interface Theme {
   readonly sky: number;
   readonly hills: number;
@@ -95,6 +102,8 @@ export interface Theme {
   readonly glow?: number;
   /** A rail in place of the slide's two walls. */
   readonly rail?: Rail;
+  /** Needs a rail. */
+  readonly cart?: Cart;
 }
 
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -158,6 +167,15 @@ const rail = (id: string, value: unknown): Rail => {
   return { sleeper: colour(id, 'rail sleeper', o.sleeper), buffer: colour(id, 'rail buffer', o.buffer) };
 };
 
+const cart = (id: string, value: unknown): Cart => {
+  const o = record(id, value);
+  return {
+    body: colour(id, 'cart body', o.body),
+    plank: colour(id, 'cart plank', o.plank),
+    strap: colour(id, 'cart strap', o.strap),
+  };
+};
+
 export const parseTheme = (id: string, json: unknown): Theme => {
   const o = record(id, json);
   const { snow } = o;
@@ -166,6 +184,7 @@ export const parseTheme = (id: string, json: unknown): Theme => {
   const sunAt = record(id, o.sunAt);
   if (o.skyArch !== undefined && o.stripes === undefined) throw new Error(`theme ${id}: skyArch needs stripes`);
   if (o.rail !== undefined && o.stripes !== undefined) throw new Error(`theme ${id}: rail cannot have stripes`);
+  if (o.cart !== undefined && o.rail === undefined) throw new Error(`theme ${id}: cart needs a rail`);
   return {
     sky: c('sky'),
     hills: c('hills'),
@@ -208,6 +227,7 @@ export const parseTheme = (id: string, json: unknown): Theme => {
     ...(o.skyArch !== undefined && { skyArch: skyArch(id, o.skyArch) }),
     ...(o.ceiling !== undefined && { ceiling: oneOf(id, 'ceiling', CEILING_KINDS, o.ceiling) }),
     ...(o.rail !== undefined && { rail: rail(id, o.rail) }),
+    ...(o.cart !== undefined && { cart: cart(id, o.cart) }),
     ...(o.lode !== undefined && { lode: oneOf(id, 'lode', LODE_KINDS, o.lode) }),
     ...(o.glow !== undefined && { glow: positive(id, 'glow', o.glow, 1) }),
   };

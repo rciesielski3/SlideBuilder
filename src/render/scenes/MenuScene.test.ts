@@ -41,6 +41,7 @@ const scenery = vi.hoisted(() => ({
 vi.mock('../backdrop', () => ({
   Backdrop: class {
     draw = vi.fn();
+    setCart = vi.fn();
     drawPlanes = vi.fn();
     destroy = vi.fn();
     constructor() {
@@ -51,6 +52,7 @@ vi.mock('../backdrop', () => ({
 vi.mock('../rider', () => ({
   Rider: class {
     draw = vi.fn();
+    setCart = vi.fn();
     hide = vi.fn();
     destroy = vi.fn();
     setLook = vi.fn();
