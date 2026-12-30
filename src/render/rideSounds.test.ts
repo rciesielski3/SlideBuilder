@@ -3,6 +3,8 @@ import { WORLDS } from '../content/worlds';
 import { freshProgress, type DraftRun, type Reward, type WorldDef } from '../core';
 import { RideSounds } from './rideSounds';
 import { RECORDED, recordedRun } from './recordedRides';
+import { speedLevel } from './utils/rideCues';
+import { sampleAt } from './utils/rideEffects';
 import { REWARD_LOCK, reduceGame, startLevel, type GameState } from './utils/game';
 import { SCORE_DWELL } from './utils/flow';
 
@@ -33,9 +35,11 @@ const scored = (run: DraftRun, shown = 0, extra: Partial<GameState> = {}): GameS
 const rig = (): {
   sounds: RideSounds;
   log: string[];
+  speeds: number[];
   count: (what: string) => number;
 } => {
   const log: string[] = [];
+  const speeds: number[] = [];
   const sounds = new RideSounds(
     (event): void => {
       log.push(event);
@@ -44,13 +48,15 @@ const rig = (): {
       startRide: (): void => {
         log.push('loop:start');
       },
-      setRideSpeed: (): void => undefined,
+      setRideSpeed: (level): void => {
+        speeds.push(level);
+      },
       stopRide: (): void => {
         log.push('loop:stop');
       },
     },
   );
-  return { sounds, log, count: (what) => log.filter((entry) => entry === what).length };
+  return { sounds, log, speeds, count: (what) => log.filter((entry) => entry === what).length };
 };
 
 const ride = (name: keyof typeof RECORDED): DraftRun => recordedRun(name);
@@ -108,6 +114,37 @@ describe('RideSounds cues', () => {
   });
 });
 
+describe('RideSounds loop speed', () => {
+  it('sets the speed of the sample under the speedometer on every frame while on the track', () => {
+    const { sounds, speeds } = rig();
+    const run = ride('hopAndFeet');
+    const times = [0.1, 0.5, 1, run.ride.time - 0.01];
+    for (const at of times) sounds.update(playing(run, at));
+    expect(speeds).toEqual(times.map((at) => speedLevel(sampleAt(run.ride.samples, at) ?? { speed: 0 })));
+    expect(new Set(speeds).size).toBeGreaterThan(1);
+    for (const level of speeds) expect(level).toBeGreaterThanOrEqual(0);
+    for (const level of speeds) expect(level).toBeLessThanOrEqual(1);
+  });
+
+  it('sets no speed once the rider is off the track', () => {
+    const { sounds, speeds } = rig();
+    const run = ride('hopAndFeet');
+    sounds.update(playing(run, run.ride.time - 0.01));
+    const before = speeds.length;
+    sounds.update(playing(run, run.ride.time + 0.5));
+    sounds.update(scored(run, 0));
+    expect(speeds).toHaveLength(before);
+  });
+
+  it('restarts the loop for a new ride that replaces the running one without a build screen between', () => {
+    const { sounds, log } = rig();
+    const first = ride('hopAndFeet');
+    sounds.update(playing(first, 0.2));
+    sounds.update(playing(ride('hopAndFeet'), 0.2));
+    expect(log).toEqual(['loop:start', 'loop:stop', 'loop:start']);
+  });
+});
+
 describe('RideSounds fall', () => {
   it('waits for the ragdoll, plays the fall at the first touch of the ground and stays silent through the replay', () => {
     const { sounds, log, count } = rig();
@@ -158,6 +195,16 @@ describe('RideSounds fall', () => {
 });
 
 describe('RideSounds skip', () => {
+  it('lights the stars of a skipped ride at the rhythm of the result, not all at once', () => {
+    const { sounds, log } = rig();
+    const run = ride('hopAndFeet');
+    sounds.update(playing(run, 0.2));
+    sounds.update(scored(run, 0), true);
+    expect(log.filter((e) => e.startsWith('star'))).toEqual(['star1']);
+    sounds.update(scored(run, 0.3));
+    expect(log.filter((e) => e.startsWith('star'))).toEqual(['star1', 'star2']);
+  });
+
   it('drops the hops it never reached, plays the outcome once and the stars one after another', () => {
     const { sounds, log } = rig();
     const run = ride('hopAndFeet');

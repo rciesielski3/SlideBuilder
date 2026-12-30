@@ -10,6 +10,7 @@ import {
   type Progress,
 } from '../../core';
 import { themeOf } from '../../content/themes';
+import { WORLDS } from '../../content/worlds';
 import { STRINGS } from '../strings';
 import { TEST_WORLD, testSession } from '../testFixtures';
 import { hudLayout, rewardLayout, type Button, type Rect } from '../utils/layout';
@@ -1607,6 +1608,46 @@ describe('RideScene ride sounds', () => {
     expect(log.filter((e) => e === 'loop:stop')).toHaveLength(1);
   });
 
+  it('skips a ride with a hop without its takeoff or landing and plays the feet and the stars once', () => {
+    const { log, deps } = rig();
+    const scene = start({
+      ...deps,
+      worlds: WORLDS,
+      entry: { worldId: 'w1', levelIndex: 3 },
+    });
+    tap(scene, 'straight', 'straight', 'straight', 'curve-up', 'bump', 'straight', 'ride');
+    frame(scene);
+    skip(scene);
+    for (let i = 0; i < 40; i += 1) frame(scene);
+    expect(log.filter((e) => e !== 'place')).toEqual([
+      'start',
+      'loop:start',
+      'loop:stop',
+      'feet',
+      'star1',
+      'star2',
+      'star3',
+    ]);
+  });
+
+  it('stops the loop when another level is opened mid-ride', () => {
+    const { log, deps } = rig();
+    const scene = start(deps);
+    tap(scene, 'straight', 'ride');
+    frame(scene);
+    (scene as unknown as { openLevel: (ref: object) => void }).openLevel({ worldId: 'tw', levelIndex: 1 });
+    expect(log.filter((e) => e === 'loop:stop')).toHaveLength(1);
+  });
+
+  it('stops the loop when the scene is created again mid-ride', () => {
+    const { log, deps } = rig();
+    const scene = start(deps);
+    tap(scene, 'straight', 'ride');
+    frame(scene);
+    scene.create();
+    expect(log.filter((e) => e === 'loop:stop')).toHaveLength(1);
+  });
+
   describe('every way out of the ride stops the loop', () => {
     const ways: [string, (scene: FakeScene) => void][] = [
       [
@@ -1657,7 +1698,7 @@ describe('RideScene ride sounds', () => {
     });
   });
 
-  it('plays nothing of the ride when the reduced motion setting is on, unlike the effects', () => {
+  it('still plays the whole ride when the reduced motion setting is on', () => {
     const { log, deps } = rig();
     const scene = start({ ...deps, reducedMotion: () => true });
     tap(scene, 'straight', 'ride');
