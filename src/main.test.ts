@@ -510,31 +510,9 @@ describe('settings wiring', () => {
     vi.unstubAllEnvs();
   });
 
-  it('never creates the sound engine in a production build, for any address', async () => {
+  it('plays sound and shows the switches in a production build', async () => {
     vi.stubEnv('DEV', false);
     vi.stubEnv('MODE', 'production');
-    vi.resetModules();
-    mocks.createSoundPort.mockClear();
-    mocks.createNullSoundPort.mockClear();
-    mocks.createGame.mockClear();
-    vi.stubGlobal('window', {
-      devicePixelRatio: 2,
-      screen: { width: 914, height: 412 },
-      location: { search: '?audio=1' },
-    });
-    await import('./main');
-    await vi.waitFor(() => {
-      expect(mocks.createGame).toHaveBeenCalled();
-    });
-    vi.unstubAllEnvs();
-    expect(mocks.createNullSoundPort).toHaveBeenCalledTimes(1);
-    expect(mocks.createSoundPort).not.toHaveBeenCalled();
-  });
-
-  it('plays sound and shows the switches in a production build made with VITE_AUDIO=1', async () => {
-    vi.stubEnv('DEV', false);
-    vi.stubEnv('MODE', 'production');
-    vi.stubEnv('VITE_AUDIO', '1');
     vi.resetModules();
     mocks.createSoundPort.mockClear();
     mocks.createGame.mockClear();
@@ -545,19 +523,6 @@ describe('settings wiring', () => {
     vi.unstubAllEnvs();
     expect(mocks.createSoundPort).toHaveBeenCalledTimes(1);
     expect(wired().nav.audio()).toEqual({ sound: true, vibration: true });
-  });
-
-  it('hides the switches in a production build', async () => {
-    vi.stubEnv('DEV', false);
-    vi.stubEnv('MODE', 'production');
-    vi.resetModules();
-    mocks.createGame.mockClear();
-    await import('./main');
-    await vi.waitFor(() => {
-      expect(mocks.createGame).toHaveBeenCalled();
-    });
-    vi.unstubAllEnvs();
-    expect(wired().nav.audio()).toBeUndefined();
   });
 
   it('gives the menu and the ride scene the sound port to play on', () => {
@@ -614,7 +579,7 @@ describe('settings wiring', () => {
     expect(play).toHaveBeenCalledWith('fall');
   });
 
-  it('never creates the vibration plugin in a production build, and in an e2e build by default', async () => {
+  it('creates the vibration plugin in a production build and never in an e2e build', async () => {
     vi.stubEnv('DEV', false);
     vi.stubEnv('MODE', 'production');
     vi.resetModules();
@@ -624,17 +589,7 @@ describe('settings wiring', () => {
     await vi.waitFor(() => {
       expect(mocks.createGame).toHaveBeenCalled();
     });
-    expect(mocks.createHapticsPort).not.toHaveBeenCalled();
-    expect(mocks.createNullHapticsPort).toHaveBeenCalled();
-    vi.stubEnv('VITE_AUDIO', '1');
-    vi.resetModules();
-    mocks.createGame.mockClear();
-    await import('./main');
-    await vi.waitFor(() => {
-      expect(mocks.createGame).toHaveBeenCalled();
-    });
     expect(mocks.createHapticsPort).toHaveBeenCalledTimes(1);
-    vi.stubEnv('VITE_AUDIO', '');
     vi.stubEnv('MODE', 'e2e');
     vi.resetModules();
     mocks.createHapticsPort.mockClear();

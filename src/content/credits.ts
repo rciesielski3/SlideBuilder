@@ -28,9 +28,9 @@ import cropPickerLicence from './licences/react-native-image-crop-picker.txt?raw
 import threetenbpLicence from './licences/threetenbp.txt?raw';
 
 export interface Credit {
-  /** The font's name, the npm package name of a library, or the name of a family of Android libraries. */
+  /** The font's name, the npm package name of a library, the name of a family of Android libraries or of a sound pack. */
   readonly name: string;
-  readonly kind: 'font' | 'library';
+  readonly kind: 'font' | 'library' | 'sound';
   readonly author: string;
   readonly licence: string;
   /** Left out for the shared Apache text and for a licence that is only given by its address. */
@@ -51,6 +51,14 @@ export const CREDITS: readonly Credit[] = [
     author: 'The Nunito Project Authors',
     licence: 'SIL Open Font License 1.1',
     licenceText: nunitoLicence,
+  },
+  {
+    name: 'Kenney Interface Sounds',
+    kind: 'sound',
+    author: 'Kenney (kenney.nl)',
+    licence: 'CC0 1.0 Universal',
+    licenceUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+    components: ['https://kenney.nl/assets/interface-sounds'],
   },
   {
     name: 'phaser',

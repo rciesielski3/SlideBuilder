@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import pkg from '../../package.json';
+import sounds from './sounds.json';
 import { APACHE, APACHE_TEXT, CREDITS } from './credits';
 import earcutSource from '../../node_modules/phaser/src/geom/polygon/Earcut.js?raw';
 import matterSource from '../../node_modules/phaser/src/physics/matter-js/lib/license.js?raw';
@@ -18,6 +19,16 @@ describe('credits', () => {
   it('lists Nunito under the SIL Open Font License with the full licence text', () => {
     expect(credit('Nunito')).toMatchObject({ kind: 'font', licence: 'SIL Open Font License 1.1' });
     expect(credit('Nunito')?.licenceText).toContain('SIL OPEN FONT LICENSE');
+  });
+
+  it('credits the author and licence of every third-party sound file', () => {
+    const thirdParty = sounds.filter((entry) => 'retrieved' in entry);
+    expect(thirdParty.length).toBeGreaterThan(0);
+    for (const entry of thirdParty) {
+      const found = CREDITS.find((c) => c.kind === 'sound' && c.author === entry.author);
+      expect(found?.licence).toContain(entry.licence.replace(' 1.0', ''));
+      expect(found?.components).toContain(entry.source);
+    }
   });
 
   it.each([...Object.keys(pkg.dependencies), '@capacitor/android'])('credits %s with its licence text', (name) => {
