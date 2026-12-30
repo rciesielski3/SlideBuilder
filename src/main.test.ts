@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BackToExitOptions } from './platform/backButton';
+import type { SoundPort } from './platform/audio';
 import type { SyncOutcome } from './platform/purchases';
 import type { Progress } from './core';
 import { HINT_EVENT } from './render/scenes/RideScene';
@@ -27,6 +28,12 @@ const mocks = vi.hoisted(() => ({
   resizeCanvas: vi.fn<(width: number, height: number) => void>(),
   observe: vi.fn<(target: unknown) => void>(),
   activeScenes: vi.fn<() => unknown[]>(),
+  onAppActiveChange: vi.fn<(callback: (active: boolean) => void) => () => void>(),
+  initialAppActive: vi.fn<() => Promise<boolean>>(),
+  createSoundPort: vi.fn<() => SoundPort>(),
+  createNullSoundPort: vi.fn<() => SoundPort>(),
+  setEnabled: vi.fn<(enabled: boolean) => void>(),
+  setActive: vi.fn<(active: boolean) => void>(),
   fail: vi.fn<(error: unknown) => void>(),
   disarm: vi.fn<() => void>(),
 }));
@@ -69,6 +76,14 @@ vi.mock('./render/utils/fonts', () => ({ loadUiFonts: mocks.loadUiFonts }));
 vi.mock('./platform/orientation', () => ({ lockLandscape: mocks.lockLandscape }));
 vi.mock('./platform/backButton', () => ({ registerBackToExit: mocks.registerBackToExit }));
 vi.mock('./platform/appResume', () => ({ onAppResume: mocks.onAppResume }));
+vi.mock('./platform/appState', () => ({
+  onAppActiveChange: mocks.onAppActiveChange,
+  initialAppActive: mocks.initialAppActive,
+}));
+vi.mock('./platform/audio', () => ({
+  createSoundPort: mocks.createSoundPort,
+  createNullSoundPort: mocks.createNullSoundPort,
+}));
 vi.mock('./platform/purchases', () => ({
   createPurchases: (): object => ({ sync: mocks.sync, buy: vi.fn(), prices: vi.fn() }),
 }));
@@ -106,7 +121,7 @@ beforeEach(async () => {
     getElementById: (id: string): unknown => (id === 'game' ? host : null),
   });
   vi.stubGlobal('navigator', { languages: ['pl-PL', 'en-US'] });
-  vi.stubGlobal('window', { devicePixelRatio: 2.625, screen: { width: 914, height: 412 } });
+  vi.stubGlobal('window', { devicePixelRatio: 2.625, screen: { width: 914, height: 412 }, location: { search: '' } });
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -116,6 +131,10 @@ beforeEach(async () => {
       observe = mocks.observe;
     },
   );
+  const port = { setEnabled: mocks.setEnabled, setActive: mocks.setActive } as unknown as SoundPort;
+  mocks.initialAppActive.mockResolvedValue(true);
+  mocks.createSoundPort.mockReturnValue(port);
+  mocks.createNullSoundPort.mockReturnValue({ ...port, tag: 'null' } as unknown as SoundPort);
   mocks.loadUiFonts.mockResolvedValue();
   mocks.lockLandscape.mockResolvedValue();
   mocks.loadStoredProgress.mockResolvedValue({ progress: stored, status: 'ok' });
@@ -185,6 +204,10 @@ describe('app bootstrap', () => {
     await vi.waitFor(() => {
       expect(mocks.fail).toHaveBeenCalledWith(failure);
     });
+  });
+
+  it('leaves Phaser audio off so only our engine opens an audio context', () => {
+    expect(mocks.createGame).toHaveBeenCalledWith(expect.objectContaining({ audio: { noAudio: true } }));
   });
 
   it('paints the canvas with the theme background', () => {
@@ -377,6 +400,96 @@ describe('settings wiring', () => {
     nav.dispatch({ type: 'toggle', setting: 'vibration' });
     expect(nav.audio()).toEqual({ sound: false, vibration: false });
     expect(mocks.saveSettings.mock.calls).toEqual([[{ vibration: false }]]);
+  });
+
+  it('turns the sound engine on or off from the stored setting at boot', async () => {
+    expect(mocks.setEnabled).toHaveBeenLastCalledWith(true);
+    mocks.load.mockResolvedValue({ sound: false, vibration: true });
+    vi.resetModules();
+    await import('./main');
+    await vi.waitFor(() => {
+      expect(mocks.setEnabled).toHaveBeenLastCalledWith(false);
+    });
+  });
+
+  it('switches the sound engine when the sound switch flips, and only then', () => {
+    const { nav } = wired();
+    mocks.setEnabled.mockClear();
+    nav.dispatch({ type: 'settings' });
+    nav.dispatch({ type: 'toggle', setting: 'vibration' });
+    expect(mocks.setEnabled).not.toHaveBeenCalled();
+    nav.dispatch({ type: 'toggle', setting: 'sound' });
+    expect(mocks.setEnabled.mock.calls).toEqual([[false]]);
+    expect(mocks.saveSettings).toHaveBeenLastCalledWith({ sound: false });
+  });
+
+  it('tells the sound engine when the app goes to the background and comes back', () => {
+    expect(mocks.onAppActiveChange).toHaveBeenCalledTimes(1);
+    mocks.onAppActiveChange.mock.calls[0]?.[0](false);
+    expect(mocks.setActive).toHaveBeenLastCalledWith(false);
+  });
+
+  it('starts the sound engine inactive when the app boots in the background', async () => {
+    mocks.initialAppActive.mockResolvedValue(false);
+    vi.resetModules();
+    await import('./main');
+    await vi.waitFor(() => {
+      expect(mocks.setActive).toHaveBeenLastCalledWith(false);
+    });
+  });
+
+  it('ignores the boot state once the app has already reported a change', async () => {
+    let resolveInitial: (active: boolean) => void = () => undefined;
+    mocks.initialAppActive.mockReturnValue(
+      new Promise<boolean>((resolve) => {
+        resolveInitial = resolve;
+      }),
+    );
+    vi.resetModules();
+    mocks.onAppActiveChange.mockClear();
+    mocks.setActive.mockClear();
+    await import('./main');
+    await vi.waitFor(() => {
+      expect(mocks.onAppActiveChange).toHaveBeenCalled();
+    });
+    mocks.onAppActiveChange.mock.calls[0]?.[0](true);
+    resolveInitial(false);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(mocks.setActive.mock.calls).toEqual([[true]]);
+  });
+
+  it('keeps an e2e build silent unless the page asks for audio', async () => {
+    vi.stubEnv('MODE', 'e2e');
+    vi.resetModules();
+    mocks.createSoundPort.mockClear();
+    await import('./main');
+    await vi.waitFor(() => {
+      expect(mocks.createNullSoundPort).toHaveBeenCalled();
+    });
+    expect(mocks.createSoundPort).not.toHaveBeenCalled();
+    vi.stubGlobal('window', {
+      devicePixelRatio: 2,
+      screen: { width: 914, height: 412 },
+      location: { search: '?audio=1' },
+    });
+    vi.resetModules();
+    await import('./main');
+    await vi.waitFor(() => {
+      expect(mocks.createSoundPort).toHaveBeenCalledTimes(1);
+    });
+    vi.unstubAllEnvs();
+  });
+
+  it('plays sound in a production build', async () => {
+    vi.stubEnv('MODE', 'production');
+    vi.resetModules();
+    mocks.createSoundPort.mockClear();
+    await import('./main');
+    await vi.waitFor(() => {
+      expect(mocks.createSoundPort).toHaveBeenCalledTimes(1);
+    });
+    vi.unstubAllEnvs();
   });
 
   it('hides the switches in a production build', async () => {

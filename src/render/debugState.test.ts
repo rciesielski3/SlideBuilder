@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SkinCatalogue } from '../content/skins';
+import type { SoundPort } from '../platform/audio';
 import type { Purchases } from '../platform/purchases';
+import type { AudioDebug } from './debugState';
 
 const planted = {} as Purchases;
 
@@ -41,5 +43,56 @@ describe('debugCatalogue', () => {
   it('ignores a planted catalogue in a production build', async () => {
     vi.stubGlobal('window', { slideBuilderCatalogue: catalogue });
     expect((await loadWith('production', false)).debugCatalogue()).toBeUndefined();
+  });
+});
+
+describe('audio debugging', () => {
+  const fakePort = (): SoundPort => ({
+    play: vi.fn(),
+    startRide: vi.fn(),
+    setRideSpeed: vi.fn(),
+    stopRide: vi.fn(),
+    setEnabled: vi.fn(),
+    setActive: vi.fn(),
+    status: () => ({ state: 'running', loaded: 15, failed: 0, enabled: true, active: true }),
+  });
+
+  it('plays real sound in every build but e2e, and in e2e only when the page asks', async () => {
+    expect((await loadWith('production', false)).realAudio('')).toBe(true);
+    expect((await loadWith('development', true)).realAudio('')).toBe(true);
+    const e2e = await loadWith('e2e', false);
+    expect(e2e.realAudio('')).toBe(false);
+    expect(e2e.realAudio('?audio=1')).toBe(true);
+    expect(e2e.realAudio('?audio=0')).toBe(false);
+  });
+
+  it('exposes the engine to the page in dev and e2e builds only', async () => {
+    const port = fakePort();
+    const dev: { slideBuilderAudio?: AudioDebug } = {};
+    vi.stubGlobal('window', dev);
+    (await loadWith('e2e', false)).publishAudio(port);
+    dev.slideBuilderAudio?.playSound('tap');
+    dev.slideBuilderAudio?.startRide();
+    dev.slideBuilderAudio?.setRideSpeed(0.5);
+    dev.slideBuilderAudio?.stopRide();
+    expect(dev.slideBuilderAudio?.status().loaded).toBe(15);
+    expect(port.play).toHaveBeenCalledWith('tap');
+    expect(port.startRide).toHaveBeenCalledTimes(1);
+    expect(port.setRideSpeed).toHaveBeenCalledWith(0.5);
+    expect(port.stopRide).toHaveBeenCalledTimes(1);
+
+    const prod: { slideBuilderAudio?: AudioDebug } = {};
+    vi.stubGlobal('window', prod);
+    (await loadWith('production', false)).publishAudio(port);
+    expect(prod.slideBuilderAudio).toBeUndefined();
+  });
+
+  it('ignores a sound name that is not an event', async () => {
+    const port = fakePort();
+    const page: { slideBuilderAudio?: AudioDebug } = {};
+    vi.stubGlobal('window', page);
+    (await loadWith('e2e', false)).publishAudio(port);
+    page.slideBuilderAudio?.playSound('tap-b');
+    expect(port.play).not.toHaveBeenCalled();
   });
 });

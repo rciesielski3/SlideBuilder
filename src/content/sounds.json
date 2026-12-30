@@ -1,0 +1,167 @@
+[
+  {
+    "event": "tap",
+    "file": "tap.mp3",
+    "gainDb": 0,
+    "jitter": 0.04,
+    "loop": false,
+    "source": "gen-sounds.py (own synthesis, no third-party samples)",
+    "author": "Adateo Rafał Ciesielski",
+    "licence": "CC0 1.0",
+    "date": "2026-12-29"
+  },
+  {
+    "event": "place",
+    "file": "place.mp3",
+    "gainDb": 0,
+    "jitter": 0.04,
+    "loop": false,
+    "source": "gen-sounds.py (own synthesis, no third-party samples)",
+    "author": "Adateo Rafał Ciesielski",
+    "licence": "CC0 1.0",
+    "date": "2026-12-29"
+  },
+  {
+    "event": "undo",
+    "file": "undo.mp3",
+    "gainDb": 0,
+    "jitter": 0.04,
+    "loop": false,
+    "source": "gen-sounds.py (own synthesis, no third-party samples)",
+    "author": "Adateo Rafał Ciesielski",
+    "licence": "CC0 1.0",
+    "date": "2026-12-30"
+  },
+  {
+    "event": "trash",
+    "file": "trash.mp3",
+    "gainDb": 0,
+    "jitter": 0.04,
+    "loop": false,
+    "source": "gen-sounds.py (own synthesis, no third-party samples)",
+    "author": "Adateo Rafał Ciesielski",
+    "licence": "CC0 1.0",
+    "date": "2026-12-29"
+  },
+  {
+    "event": "start",
+    "file": "start.mp3",
+    "gainDb": 0,
+    "jitter": 0,
+    "loop": false,
+    "source": "gen-sounds.py (own synthesis, no third-party samples)",
+    "author": "Adateo Rafał Ciesielski",
+    "licence": "CC0 1.0",
+    "date": "2026-12-29"
+  },
+  {
+    "event": "takeoff",
+    "file": "takeoff.mp3",
+    "gainDb": 0,
+    "jitter": 0,
+    "loop": false,
+    "source": "gen-sounds.py (own synthesis, no third-party samples)",
+    "author": "Adateo Rafał Ciesielski",
+    "licence": "CC0 1.0",
+    "date": "2026-12-29"
+  },
+  {
+    "event": "hopland",
+    "file": "hopland.mp3",
+    "gainDb": 0,
+    "jitter": 0,
+    "loop": false,
+    "source": "gen-sounds.py (own synthesis, no third-party samples)",
+    "author": "Adateo Rafał Ciesielski",
+    "licence": "CC0 1.0",
+    "date": "2026-12-29"
+  },
+  {
+    "event": "feet",
+    "file": "feet.mp3",
+    "gainDb": 0,
+    "jitter": 0,
+    "loop": false,
+    "source": "gen-sounds.py (own synthesis, no third-party samples)",
+    "author": "Adateo Rafał Ciesielski",
+    "licence": "CC0 1.0",
+    "date": "2026-12-29"
+  },
+  {
+    "event": "fall",
+    "file": "fall.mp3",
+    "gainDb": 0,
+    "jitter": 0,
+    "loop": false,
+    "source": "gen-sounds.py (own synthesis, no third-party samples)",
+    "author": "Adateo Rafał Ciesielski",
+    "licence": "CC0 1.0",
+    "date": "2026-12-29"
+  },
+  {
+    "event": "star1",
+    "file": "star1.mp3",
+    "gainDb": 0,
+    "jitter": 0,
+    "loop": false,
+    "source": "gen-sounds.py (own synthesis, no third-party samples)",
+    "author": "Adateo Rafał Ciesielski",
+    "licence": "CC0 1.0",
+    "date": "2026-12-29"
+  },
+  {
+    "event": "star2",
+    "file": "star2.mp3",
+    "gainDb": 0,
+    "jitter": 0,
+    "loop": false,
+    "source": "gen-sounds.py (own synthesis, no third-party samples)",
+    "author": "Adateo Rafał Ciesielski",
+    "licence": "CC0 1.0",
+    "date": "2026-12-29"
+  },
+  {
+    "event": "star3",
+    "file": "star3.mp3",
+    "gainDb": 0,
+    "jitter": 0,
+    "loop": false,
+    "source": "gen-sounds.py (own synthesis, no third-party samples)",
+    "author": "Adateo Rafał Ciesielski",
+    "licence": "CC0 1.0",
+    "date": "2026-12-29"
+  },
+  {
+    "event": "reward",
+    "file": "reward.mp3",
+    "gainDb": 0,
+    "jitter": 0,
+    "loop": false,
+    "source": "gen-sounds.py (own synthesis, no third-party samples)",
+    "author": "Adateo Rafał Ciesielski",
+    "licence": "CC0 1.0",
+    "date": "2026-12-29"
+  },
+  {
+    "event": "world",
+    "file": "world.mp3",
+    "gainDb": 0,
+    "jitter": 0,
+    "loop": false,
+    "source": "gen-sounds.py (own synthesis, no third-party samples)",
+    "author": "Adateo Rafał Ciesielski",
+    "licence": "CC0 1.0",
+    "date": "2026-12-29"
+  },
+  {
+    "event": "ride",
+    "file": "ride.wav",
+    "gainDb": 0,
+    "jitter": 0,
+    "loop": true,
+    "source": "gen-sounds.py (own synthesis, no third-party samples)",
+    "author": "Adateo Rafał Ciesielski",
+    "licence": "CC0 1.0",
+    "date": "2026-12-30"
+  }
+]
