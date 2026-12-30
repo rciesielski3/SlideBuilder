@@ -605,8 +605,9 @@ const crashes = new WeakMap<Ragdoll['frames'], Planned>();
 /** Undefined for a pose that is none of the crash's frames. */
 const smoothedPose = (crash: Crash, start: RagdollPose, pose: RagdollPose, drawing: Drawing): Smoothed | undefined => {
   const { from, f, headOutline } = drawing;
-  // rounded, or the same pose reached by other sums would plan the whole crash again
-  const key = [f, ...DRAW_ORDER.flatMap((name) => [from[name].x, from[name].y, from[name].angle])]
+  // Not the places of `from`: the seat sinks by a few dp, so they move with every zoom of the camera, too little to
+  // plan the whole crash anew. Rounded, or the same angles reached by other sums would.
+  const key = [f, ...DRAW_ORDER.map((name) => from[name].angle)]
     .map((value) => value.toFixed(6))
     .concat(headOutline.map((circle) => circle.join(',')))
     .join(' ');

@@ -341,6 +341,36 @@ describe('the arms of a rider in a hat', () => {
     expect(largest / RAD).toBeLessThanOrEqual(52);
   });
 
+  it('are planned once for a crash however the camera zooms, and do not jump while it does', () => {
+    const found = sample.at(-1);
+    if (!found) throw new Error('no back slide');
+    let walks = 0;
+    const frames = [...found.crash.frames];
+    frames.map = <T>(to: (frame: (typeof frames)[number], i: number, all: typeof frames) => T): T[] => {
+      walks++;
+      return Array.from(frames, (frame, i) => to(frame, i, frames));
+    };
+    const crash = { ...found.crash, frames };
+    const worn = {
+      ...found,
+      crash,
+      input: { ...found.input, crash, headOutline: headOutline({ ...DEFAULT_LOOK, head: 'helmet' }) },
+    };
+    partsAt(worn, 0, MIN_PLAYBACK_SCALE);
+    const once = walks;
+    let largest = 0;
+    let before: Parts | undefined;
+    frames.forEach((_, i) => {
+      const parts = partsAt(worn, i, MIN_PLAYBACK_SCALE + ((i * 7) % 33));
+      for (const name of ARMS) {
+        if (before) largest = Math.max(largest, Math.abs(wrap(parts[name].angle - before[name].angle)));
+      }
+      before = parts;
+    });
+    expect(walks).toBe(once);
+    expect(largest / RAD).toBeLessThanOrEqual(52);
+  });
+
   // the plan of a crash is kept between frames, so it has to be made again for whatever changes the drawing
   it('are drawn as if never planned before, after another hat or another size of rider', () => {
     const wearing = (found: Crashed, head: string): Crashed => ({
