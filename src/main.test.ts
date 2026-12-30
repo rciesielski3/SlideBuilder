@@ -332,7 +332,8 @@ describe('app navigation wiring', () => {
         .flatMap((world) => world.levels)
         .map((level) => [level.id, { stars: 3 as const, bestScore: 1, attempts: 1 }]),
     );
-    await ride.save({ ...stored, levels });
+    // the ride scene does not wait for the store before the player can press Go
+    void ride.save({ ...stored, levels });
     ride.onOpenWorld('w3');
     expect(nav.state()).toEqual({ screen: 'levelSelect', worldId: 'w3' });
     expect(mocks.start).toHaveBeenLastCalledWith('menu');

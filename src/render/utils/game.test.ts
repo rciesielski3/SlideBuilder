@@ -499,6 +499,19 @@ describe('the new world window', () => {
     expect(send(next, event, two).windows).toEqual([]);
   });
 
+  it('queues the reward and then both worlds, each behind its own lock', () => {
+    const all = [rewarded, open, third, fourth];
+    let game = shownFirst(all);
+    for (const id of ['cap', 'third', 'fourth']) {
+      expect(windowOf(game)).toBe(id);
+      expect(resultDialog(game)?.active).toBe(true);
+      game = tap(game, 'later', all);
+      expect(resultDialog(game)?.active ?? false).toBe(false);
+      game = tick(game, all);
+    }
+    expect(game.windows).toEqual([]);
+  });
+
   it('asks for its own world on Go, not the one after the current world, and closes every window', () => {
     const game = shownFirst(two);
     const go: FlowEvent = { type: 'tap', button: 'go' };

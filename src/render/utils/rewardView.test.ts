@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { WORLDS } from '../../content/worlds';
 import { freshProgress, type Reward } from '../../core';
 import { setLocale } from '../locale';
+import { menuView } from './menuView';
 import { rewardView } from './rewardView';
 
 const screen = { width: 640, height: 360 };
@@ -64,6 +65,20 @@ describe('the view of a new world', () => {
   it('pictures the world as its card on the map does, in the box of the layout', () => {
     expect(shown()?.picture).toEqual({ rect: shown()?.layout.preview, theme: world.theme, muted: false, rider: true });
     expect(shown()?.layout.buttons.map((b) => b.id)).toEqual(['later', 'go']);
+  });
+
+  it('gives the picture everything but the box of the open card on the world map', () => {
+    const progress = {
+      ...freshProgress(),
+      levels: Object.fromEntries(
+        WORLDS.flatMap((w) => w.levels).map((level) => [level.id, { stars: 3 as const, bestScore: 1, attempts: 1 }]),
+      ),
+    };
+    const card = menuView({ screen: 'worldMap', page: 0 }, WORLDS, progress, screen, safe).base.items.find(
+      (item) => item.id === `world:${world.id}`,
+    );
+    if (!card?.preview) throw new Error('no card of the world on the map');
+    expect(shown()?.picture).toEqual({ ...card.preview, rect: shown()?.layout.preview });
   });
 
   it('words the window in Polish and in English', () => {

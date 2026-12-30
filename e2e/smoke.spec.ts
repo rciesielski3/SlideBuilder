@@ -465,6 +465,37 @@ test.describe('result windows and rewards', () => {
     await expectState(page, { screen: 'build' });
   });
 
+  test('keeps the world window up after a quick second tap on Wear it, with the look saved', async ({ page }) => {
+    await seedProgress(page, Object.fromEntries(levels.slice(0, 7).map((level) => [level.id, 2])), ['skin:cap']);
+    await playLevel(page, 7);
+    await expectRewardDialog(page, 'hoodie');
+    const wear = (await debugState(page))?.buttons.find((b) => b.id === 'wear');
+    if (!wear) throw new Error('no wear button on screen');
+    const at = [wear.x + wear.width / 2, wear.y + wear.height / 2] as const;
+    await page.touchscreen.tap(...at);
+    await page.touchscreen.tap(...at);
+    await expectWorldDialog(page, 'w2');
+    await expectState(page, { scene: 'ride', screen: 'score' });
+    await reopenWorldMap(page);
+    expect((await menuState(page))?.progress.look).toEqual({ top: 'hoodie' });
+  });
+
+  test('brings back neither window after the app closes on the reward window with a world queued', async ({ page }) => {
+    await seedProgress(page, Object.fromEntries(levels.slice(0, 7).map((level) => [level.id, 2])), ['skin:cap']);
+    await playLevel(page, 7);
+    await expectRewardDialog(page, 'hoodie');
+    expect(await worldCard(page, 'w2')).toMatchObject({ look: 'card', tappable: true });
+    expect((await menuState(page))?.progress).toMatchObject({ rewards: ['skin:cap', 'skin:hoodie'], look: {} });
+    await tapMenu(page, 'world:w1');
+    await expectMenu(page, { screen: 'levelSelect', worldId: 'w1' });
+    await tapMenu(page, 'level:7');
+    await expectState(page, { scene: 'ride', screen: 'build', levelId: 'w1-l08' });
+    await finishRide(page, levels[7]?.reference ?? []);
+    await page.waitForTimeout(1200);
+    expect((await debugState(page))?.rewardDialog).toBeUndefined();
+    expect(await worldDialog(page)).toBeUndefined();
+  });
+
   test('does not bring the world window back after the app closes with it open', async ({ page }) => {
     await seedProgress(page, threeStars(FIRST_FIVE), ['skin:cap']);
     await playLevel(page, 5);
@@ -480,7 +511,7 @@ test.describe('result windows and rewards', () => {
     expect(await worldDialog(page)).toBeUndefined();
   });
 
-  test('stopping at 15 stars shows no keeps world 2 locked', async ({ page }) => {
+  test('stopping at 15 stars shows no window and keeps world 2 locked', async ({ page }) => {
     await seedProgress(page, threeStars(['w1-l01', 'w1-l02', 'w1-l03', 'w1-l04']), ['skin:cap']);
     await playLevel(page, 4);
     expect(await worldDialog(page)).toBeUndefined();
