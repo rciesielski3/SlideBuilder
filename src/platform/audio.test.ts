@@ -246,6 +246,58 @@ describe('play', () => {
     expect(ctx.sources[0]?.playbackRate.value).toBe(1);
   });
 
+  it('keeps at most the manifest voices of one event and fades out the oldest for the newest', async () => {
+    const { ctx, port } = await unlocked({ manifest: [entry('tap', { voices: 2 })] });
+    port.play('tap');
+    port.play('tap');
+    port.play('tap');
+    expect(ctx.sources).toHaveLength(3);
+    expect(ctx.sources.map((source) => source.stopped.length)).toEqual([1, 0, 0]);
+    expect(ctx.sources[0]?.stopped[0]).toBeCloseTo(ctx.currentTime + 0.015, 6);
+    expect(ctx.gains[0]?.gain.targets[0]?.target).toBe(0);
+    expect(ctx.gains[0]?.gain.cancelled).toBe(1);
+    expect(ctx.sources[2]?.started).toBe(1);
+    port.play('tap');
+    expect(ctx.sources.map((source) => source.stopped.length)).toEqual([1, 1, 0, 0]);
+  });
+
+  it('allows two voices of an event that names no limit', async () => {
+    const { ctx, port } = await unlocked({ manifest: [entry('tap')] });
+    port.play('tap');
+    port.play('tap');
+    expect(ctx.sources.map((source) => source.stopped.length)).toEqual([0, 0]);
+    port.play('tap');
+    expect(ctx.sources.map((source) => source.stopped.length)).toEqual([1, 0, 0]);
+  });
+
+  it('counts a voice that ended as free and leaves other events alone', async () => {
+    const { ctx, port } = await unlocked({ manifest: [entry('tap', { voices: 1 }), entry('place', { voices: 1 })] });
+    port.play('tap');
+    port.play('place');
+    expect(ctx.sources.map((source) => source.stopped.length)).toEqual([0, 0]);
+    ctx.sources[0]?.onended?.();
+    port.play('tap');
+    expect(ctx.sources.map((source) => source.stopped.length)).toEqual([0, 0, 0]);
+    port.play('tap');
+    expect(ctx.sources.map((source) => source.stopped.length)).toEqual([0, 0, 1, 0]);
+  });
+
+  it('still draws the pitch for a sound that takes the place of an older one', async () => {
+    const { ctx, port } = await unlocked({ manifest: [entry('tap', { voices: 1, jitter: 0.1 })], random: () => 1 });
+    port.play('tap');
+    port.play('tap');
+    expect(ctx.sources[1]?.playbackRate.value).toBeCloseTo(1.1, 6);
+  });
+
+  it('starts voices again after the background silenced them', async () => {
+    const { ctx, port } = await unlocked({ manifest: [entry('tap', { voices: 1 })] });
+    port.play('tap');
+    port.setActive(false);
+    port.setActive(true);
+    port.play('tap');
+    expect(ctx.sources[1]?.stopped).toEqual([]);
+  });
+
   it('plays nothing while disabled and again once enabled', async () => {
     const { ctx, port } = await unlocked();
     port.setEnabled(false);
@@ -477,6 +529,55 @@ describe('background', () => {
     port.setActive(true);
     expect(ctx.resume).toHaveBeenCalledTimes(1);
     expect(ctx.sources).toHaveLength(1);
+  });
+
+  it('resumes again when a quick leave and return found the first resume still in flight', async () => {
+    const { ctx, target, port } = await rig();
+    let settle = (): void => undefined;
+    ctx.resume.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          settle = resolve;
+        }),
+    );
+    target.fire('pointerdown');
+    port.setActive(false);
+    ctx.state = 'suspended';
+    port.setActive(true);
+    expect(ctx.resume).toHaveBeenCalledTimes(1);
+    settle();
+    await settled();
+    expect(ctx.resume).toHaveBeenCalledTimes(2);
+    expect(port.status().state).toBe('running');
+  });
+
+  it('asks for one more resume at most, even when the context never runs', async () => {
+    const { ctx, target, port } = await rig();
+    let settle = (): void => undefined;
+    ctx.resume.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          settle = resolve;
+        }),
+    );
+    target.fire('pointerdown');
+    port.setActive(false);
+    port.setActive(true);
+    settle();
+    await settled();
+    settle();
+    await settled();
+    expect(ctx.resume).toHaveBeenCalledTimes(2);
+  });
+
+  it('plays the first tap after a return on a context that is still resuming', async () => {
+    const { ctx, target, port } = await rig();
+    ctx.resume.mockImplementation(() => new Promise<void>(() => undefined));
+    target.fire('pointerdown');
+    port.setActive(false);
+    port.setActive(true);
+    port.play('tap');
+    expect(ctx.sources[0]?.started).toBe(1);
   });
 
   it('does not resume on return while disabled', async () => {
