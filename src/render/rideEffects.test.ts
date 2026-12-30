@@ -353,6 +353,37 @@ describe('RideEffects', () => {
     }
   });
 
+  it.each([
+    ['a fall off the slide', FLEW],
+    ['a fall past the finish', FELL_AT_FINISH],
+  ])('keeps the closing word and the impact word of %s inside the area', (_name, run) => {
+    baked.textWidth = 700;
+    const { ride, crash } = run;
+    if (!crash) throw new Error('expected a fall');
+    const bounds = { left: 44, top: 60, right: 524, bottom: 300 };
+    const { effects, sprites } = setup();
+    const seen = new Set<number>();
+    for (const [x, y] of [
+      [0, 0],
+      [900, 900],
+    ] as const) {
+      for (let since = 0; since <= crash.crashEnd; since += 0.02) {
+        const at = { ...view, toScreen: (): { x: number; y: number } => ({ x, y }) };
+        effects.update({ ...frame(ride, ride.time + since, false, crash), bounds, view: at });
+        for (const slot of [CUES + 1, CUES + 2]) {
+          if (!sprites[slot]?.visible) continue;
+          seen.add(slot);
+          const box = covered(sprites[slot]);
+          expect(box.left).toBeGreaterThanOrEqual(bounds.left - 1e-6);
+          expect(box.right).toBeLessThanOrEqual(bounds.right + 1e-6);
+          expect(box.top).toBeGreaterThanOrEqual(bounds.top - 1e-6);
+          expect(box.bottom).toBeLessThanOrEqual(bounds.bottom + 1e-6);
+        }
+      }
+    }
+    expect([...seen].sort((a, b) => a - b)).toEqual([CUES + 1, CUES + 2]);
+  });
+
   it('puts the hop cue above the landing point of the rider', () => {
     const { effects, sprites } = setup();
     const { landing } = hopPath(hopped, hop);

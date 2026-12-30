@@ -3,6 +3,8 @@ import {
   buildTrack,
   levelContext,
   playbackAt,
+  RIDER_JOINTS,
+  RIDER_SEAT,
   simulateRagdoll,
   simulateRide,
   type PieceKind,
@@ -177,6 +179,52 @@ describe('the arms in a crash', () => {
         }
       }
     }
+  });
+
+  it('stay on the shoulder joint of the torso, once what the ride left has died out', () => {
+    const joint = RIDER_JOINTS.find(({ part }) => part === 'arm');
+    if (!joint) throw new Error('no shoulder joint');
+    const { x: seatX, y: seatY, angle: seatAngle } = RIDER_SEAT.torso;
+    const inAxes = (x: number, y: number, angle: number): [number, number] => [
+      x * Math.cos(angle) + y * Math.sin(angle),
+      y * Math.cos(angle) - x * Math.sin(angle),
+    ];
+    const [jointX, jointY] = inAxes(joint.anchor.x - seatX, joint.anchor.y - seatY, seatAngle);
+    const f = riderRadius(SCALE) / SCALE;
+    let off = 0;
+    for (const { parts, crash } of shown) {
+      parts.forEach((frame, i) => {
+        if ((crash.frames[i]?.t ?? 0) < 1.5) return;
+        for (const name of ARMS) {
+          const { x, y, angle } = frame[name];
+          const [atX, atY] = inAxes(
+            x - Math.sin(angle) * 0.17 * f - frame.torso.x,
+            y + Math.cos(angle) * 0.17 * f - frame.torso.y,
+            frame.torso.angle,
+          );
+          off = Math.max(off, Math.hypot(atX / f - jointX, atY / f - jointY));
+        }
+      });
+    }
+    expect(off).toBeLessThanOrEqual(1e-5);
+  });
+
+  it('do not shake back and forth', () => {
+    let reversals = 0;
+    for (const { parts } of shown) {
+      for (const name of ARMS) {
+        let last = 0;
+        parts.forEach((now, i) => {
+          const before = parts[i - 1];
+          if (!before) return;
+          const step = wrap(bendOf(now, name) - bendOf(before, name));
+          if (step * last < 0 && Math.min(Math.abs(step), Math.abs(last)) > 5 * RAD) reversals++;
+          last = step;
+        });
+      }
+    }
+    // a real knock turns an arm round now and then; a shake would do it thousands of times
+    expect(reversals).toBeLessThanOrEqual(5);
   });
 
   it('are drawn the same however the playback jumps back', () => {
