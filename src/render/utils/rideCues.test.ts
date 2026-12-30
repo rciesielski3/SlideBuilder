@@ -78,6 +78,14 @@ describe('rideCues on recorded rides', () => {
     expect((fall?.t ?? 0) - ride.time).toBeGreaterThan(0.2);
   });
 
+  it('never puts the fall after the end of the crash, even when the touch comes later', () => {
+    const { ride, crash, nodes } = run('flewOff');
+    if (!crash) throw new Error('expected a ragdoll');
+    const early = { ...crash, crashEnd: 0.1 };
+    expect(impactOf(early)?.t ?? 0).toBeGreaterThan(0.1);
+    expect(rideCues(ride, early, nodes).at(-1)).toEqual({ t: ride.time + 0.1, event: 'fall' });
+  });
+
   it('leaves the fall out until the ragdoll is known and gives the same cues for the same ride', () => {
     const { ride, crash, nodes } = run('flewOffAfterHop');
     expect(rideCues(ride, undefined, nodes).map((cue) => cue.event)).toEqual(['takeoff', 'hopland']);
