@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_LOOK,
   groundYOf,
@@ -21,6 +21,9 @@ import { lowGravityContext } from '../testFixtures';
 import { prepareRide } from './prepareRide';
 import { DRAW_ORDER, figureAt, rideMotion, riderRadius, STANDING_UNIT, type Figure } from './riderPose';
 import { MAX_BUILD_SCALE, MIN_PLAYBACK_SCALE } from './view';
+
+// the sweeps over whole flights take several seconds, and much longer beside the other suites on a busy machine
+vi.setConfig({ testTimeout: 60_000 });
 
 const SCALES = [MIN_PLAYBACK_SCALE, MAX_BUILD_SCALE];
 const RATES = [60, 120];
@@ -511,7 +514,7 @@ const shortFlights = (): readonly DraftRun[] => {
 };
 
 describe('the far shoe after a short flight', () => {
-  it('does not slide back where it used to, in the second world', () => {
+  it('does not slide back on a low drop in the second world', () => {
     const [world] = WORLDS.filter(({ id }) => id === 'w2');
     const level = world?.levels.find(({ id }) => id === 'w2-l01');
     if (!world || !level) throw new Error('no w2-l01');
@@ -522,17 +525,17 @@ describe('the far shoe after a short flight', () => {
     expect(soleRise).toBeLessThanOrEqual(0.5);
   });
 
-  it('does not slide back on any short track of any world', () => {
+  it('does not slide back on any track of up to four pieces, in any world', () => {
     const runs = shortFlights();
     expect(runs.length).toBeGreaterThan(100);
     const { worst, soleRise } = turnsBack(runs);
     expect(worst.get('farShoe')?.back).toBeLessThanOrEqual(LIMITS.farShoe.back);
     expect(soleRise).toBeLessThanOrEqual(0.5);
-  }, 60_000);
+  });
 });
 
 describe('the soles after a long flight', () => {
-  it('hang where they used to, not sunk as after a short one', () => {
+  it('stay up where they met the ground, not sunk as after a short one', () => {
     const [world] = WORLDS.filter(({ id }) => id === 'w4');
     const level = world?.levels.find(({ id }) => id === 'w4-l03');
     if (!world || !level) throw new Error('no w4-l03');

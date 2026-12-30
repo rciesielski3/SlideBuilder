@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   buildTrack,
   DEFAULT_LOOK,
@@ -49,6 +49,9 @@ import {
   MIN_PLAYBACK_SCALE,
   playbackCamera,
 } from './view';
+
+// the sweeps over whole flights take several seconds, and much longer beside the other suites on a busy machine
+vi.setConfig({ testTimeout: 60_000 });
 
 const cameraFocusOf = (playback: Playback): Point => cameraFocus()(playback);
 

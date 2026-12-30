@@ -53,7 +53,9 @@ const SETTLE_TIME = 1 / 60;
 const ARM_HALF = 0.17;
 // the last stretch of the flight in which the rider gets to their feet; the longer, the less any part moves against it
 const RISE_TIME = 0.4;
-// soles that have met the ground early go on down by this share of the rider's fall, in flights shorter than this
+// Soles that have met the ground early go on down by this share of the rider's fall, in flights shorter than this.
+// With a share of 0.1 the near shoe of the shortest flights all but stops; flights of about 0.5 s need the sink too,
+// and longer ones are left as they looked.
 const HELD_SINK = 0.15;
 const HELD_SINK_AIRTIME = 0.6;
 const LEG_RAISE = 0.08;
@@ -497,7 +499,8 @@ const landingFigure = (
   let soles = lerp(Math.max(groundY, seatedSoles), at.y, k);
   if (seatedSoles < groundY) {
     // On a low drop the legs meet the ground early, and the way from the ground to the rider would first lead up.
-    // So from there the soles never go back up. A short flight would show them standing still, so there they sink.
+    // So from there the soles are held down, lifting no more than their last bit of clearance needs. A short flight would
+    // show them standing still, so there they sink.
     const reach = at.y - seatedSoles;
     const met = Math.min(1, Math.max(0, (from - reach - groundY) / (from - to)));
     const held = reach * met - (airtime < HELD_SINK_AIRTIME ? HELD_SINK : 0) * (from - to) * Math.max(0, k - met);
