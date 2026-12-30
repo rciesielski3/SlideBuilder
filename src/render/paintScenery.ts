@@ -1,15 +1,17 @@
 import type {
   BarrierKind,
+  CeilingKind,
   CloudKind,
   FloorKind,
   HorizonKind,
+  LodeKind,
   PropKind,
   Theme,
   TreeKind,
   TreeSpot,
 } from '../content/themes';
 import type { Paint } from './paintBackdrop';
-import { PALETTE } from './theme';
+import { CAVE, css, PALETTE } from './theme';
 import { disc, fill, GOLDEN, TAU } from './utils/canvas';
 import { mix } from './utils/colour';
 
@@ -43,6 +45,7 @@ export const CLOUD_SHAPES: Readonly<Record<CloudKind, Shape>> = {
     ellipse(ctx, x, y, 46 * s, 7 * s);
     ellipse(ctx, x + 26 * s, y - 7 * s, 26 * s, 6 * s);
   },
+  none: () => undefined,
 };
 
 const paintHills =
@@ -209,6 +212,144 @@ const paintBank =
     bank(ctx, colour, width, height, shape);
   };
 
+/**
+ * One seamless tile of rounded rock: a smooth edge through control points spread evenly across the tile, at `ys`,
+ * closed along `base`.
+ */
+const rock = (ctx: CanvasRenderingContext2D, width: number, ys: readonly number[], base: number): void => {
+  const step = width / ys.length;
+  const y = (i: number): number => ys[(i + ys.length) % ys.length] ?? 0;
+  const mid = (i: number): number => (y(i - 1) + y(i)) / 2;
+  ctx.beginPath();
+  ctx.moveTo(-step, base);
+  ctx.lineTo(-step, mid(-1));
+  for (let i = -1; i <= ys.length; i += 1) ctx.quadraticCurveTo((i + 0.5) * step, y(i), (i + 1) * step, mid(i + 1));
+  ctx.lineTo(width + step, base);
+  ctx.closePath();
+};
+
+// heights of the rocks in dp above the horizon
+const CAVE_ROCKS = {
+  far: [132, 112, 140, 108, 126, 104, 136, 116],
+  near: [56, 34, 50, 30, 58, 36, 44],
+  boulders: [32, 20, 30, 18, 34, 22, 28, 18],
+} as const;
+
+const paintRock =
+  (colour: number, width: number, height: number, rises: readonly number[]): Paint =>
+  (ctx) => {
+    fill(ctx, colour);
+    rock(
+      ctx,
+      width,
+      rises.map((rise) => height - rise),
+      height,
+    );
+    ctx.fill();
+  };
+
+// shards of one cluster: offset, height, half width and tilt in radians
+const SHARDS = [
+  [-9, 18, 5, -0.42],
+  [10, 15, 4, 0.49],
+  [0, 25, 6, 0],
+] as const;
+
+/** Calls `draw` for each shard of a cluster standing on (x, y), with `at` turning its own coordinates into the canvas'. */
+const eachShard = (
+  x: number,
+  y: number,
+  shards: readonly (readonly [number, number, number, number])[],
+  draw: (at: (px: number, py: number) => Point, h: number, w: number) => void,
+): void => {
+  for (const [dx, h, w, tilt] of shards) {
+    const at = (px: number, py: number): Point => [
+      x + dx + px * Math.cos(tilt) - py * Math.sin(tilt),
+      y + px * Math.sin(tilt) + py * Math.cos(tilt),
+    ];
+    draw(at, h, w);
+  }
+};
+
+// a find is only a tint of the ground it lies in, so that it reads as rock and not as something to collect
+const LODE_TINT = { crystal: 0.3, crystalShine: 0.25, ore: 0.35, oreShine: 0.3 } as const;
+const tinted = (theme: Theme, part: keyof typeof LODE_TINT): number => mix(theme.ground, CAVE[part], LODE_TINT[part]);
+
+const crystal = (ctx: CanvasRenderingContext2D, theme: Theme, x: number, y: number, s: number): void => {
+  const shards = SHARDS.map(([dx, h, w, tilt]) => [dx * s, h * s, w * s, tilt] as const);
+  eachShard(x, y, shards, (at, h, w) => {
+    fill(ctx, tinted(theme, 'crystal'));
+    polygon(ctx, [at(-w, 0), at(-w, w - h), at(0, -h), at(w, w - h), at(w, 0)]);
+    fill(ctx, tinted(theme, 'crystalShine'));
+    polygon(ctx, [at(-w / 2, -3 * s), at(-w / 2, w - h), at(0, w - h), at(0, -3 * s)]);
+  });
+};
+
+// taller and sharper than the finds in the ground: the boulders hide their feet, and a blunt tip alone reads as a roof
+const WALL_SHARDS = [
+  [-9, 30, 4.5, -0.5],
+  [9, 27, 4, 0.55],
+  [0, 40, 5.5, 0.12],
+] as const;
+
+// dim clusters on the back wall: across one tile as a share of its width, and the height of their feet above the horizon
+const WALL_CRYSTALS: readonly (readonly [number, number])[] = [
+  [0.09, 9],
+  [0.3, 7],
+  [0.52, 9],
+  [0.71, 6],
+  [0.9, 8],
+];
+// close enough to the wall that the flag still reads over them
+const WALL_CRYSTAL = { tint: 0.18, shade: 0.09 } as const;
+
+const LUMPS = [
+  [0, 0, 9],
+  [13, 4, 7],
+  [-10, 6, 6],
+] as const;
+
+const lumps = (ctx: CanvasRenderingContext2D, theme: Theme, x: number, y: number, s: number): void => {
+  for (const [dx, dy, r] of LUMPS) {
+    fill(ctx, tinted(theme, 'ore'));
+    disc(ctx, x + dx * s, y + dy * s, r * s);
+    fill(ctx, tinted(theme, 'oreShine'));
+    disc(ctx, x + (dx - 2) * s, y + (dy - 3) * s, 2 * s);
+  }
+};
+
+// across one tile of the lode: where as a share of its width, how deep in dp (a crystal's foot, an ore's middle), size.
+// The build screen shows no more than a narrow strip of ground above the piece bar, so none may lie below it
+const LODE_FINDS = [
+  { paint: crystal, at: 0.05, depth: 14, size: 0.55 },
+  { paint: lumps, at: 0.24, depth: 11.5, size: 0.6 },
+  { paint: lumps, at: 0.6, depth: 6.5, size: 0.55 },
+  { paint: crystal, at: 0.73, depth: 17.5, size: 0.6 },
+] as const;
+
+export const LODES: Readonly<Record<LodeKind, (theme: Theme, width: number) => Paint>> = {
+  crystals: (theme, width) => (ctx) => {
+    for (const { paint, at, depth, size } of LODE_FINDS) paint(ctx, theme, at * width, depth, size);
+  },
+};
+
+// the lit edge and the shaded rock of a cave, the same on its roof and its floor
+const rimColour = (theme: Theme): number => mix(theme.hills, PALETTE.surface, 0.35);
+const shadeColour = (theme: Theme): number => mix(theme.ground, PALETTE.ink, 0.45);
+
+/** The roof of a cave: dull rock only, because the goals and buttons of the top row lie over it. */
+export const CEILINGS: Readonly<Record<CeilingKind, (theme: Theme, width: number, height: number) => Paint>> = {
+  rock: (theme, width, height) => (ctx) => {
+    const deep = [20, 40, 24, 34, 18, 42, 28, 36, 22].map((y) => (y * height) / 44);
+    fill(ctx, shadeColour(theme));
+    rock(ctx, width, deep, -4);
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = css(rimColour(theme));
+    ctx.stroke();
+  },
+};
+
 type Band = (theme: Theme, width: number, height: number) => Paint;
 
 interface Horizon {
@@ -241,7 +382,32 @@ export const HORIZONS: Readonly<Record<HorizonKind, Horizon>> = {
     far: (theme, width, height) => paintBank(mix(PALETTE.surface, theme.sky, 0.55), width, height, BANKS.far),
     near: (theme, width, height) => paintBank(mix(PALETTE.surface, theme.sky, 0.3), width, height, BANKS.near),
   },
+  cavern: {
+    far: (theme, width, height) => paintRock(theme.hills, width, height, CAVE_ROCKS.far),
+    // the crystals stand on this wall: on the far one it would hide any that stay low enough for the top row of the HUD
+    near: (theme, width, height) => (ctx) => {
+      const wall = mix(theme.hills, theme.ground, 0.6);
+      paintRock(wall, width, height, CAVE_ROCKS.near)(ctx);
+      const body = mix(wall, CAVE.crystal, WALL_CRYSTAL.tint);
+      const shade = mix(wall, CAVE.crystal, WALL_CRYSTAL.shade);
+      for (const [at, rise] of WALL_CRYSTALS) {
+        eachShard(at * width, height - rise, WALL_SHARDS, (to, h, w) => {
+          fill(ctx, body);
+          polygon(ctx, [to(-w, 0), to(-w, 2 * w - h), to(0, -h), to(w, 2 * w - h), to(w, 0)]);
+          fill(ctx, shade);
+          polygon(ctx, [to(0, 0), to(0, -h), to(w, 2 * w - h), to(w, 0)]);
+        });
+      }
+    },
+  },
 };
+
+// stones of the floor across one tile of the stage: centre, drop under the horizon and radius
+const STONES: readonly (readonly [number, number, number])[] = [
+  [6, 26, 9],
+  [30, 42, 13],
+  [52, 24, 7],
+];
 
 // across one tile of the stage: where a puff sits and its radius; their feet stay above the plain ground drawn below
 const FLOOR_PUFFS: readonly (readonly [number, number])[] = [
@@ -259,6 +425,16 @@ export const FLOORS: Readonly<Record<FloorKind, Floor>> = {
     fill(ctx, mix(theme.ground, theme.sky, 0.4));
     for (const [x, r] of FLOOR_PUFFS) {
       for (const dx of [-width, 0, width]) disc(ctx, x + dx, horizon + FLOOR_PUFF_DROP, r);
+    }
+  },
+  rock: (ctx, theme, width, height, horizon) => {
+    fill(ctx, theme.ground);
+    ctx.fillRect(0, horizon, width, height - horizon);
+    fill(ctx, rimColour(theme));
+    ctx.fillRect(0, horizon + 1.5, width, 2.5);
+    fill(ctx, shadeColour(theme));
+    for (const [x, drop, r] of STONES) {
+      for (const dx of [-width, 0, width]) disc(ctx, x + dx, horizon + drop, r);
     }
   },
 };
@@ -386,6 +562,9 @@ export const BARRIERS: Readonly<Record<BarrierKind, Barrier>> = {
   },
   cloudbank: (ctx, _theme, width, height) => {
     bank(ctx, PALETTE.surface, width, height, BANKS.fence);
+  },
+  boulders: (ctx, theme, width, height) => {
+    paintRock(mix(theme.ground, PALETTE.ink, 0.3), width, height, CAVE_ROCKS.boulders)(ctx);
   },
 };
 

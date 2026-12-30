@@ -182,7 +182,15 @@ describe('high clouds', () => {
     expect(new Set(shapeCalls('flat').map(([name]) => name))).toEqual(new Set(['ellipse']));
   });
 
-  it.each(Object.keys(themesJson))('have a paint for theme %s that differs from the low clouds', (id) => {
+  const cloudy = Object.keys(themesJson).filter((id) => themeOf(id).clouds !== 'none');
+
+  it('leave the sky of a theme without clouds empty, low and high', () => {
+    for (const plane of PLANES.filter(({ id }) => id === 'clouds' || id === 'highClouds')) {
+      expect(record(paintPlane(themeWith('none'), plane)).filter(([name]) => name !== 'fill')).toEqual([]);
+    }
+  });
+
+  it.each(cloudy)('have a paint for theme %s that differs from the low clouds', (id) => {
     const theme = themeOf(id);
     const low = PLANES.find((p) => p.id === 'clouds');
     expect(record(paintPlane(theme, spec))).not.toEqual(low ? record(paintPlane(theme, low)) : []);

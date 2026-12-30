@@ -3,9 +3,9 @@ import { themeOf, type Theme } from '../content/themes';
 import themesJson from '../content/themes.json';
 import { buildTrack, groundYOf, offsetRight, TRACK_START, type PieceKind, type TrackNode } from '../core';
 import { drawButtons, drawCountPill, type TrackColours } from './drawHud';
-import { paintPlane, paintSkyArch, paintTower, paintTrackBack, paintTrackFront, type Paint } from './paintBackdrop';
+import { paintPlane, paintSkyArch, paintTower, paintTrackBack, paintTrackFront } from './paintBackdrop';
 import { HORIZONS } from './paintScenery';
-import { recordCalls } from './testFixtures';
+import { paintCalls as calls, recordCalls, type PaintCall as Call } from './testFixtures';
 import { PALETTE } from './theme';
 import { faded } from './ui/face';
 import { hudLayout } from './utils/layout';
@@ -24,32 +24,6 @@ vi.mock('phaser', () => ({
   },
 }));
 
-interface Call {
-  readonly name: string;
-  readonly args: readonly number[];
-  readonly fill: unknown;
-  readonly stroke: unknown;
-  readonly width: number;
-  readonly cap: string;
-  readonly alpha: number;
-}
-
-const calls = (paint: Paint): Call[] => {
-  const out: Call[] = [];
-  const state = { fillStyle: '', strokeStyle: '', lineWidth: 1, lineCap: 'butt', globalAlpha: 1 };
-  const ctx = new Proxy(state, {
-    get:
-      (_t, name: string) =>
-      (...args: number[]): { addColorStop: () => void } => {
-        const { fillStyle: fill, strokeStyle: stroke, lineWidth: width, lineCap: cap, globalAlpha: alpha } = state;
-        out.push({ name, args, fill, stroke, width, cap, alpha });
-        return { addColorStop: (): void => undefined };
-      },
-  });
-  paint(ctx as unknown as CanvasRenderingContext2D);
-  return out;
-};
-
 const only = (list: readonly Call[], name: string): Call[] => list.filter((c) => c.name === name);
 
 const striped = themeOf('rainbow');
@@ -66,6 +40,10 @@ const OPTIONAL = [
   'handrail',
   'floor',
   'skyArch',
+  'ceiling',
+  'lode',
+  'rail',
+  'glow',
 ] as const;
 
 const PIECES_LAID: readonly PieceKind[] = ['curve-down', 'bump', 'curve-down', 'straight', 'curve-up'];

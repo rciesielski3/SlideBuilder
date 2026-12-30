@@ -1,6 +1,8 @@
 import { groundYOf } from '../core';
 import type { Theme } from '../content/themes';
 import {
+  paintCeiling,
+  paintLode,
   paintPlane,
   paintProps,
   paintSkyArch,
@@ -14,7 +16,7 @@ import { HORIZONS, paintReflection } from './paintScenery';
 import { paintFigure } from './riderArt';
 import { css, PALETTE } from './theme';
 import { greyscale } from './utils/colour';
-import { archFrame, PLANES, planeTop, sunCentre } from './utils/planes';
+import { archFrame, CEILING, LODE, PLANES, planeTop, sunCentre } from './utils/planes';
 import { deckFigure, riderRadius } from './utils/riderPose';
 import { SHOWCASE_NODES, SHOWCASE_PIECES } from './utils/showcase';
 import { propsCorner, supportOf } from './utils/stageProps';
@@ -56,7 +58,8 @@ export const paintPreview =
     roundedClip(ctx, size, CORNER);
     const k = size.width / VIRTUAL_WIDTH;
     const screen = { width: VIRTUAL_WIDTH, height: size.height / k };
-    const horizon = screen.height - GROUND_BAND;
+    // finds in the ground need a band deep enough to show them whole
+    const horizon = screen.height - (theme.lode ? LODE.dropDp + LODE.heightDp : GROUND_BAND);
     ctx.save();
     ctx.scale(k, k);
     ctx.fillStyle = css(theme.sky);
@@ -73,7 +76,7 @@ export const paintPreview =
           const { centre } = archFrame(skyArch, theme.stripes?.length ?? 0);
           at(ctx, sun.x - centre.x, sun.y + skyArch.below - centre.y, 1, paintSkyArch(theme));
         }
-        at(ctx, sun.x - sunSize / 2, sun.y - sunSize / 2, 1, paintSun(theme, sunSize));
+        if (!theme.ceiling) at(ctx, sun.x - sunSize / 2, sun.y - sunSize / 2, 1, paintSun(theme, sunSize));
       }
       if (spec.id === 'fence' && reflection) {
         const y = horizon - reflection.aboveDp - reflection.height / 2;
@@ -86,6 +89,18 @@ export const paintPreview =
     const groundTop = stage ? planeTop(stage, horizon) + stage.heightDp : horizon;
     ctx.fillStyle = css(theme.ground);
     ctx.fillRect(0, groundTop, screen.width, screen.height - groundTop);
+
+    if (theme.ceiling) {
+      for (let x = 0; x < screen.width; x += CEILING.periodDp) {
+        at(ctx, x, 0, 1, paintCeiling(theme, CEILING.periodDp, CEILING.heightDp));
+      }
+    }
+
+    if (theme.lode) {
+      for (let x = 0; x < screen.width; x += LODE.periodDp) {
+        at(ctx, x, horizon + LODE.dropDp, 1, paintLode(theme, LODE.periodDp));
+      }
+    }
 
     const nodes = SHOWCASE_NODES;
     const [start] = nodes;

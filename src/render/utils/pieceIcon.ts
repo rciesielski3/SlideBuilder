@@ -23,3 +23,34 @@ export const offsetLine = (points: readonly Point[], distance: number): Point[] 
     const length = Math.hypot(to.x - from.x, to.y - from.y) || 1;
     return { x: p.x - ((to.y - from.y) / length) * distance, y: p.y + ((to.x - from.x) / length) * distance };
   });
+
+/** `pitch` apart, `width` wide and reaching `depth` down from the piece, with `ink` of outline round each. */
+export interface Ties {
+  readonly pitch: number;
+  readonly width: number;
+  readonly depth: number;
+  readonly ink: number;
+}
+
+/**
+ * The sleepers of a piece icon stand upright, evenly spaced across it, so that a bend cannot make them cross.
+ * The piece must run rightwards.
+ */
+export const tiesOf = (
+  points: readonly Point[],
+  { pitch, width, depth, ink }: Ties,
+): { readonly x: number; readonly y: number; readonly width: number; readonly height: number }[] => {
+  const first = points[0]?.x ?? 0;
+  const span = (points.at(-1)?.x ?? 0) - first - width - ink * 2;
+  const count = Math.floor(span / pitch) + 1;
+  const start = first + ink + (span - (count - 1) * pitch) / 2;
+  return Array.from({ length: Math.max(0, count) }, (_, i) => {
+    const x = start + i * pitch;
+    const centre = x + width / 2;
+    const after = points.findIndex((p) => p.x >= centre);
+    const b = points[after < 1 ? 1 : after];
+    const a = points[(after < 1 ? 1 : after) - 1];
+    const y = a && b ? a.y + ((b.y - a.y) * (centre - a.x)) / (b.x - a.x) : 0;
+    return { x, y, width, height: depth };
+  });
+};

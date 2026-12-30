@@ -1,8 +1,9 @@
 import type { HandrailKind, Theme } from '../content/themes';
-import { CLOUD_SHAPES, FLOORS, HORIZONS, paintFence } from './paintScenery';
+import { CEILINGS, CLOUD_SHAPES, FLOORS, HORIZONS, LODES, paintFence } from './paintScenery';
 import { css, jointColour, PALETTE } from './theme';
 import { disc, fill, GOLDEN } from './utils/canvas';
 import { mix } from './utils/colour';
+import { glowStrength } from './utils/glow';
 import { offsetRight, type Point, type TrackNode } from '../core';
 import {
   FLAG_HEIGHT_M,
@@ -14,6 +15,7 @@ import {
   type Support,
 } from './utils/stageProps';
 import { TOWER, TOWER_OUTLINE_DP, TOWER_REF_SCALE, type TowerBox } from './utils/tower';
+import { RAIL, sleepersOf } from './utils/rail';
 import { FAR_WALL_DP, SUPPORT_WIDTH_DP, type TrackBox } from './utils/trackLayer';
 import { TRACK_WIDTH_PX, trackStroke } from './utils/trackStroke';
 import { ARCH_END, archFrame, type PlaneId, type PlaneSpec } from './utils/planes';
@@ -33,6 +35,8 @@ const HAZE_DP = 220;
 export const paintClouds =
   (theme: Theme, width: number, height: number): Paint =>
   (ctx) => {
+    // a sky without clouds has no haze either: it would pale the dark of a cave towards white
+    if (theme.clouds === 'none') return;
     const haze = ctx.createLinearGradient(0, height - HAZE_DP, 0, height);
     haze.addColorStop(0, css(theme.sky));
     haze.addColorStop(1, css(mix(theme.sky, PALETTE.surface, 0.5)));
@@ -89,6 +93,35 @@ export const paintSun =
     disc(ctx, c, c, c);
     ctx.globalAlpha = 1;
     disc(ctx, c, c, c * 0.62);
+  };
+
+const GLOW_STOPS = 8;
+
+/** A round fade of `colour` filling a square of `size`, `peak` opaque in its middle. */
+export const paintGlow =
+  (colour: number, peak: number, size: number): Paint =>
+  (ctx) => {
+    const c = size / 2;
+    const glow = ctx.createRadialGradient(c, c, 0, c, c, c);
+    for (let i = 0; i <= GLOW_STOPS; i += 1) {
+      const r = i / GLOW_STOPS;
+      const alpha = Math.round(peak * glowStrength(r) * 255);
+      glow.addColorStop(r, `${css(colour)}${alpha.toString(16).padStart(2, '0')}`);
+    }
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, size, size);
+  };
+
+export const paintCeiling =
+  (theme: Theme, width: number, height: number): Paint =>
+  (ctx) => {
+    if (theme.ceiling) CEILINGS[theme.ceiling](theme, width, height)(ctx);
+  };
+
+export const paintLode =
+  (theme: Theme, width: number): Paint =>
+  (ctx) => {
+    if (theme.lode) LODES[theme.lode](theme, width)(ctx);
   };
 
 const ARCH_CLOUD_SCALE = 1.35;
@@ -289,20 +322,55 @@ const trackContext = (ctx: CanvasRenderingContext2D, box: TrackBox, scale: numbe
   return (p) => ({ x: (p.x - box.left) * scale, y: (box.top - p.y) * scale });
 };
 
-/** Painted in dp at the view scale: the support and the darker far wall, behind the rider. */
+// the buffer at the end of a rail, dp from its last node along the rail and down
+const BUFFER = {
+  post: { x: -4, y: -13, width: 9, height: 22, radius: 3 },
+  mark: { x: -3, y: -7, width: 7, height: 5 },
+};
+
+// behind the rider, who therefore never looks as if passing through it
+const paintBuffer = (ctx: CanvasRenderingContext2D, colour: number, end: TrackNode, at: ToImage): void => {
+  const { x, y } = at(end);
+  const { post, mark } = BUFFER;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(-end.heading);
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = css(PALETTE.ink);
+  ctx.beginPath();
+  ctx.roundRect(post.x, post.y, post.width, post.height, post.radius);
+  fill(ctx, colour);
+  ctx.fill();
+  ctx.stroke();
+  fill(ctx, PALETTE.surface);
+  ctx.fillRect(mark.x, mark.y, mark.width, mark.height);
+  ctx.restore();
+};
+
+// the post under a rail starts inside it, lower on a slope, where its uphill corner would otherwise show above
+const railSupportDrop = (heading: number): number =>
+  3 + (SUPPORT_WIDTH_DP / 2) * Math.min(2, Math.abs(Math.tan(heading)));
+
+/** Painted in dp at the view scale, behind the rider: the support, and the darker far wall or the buffer of a rail. */
 export const paintTrackBack =
   (theme: Theme, nodes: readonly TrackNode[], support: Support | undefined, box: TrackBox, scale: number): Paint =>
   (ctx) => {
     const at = trackContext(ctx, box, scale);
     if (support) {
       const x = at({ x: support.x, y: support.top }).x - SUPPORT_WIDTH_DP / 2;
-      const top = at({ x: 0, y: support.top }).y;
+      const lowest = theme.rail && nodes.find((n) => n.x === support.x && n.y === support.top);
+      const top = at({ x: 0, y: support.top }).y + (lowest ? railSupportDrop(lowest.heading) : 0);
       const bottom = at({ x: 0, y: support.bottom }).y;
       ctx.lineWidth = TOWER_OUTLINE_DP;
       ctx.strokeStyle = css(PALETTE.ink);
       fill(ctx, theme.post);
       ctx.fillRect(x, top, SUPPORT_WIDTH_DP, bottom - top);
       ctx.strokeRect(x, top, SUPPORT_WIDTH_DP, bottom - top);
+    }
+    if (theme.rail) {
+      const end = nodes.at(-1);
+      if (end && nodes.length > 1) paintBuffer(ctx, theme.rail.buffer, end, at);
+      return;
     }
     const hung = trackStroke(nodes, scale);
     strokePath(ctx, hung, TRACK_WIDTH_PX + TOWER_OUTLINE_DP * 2, PALETTE.ink, at, FAR_WALL_DP);
@@ -312,11 +380,46 @@ export const paintTrackBack =
 // neighbouring stripes overlap by this much, or the sky shows through the seam
 const STRIPE_OVERLAP_DP = 0.35;
 
-/** The near wall with its sheen or stripes and its joints, in front of the rider. */
+/** One rail whose top is the ride line, over its sleepers: nothing of it stands above that line. */
+const paintRail = (
+  ctx: CanvasRenderingContext2D,
+  theme: Theme,
+  sleeper: number,
+  nodes: readonly TrackNode[],
+  scale: number,
+  at: ToImage,
+): void => {
+  const { width, spots } = sleepersOf(nodes.map(at), scale);
+  ctx.lineCap = 'butt';
+  for (const { from, to, out } of spots) {
+    for (const [line, colour, extra] of [
+      [width + RAIL.sleeperInk * 2, PALETTE.ink, RAIL.sleeperInk],
+      [width, sleeper, 0],
+    ] as const) {
+      ctx.lineWidth = line;
+      ctx.strokeStyle = css(colour);
+      ctx.beginPath();
+      ctx.moveTo(from.x - out.x * extra, from.y - out.y * extra);
+      ctx.lineTo(to.x + out.x * extra, to.y + out.y * extra);
+      ctx.stroke();
+    }
+  }
+  ctx.lineCap = 'round';
+  // both strokes share the middle line, half the outlined width under the ride line
+  const hung = trackStroke(nodes, scale, RAIL.width);
+  strokePath(ctx, hung, RAIL.width, PALETTE.ink, at);
+  strokePath(ctx, hung, RAIL.core, theme.slide, at);
+};
+
+/** The near wall with its sheen or stripes and its joints, or the rail, in front of the rider. */
 export const paintTrackFront =
   (theme: Theme, nodes: readonly TrackNode[], joints: readonly TrackNode[], box: TrackBox, scale: number): Paint =>
   (ctx) => {
     const at = trackContext(ctx, box, scale);
+    if (theme.rail) {
+      paintRail(ctx, theme, theme.rail.sleeper, nodes, scale, at);
+      return;
+    }
     const wall = theme.trackWidth ?? TRACK_WIDTH_PX;
     const hung = trackStroke(nodes, scale, wall);
     strokePath(ctx, hung, wall + TOWER_OUTLINE_DP * 2, PALETTE.ink, at);

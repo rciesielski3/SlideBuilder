@@ -28,6 +28,13 @@ export const PLANES: readonly PlaneSpec[] = [
   { id: 'stage', factor: 1, periodDp: 64, heightDp: 76, aboveDp: 14, quality: 1 },
 ];
 
+/** The roof of a cave hangs from the top of the screen and drifts as slowly as the far rock. */
+// `tuckDp` hides its top edge, where a repeated tile bleeds its transparent bottom row in
+export const CEILING = { periodDp: 640, heightDp: 44, tuckDp: 2, factor: 0.12, quality: 0.75 } as const;
+
+/** The strip of finds in the ground: its top lies `dropDp` under the horizon and it is locked to the world. */
+export const LODE = { periodDp: 720, heightDp: 34, dropDp: 5, factor: 1, quality: 1 } as const;
+
 /** Where the sun stands across the screen, as a share of its width. */
 const SUN_X = 0.78;
 const SUN_KNEE_DP = 40;

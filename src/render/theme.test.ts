@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { contrast } from './testFixtures';
 import { css, PALETTE, textStyle } from './theme';
 
 // the colours of the things a rider can wear stay with their drawings in lookArt/
@@ -92,19 +93,6 @@ describe('theme', () => {
     expect(top).toBe(bottom);
   });
 });
-
-const luminance = (colour: number): number => {
-  const channel = (shift: number): number => {
-    const value = ((colour >> shift) & 0xff) / 255;
-    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-  };
-  return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0);
-};
-
-const contrast = (a: number, b: number): number => {
-  const [hi = 0, lo = 0] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-  return (hi + 0.05) / (lo + 0.05);
-};
 
 describe('text contrast', () => {
   it.each([

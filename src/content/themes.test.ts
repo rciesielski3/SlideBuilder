@@ -146,6 +146,39 @@ describe('themes', () => {
     expect(() => parseTheme('t', { ...valid, ...look, ...patch })).toThrow('theme t');
   });
 
+  const roofed = {
+    ceiling: 'rock',
+    lode: 'crystals',
+    floor: 'rock',
+    horizon: 'cavern',
+    barrier: 'boulders',
+    clouds: 'none',
+    rail: { sleeper: '#c98a4b', buffer: '#e0392f' },
+  };
+
+  it('reads a roof and a rail', () => {
+    expect(parseTheme('t', { ...valid, ...roofed })).toMatchObject({
+      ceiling: 'rock',
+      clouds: 'none',
+      rail: { sleeper: 0xc98a4b, buffer: 0xe0392f },
+    });
+    expect(parseTheme('t', { ...valid, ...roofed, glow: 0.34 }).glow).toBe(0.34);
+  });
+
+  it.each([
+    { ceiling: 'glass' },
+    { lode: 'gold' },
+    { rail: 'wood' },
+    { rail: { sleeper: '#c98a4b' } },
+    { rail: { sleeper: 'brown', buffer: '#e0392f' } },
+    { glow: 0 },
+    { glow: 2 },
+    { glow: '0.3' },
+    { stripes: ['#e8322f'] },
+  ])('rejects the roofed look %j', (patch) => {
+    expect(() => parseTheme('t', { ...valid, ...roofed, ...patch })).toThrow('theme t');
+  });
+
   it('accepts a sun centred on its anchor line', () => {
     expect(parseTheme('t', { ...valid, sunAt: { ...valid.sunAt, offset: 0 } }).sunAt.offset).toBe(0);
   });

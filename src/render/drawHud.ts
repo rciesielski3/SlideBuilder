@@ -21,7 +21,7 @@ import {
   type Shape,
 } from './utils/iconShapes';
 import type { Button, CardLayout, ConfirmLayout, GoalPill, HudLayout, Rect, ResultRowLayout } from './utils/layout';
-import { offsetLine, pieceIcon } from './utils/pieceIcon';
+import { offsetLine, pieceIcon, tiesOf, type Ties } from './utils/pieceIcon';
 import type { Size } from './utils/view';
 
 const ICON_SIZE = 48;
@@ -38,7 +38,7 @@ const FILLS: Partial<Record<ButtonId, number>> = {
   cancel: PALETTE.go,
 };
 
-export type TrackColours = Pick<Theme, 'slide' | 'stripes' | 'joint'>;
+export type TrackColours = Pick<Theme, 'slide' | 'stripes' | 'joint' | 'rail'>;
 
 export const DEFAULT_TRACK: TrackColours = { slide: PALETTE.track };
 
@@ -60,15 +60,29 @@ const PIECE_OUTLINE = 12;
 const PIECE_WIDTH = 7.5;
 const PIECE_SHEEN = { width: 1.8, lift: 1.6, mix: 0.5 };
 
-// `size` is the box of the drawing; the rest is for a striped track: its width and the radius of a connector
+// `size` is the box of the drawing; `striped` and `dot` are for a striped track, its width and the radius of a
+// connector; `rail` is for a rail: its outlined and light widths and its ties
 interface PieceSize {
   readonly size: number;
   readonly striped: number;
   readonly dot: number;
+  readonly rail: { readonly width: number; readonly core: number; readonly lift: number; readonly ties: Ties };
 }
 
-const BUTTON_PIECE: PieceSize = { size: ICON_SIZE, striped: 10, dot: 5 };
-const COUNT_PIECE: PieceSize = { size: 26, striped: 8, dot: 3.6 };
+const BUTTON_PIECE: PieceSize = {
+  size: ICON_SIZE,
+  striped: 10,
+  dot: 5,
+  rail: { width: 8, core: 4, lift: 2, ties: { pitch: 10.5, width: 4, depth: 8, ink: 1.5 } },
+};
+const COUNT_PIECE: PieceSize = {
+  size: 26,
+  striped: 8,
+  dot: 3.6,
+  rail: { width: 6, core: 2.8, lift: 1.5, ties: { pitch: 7, width: 2.5, depth: 6, ink: 1 } },
+};
+// the light rail of the track would be lost on a white button
+const ICON_RAIL_SHADE = 0.14;
 const STRIPED = { outline: 4, overlap: 0.3, dotOutline: 2 } as const;
 
 // a disabled piece is blended into the bar like the button behind it, because its outline would show through a translucent line
@@ -78,12 +92,23 @@ const drawPiece = (
   { x, y }: Point,
   track: TrackColours,
   dimmed: boolean,
-  { size, striped, dot }: PieceSize = BUTTON_PIECE,
+  { size, striped, dot, rail }: PieceSize = BUTTON_PIECE,
 ): void => {
   const at = pieceIcon(kind, size).map((p) => ({ x: x + p.x - size / 2, y: y + p.y - size / 2 }));
   const points = vectors(at);
   const tone = (c: number): number => (dimmed ? faded(c) : c);
   const { slide, stripes } = track;
+  if (track.rail) {
+    const { ink } = rail.ties;
+    for (const tie of tiesOf(at, rail.ties)) {
+      gfx.fillStyle(tone(PALETTE.ink), 1).fillRect(tie.x - ink, tie.y, tie.width + ink * 2, tie.height + ink);
+      gfx.fillStyle(tone(track.rail.sleeper), 1).fillRect(tie.x, tie.y, tie.width, tie.height);
+    }
+    const line = vectors(at.map((p) => ({ x: p.x, y: p.y - rail.lift })));
+    gfx.lineStyle(rail.width, tone(PALETTE.ink), 1).strokePoints(line);
+    gfx.lineStyle(rail.core, tone(mix(slide, PALETTE.ink, ICON_RAIL_SHADE)), 1).strokePoints(line);
+    return;
+  }
   if (!stripes) {
     gfx.lineStyle(PIECE_OUTLINE, tone(PALETTE.ink), 1).strokePoints(points);
     gfx.lineStyle(PIECE_WIDTH, tone(slide), 1).strokePoints(points);

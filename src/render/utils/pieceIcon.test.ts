@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PIECES, type PieceKind } from '../../core';
-import { offsetLine, pieceIcon } from './pieceIcon';
+import { offsetLine, pieceIcon, tiesOf } from './pieceIcon';
 
 const SIZE = 48;
 
@@ -45,5 +45,31 @@ describe('offsetLine', () => {
     ];
     expect(offsetLine(eastward, 2).map((p) => p.y)).toEqual([2, 2]);
     expect(offsetLine(eastward, -2).map((p) => p.y)).toEqual([-2, -2]);
+  });
+});
+
+describe('tiesOf', () => {
+  const TIES = { pitch: 10.5, width: 4, depth: 8, ink: 1.5 };
+
+  it.each(['straight', 'curve-down', 'curve-up', 'bump'] as const)(
+    'stands upright ties under a %s icon, clear of each other and inside it',
+    (kind) => {
+      const points = pieceIcon(kind, 48);
+      const ties = tiesOf(points, TIES);
+      expect(ties.length).toBeGreaterThanOrEqual(3);
+      ties.forEach((tie, i) => {
+        expect(tie.x - TIES.ink).toBeGreaterThanOrEqual((points[0]?.x ?? 0) - 1e-9);
+        expect(tie.x + tie.width + TIES.ink).toBeLessThanOrEqual((points.at(-1)?.x ?? 0) + 1e-9);
+        const before = ties[i - 1];
+        if (before) expect(tie.x - TIES.ink - (before.x + before.width + TIES.ink)).toBeGreaterThan(1);
+      });
+    },
+  );
+
+  it('hangs each tie from the line of the piece at its middle', () => {
+    for (const { x, y, width } of tiesOf(pieceIcon('straight', 48), TIES)) {
+      expect(y).toBeCloseTo(24);
+      expect(x + width / 2).toBeGreaterThan(0);
+    }
   });
 });
