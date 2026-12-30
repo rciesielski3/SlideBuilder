@@ -79,7 +79,7 @@ const ARM_PUSH_LIMIT = (40 * Math.PI) / 180;
 // more than any step, so that the planned side leaves the limit of the shoulder only when both do
 const OUT_OF_REACH = 100;
 // frames on each side of a crossing that cannot wait for the arm to be clear of the ground
-const ARM_CROSSING = 4;
+const ARM_CROSSING = 2;
 const NECK_HEIGHT = RIDER_SHAPES.torso.kind === 'box' ? RIDER_SHAPES.torso.height / 2 : 0;
 const NECK_TO_HEAD = RIDER_SHAPES.head.kind === 'circle' ? RIDER_SHAPES.head.radius : 0;
 // the helmet and its outline reach this far above the head's centre

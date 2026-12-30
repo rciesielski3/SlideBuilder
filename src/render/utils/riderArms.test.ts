@@ -26,6 +26,7 @@ import {
   type Parts,
   type RideFigure,
 } from './riderPose';
+import { MIN_PLAYBACK_SCALE } from './view';
 
 // the sweeps over every crash take much longer beside the other suites on a busy machine
 vi.setConfig({ testTimeout: 60_000 });
@@ -35,8 +36,9 @@ const SCALE = 30;
 const SCALES = [10, SCALE, 80];
 const CRASHES_PER_WORLD = 15;
 const BACK_LIMIT = 40 * RAD;
-// a flailing arm turns fast on an impact; a flip to the other side of the body is half a turn
-const STEP_LIMIT = 40 * RAD;
+// a flailing arm turns fast on an impact, over 50 degrees a frame on some tracks; a flip to the other side of the
+// body is half a turn
+const STEP_LIMIT = 75 * RAD;
 const BLEND_RATE = 9;
 const BACK_SLIDE: readonly PieceKind[] = [
   'bump',
@@ -286,7 +288,7 @@ describe('the arms and the ground', () => {
   // an arm that has to cross from one side of straight down to the other while it is down cannot do it above ground
   it('go into the ground only for the moment it takes to cross to the other side', () => {
     const lowest = lowestSpot();
-    for (const scale of SCALES) {
+    for (const scale of [...SCALES, MIN_PLAYBACK_SCALE]) {
       let dips = 0;
       let longest = 0;
       let deepest = 0;
@@ -306,10 +308,12 @@ describe('the arms and the ground', () => {
           }
         });
       }
-      expect(longest, `frames under at ${String(scale)}`).toBeLessThanOrEqual(8);
-      // in rider radii: under 8 dp on the smallest rider
-      expect(deepest, `depth at ${String(scale)}`).toBeLessThanOrEqual(0.18);
-      expect(dips, `dips at ${String(scale)}`).toBeLessThanOrEqual(20);
+      expect(longest, `frames under at ${String(scale)}`).toBeLessThanOrEqual(4);
+      // in rider radii: 7.1 dp on the smallest rider
+      expect(deepest, `depth at ${String(scale)}`).toBeLessThanOrEqual(0.17);
+      expect(dips, `dips at ${String(scale)}`).toBeLessThanOrEqual(19);
+      // the smallest rider a ride is played at, where the arm is already clearer of the ground
+      if (scale === MIN_PLAYBACK_SCALE) expect(deepest * riderRadius(scale)).toBeLessThanOrEqual(6.8);
     }
   });
 });
