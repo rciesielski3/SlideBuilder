@@ -64,11 +64,24 @@ class FakeContext {
   sources: FakeSource[] = [];
   gains: FakeGain[] = [];
   filters: FakeFilter[] = [];
-  resume = vi.fn(() => Promise.resolve());
+  stateListeners: (() => void)[] = [];
+  resume = vi.fn(() => {
+    this.state = 'running';
+    return Promise.resolve();
+  });
   suspend = vi.fn(() => Promise.resolve());
   decodeAudioData = vi.fn((data: ArrayBuffer): Promise<AudioBuffer> =>
     Promise.resolve({ tag: data.byteLength } as never),
   );
+  addEventListener(_type: string, listener: () => void): void {
+    this.stateListeners.push(listener);
+  }
+  changeState(state: string): void {
+    this.state = state;
+    this.stateListeners.forEach((listener) => {
+      listener();
+    });
+  }
   createBufferSource(): SourceLike {
     const source = new FakeSource();
     this.sources.push(source);
@@ -329,11 +342,69 @@ describe('unavailable audio', () => {
 });
 
 describe('unlocking', () => {
-  it('resumes the context on the first gesture only, then stops listening', async () => {
+  it('resumes the context on the first gesture, then stops listening once it is running', async () => {
     const { ctx, target } = await rig();
     expect(ctx.resume).not.toHaveBeenCalled();
     target.fire('touchend');
     expect(ctx.resume).toHaveBeenCalledTimes(1);
+    expect(target.listeners.size).toBe(2);
+    await settled();
+    expect(target.listeners.size).toBe(0);
+  });
+
+  it('keeps listening when the resume resolves but the context is not running', async () => {
+    const { ctx, target } = await rig();
+    ctx.resume.mockImplementation(() => Promise.resolve());
+    target.fire('pointerdown');
+    await settled();
+    expect(target.listeners.size).toBe(2);
+  });
+
+  it('retries on the next gesture after a rejected resume', async () => {
+    const { ctx, target, port } = await rig();
+    ctx.resume.mockRejectedValueOnce(new Error('blocked'));
+    target.fire('pointerdown');
+    await settled();
+    expect(target.listeners.size).toBe(2);
+    target.fire('touchend');
+    await settled();
+    expect(ctx.resume).toHaveBeenCalledTimes(2);
+    expect(target.listeners.size).toBe(0);
+    expect(port.status().state).toBe('running');
+  });
+
+  it('runs only one resume at a time', async () => {
+    const { ctx, target } = await rig();
+    ctx.resume.mockImplementation(() => new Promise<void>(() => undefined));
+    target.fire('pointerdown');
+    target.fire('touchend');
+    expect(ctx.resume).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['interrupted', 'suspended'])('listens for a gesture again when the context turns %s', async (state) => {
+    const { ctx, target } = await unlocked();
+    await settled();
+    expect(target.listeners.size).toBe(0);
+    ctx.changeState(state);
+    expect(target.listeners.size).toBe(2);
+    target.fire('pointerdown');
+    await settled();
+    expect(ctx.resume).toHaveBeenCalledTimes(2);
+    expect(target.listeners.size).toBe(0);
+  });
+
+  it('does not listen again when the suspend was ours', async () => {
+    const { ctx, target, port } = await unlocked();
+    await settled();
+    port.setActive(false);
+    ctx.changeState('suspended');
+    expect(target.listeners.size).toBe(0);
+  });
+
+  it('does not listen again for a state change before any gesture', async () => {
+    const { ctx, target } = await rig();
+    target.listeners.clear();
+    ctx.changeState('interrupted');
     expect(target.listeners.size).toBe(0);
   });
 
@@ -374,6 +445,7 @@ describe('background', () => {
 
   it('resumes on return without restarting the ride', async () => {
     const { ctx, port } = await unlocked();
+    await settled();
     port.startRide();
     port.setActive(false);
     ctx.resume.mockClear();

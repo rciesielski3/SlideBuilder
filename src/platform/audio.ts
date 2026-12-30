@@ -68,6 +68,7 @@ export interface ContextLike {
   decodeAudioData(data: ArrayBuffer): Promise<AudioBuffer>;
   resume(): Promise<void>;
   suspend(): Promise<void>;
+  addEventListener?(type: 'statechange', listener: () => void): void;
 }
 export interface GestureTarget {
   addEventListener(type: string, listener: () => void, options: { capture: boolean }): void;
@@ -202,17 +203,44 @@ export const createSoundPort = (deps: AudioDeps = {}): SoundPort => {
     current.source.stop(now + RIDE_FADE_OUT_S);
   };
 
-  const resumeIfWanted = (): void => {
-    if (unlocked && audible()) settle(context.resume());
-  };
-
   const target = deps.gestureTarget ?? (typeof document === 'undefined' ? undefined : document);
-  const unlock = guarded((): void => {
-    unlocked = true;
+  let armed = false;
+  let resuming = false;
+  const arm = (): void => {
+    if (armed) return;
+    armed = true;
+    for (const type of GESTURES) target?.addEventListener(type, unlock, { capture: true });
+  };
+  const disarm = (): void => {
+    armed = false;
     for (const type of GESTURES) target?.removeEventListener(type, unlock, { capture: true });
-    resumeIfWanted();
+  };
+  const resumeIfWanted = (): void => {
+    if (!unlocked || !audible() || resuming) return;
+    resuming = true;
+    void new Promise<void>((resolve) => {
+      resolve(context.resume());
+    })
+      .then(() => {
+        if (context.state === 'running') disarm();
+      })
+      .catch(() => {
+        warn('sound failed');
+      })
+      .finally(() => {
+        resuming = false;
+      });
+  };
+  function unlock(): void {
+    guarded((): void => {
+      unlocked = true;
+      resumeIfWanted();
+    })();
+  }
+  arm();
+  context.addEventListener?.('statechange', () => {
+    if (unlocked && audible() && (context.state === 'suspended' || context.state === 'interrupted')) arm();
   });
-  for (const type of GESTURES) target?.addEventListener(type, unlock, { capture: true });
 
   return {
     play: guarded((event) => {
