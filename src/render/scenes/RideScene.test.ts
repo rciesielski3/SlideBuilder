@@ -1512,17 +1512,17 @@ describe('RideScene sounds', () => {
     scene.update(0, 600);
     tap(scene, 'levels');
     expect(onExitLevel).toHaveBeenCalledTimes(2);
-    expect(play.mock.calls.map(([event]) => event as string)).toEqual(['place', 'start']);
+    expect(play.mock.calls.map(([event]) => event as string)).toEqual(['place', 'start', 'feet', 'star1']);
   });
 
-  it('is silent for the tap that skips the ride and taps once for Build on the result', () => {
+  it('plays the outcome and the stars once for the tap that skips the ride and taps once for Build on the result', () => {
     const play = vi.fn();
     const scene = start({ play });
     tap(scene, 'straight', 'ride');
     skip(scene);
     scene.update(0, 600);
     tap(scene, 'build');
-    expect(play.mock.calls.map(([event]) => event as string)).toEqual(['place', 'start', 'tap']);
+    expect(play.mock.calls.map(([event]) => event as string)).toEqual(['place', 'start', 'feet', 'star1', 'tap']);
   });
 
   it('plays nothing on its own when no sound port is given', () => {
@@ -1530,6 +1530,139 @@ describe('RideScene sounds', () => {
     expect(() => {
       tap(scene, 'straight', 'ride');
     }).not.toThrow();
+  });
+});
+
+describe('RideScene ride sounds', () => {
+  const rig = (): { log: string[]; deps: Partial<SceneDeps> } => {
+    const log: string[] = [];
+    return {
+      log,
+      deps: {
+        play: (event): void => {
+          log.push(event);
+        },
+        rideLoop: {
+          startRide: (): void => {
+            log.push('loop:start');
+          },
+          setRideSpeed: (): void => undefined,
+          stopRide: (): void => {
+            log.push('loop:stop');
+          },
+        },
+      },
+    };
+  };
+  const settle = async (): Promise<void> => {
+    for (let i = 0; i < 3; i += 1) await Promise.resolve();
+  };
+  const screenNow = (): string | undefined => publishState.mock.lastCall?.[0].screen;
+  const ridden = (scene: FakeScene, limit = 600): void => {
+    for (let i = 0; i < limit && screenNow() === 'playing'; i += 1) scene.update(0, 50);
+  };
+
+  it('rides a landing with the loop around the cues and the stars after the feet', () => {
+    const { log, deps } = rig();
+    const scene = start(deps);
+    tap(scene, 'straight', 'ride');
+    ridden(scene);
+    expect(log).toEqual(['place', 'start', 'loop:start', 'loop:stop', 'feet', 'star1']);
+  });
+
+  it('plays one fall for a crash, none of it again in the slow-motion replay, and no loop in it', async () => {
+    const { log, deps } = rig();
+    const scene = start(deps);
+    tap(scene, ...FELL_PIECES, 'ride');
+    await settle();
+    ridden(scene);
+    expect(screenNow()).toBe('score');
+    expect(log.filter((e) => e === 'fall')).toHaveLength(1);
+    expect(log.filter((e) => e === 'loop:start')).toHaveLength(1);
+    expect(log.filter((e) => e === 'loop:stop')).toHaveLength(1);
+    expect(log.indexOf('loop:stop')).toBeLessThan(log.indexOf('fall'));
+  });
+
+  it('plays a crash with no stars without a single star', async () => {
+    const { log, deps } = rig();
+    const scene = start(deps);
+    tap(scene, ...CRASH_PIECES, 'ride');
+    await settle();
+    ridden(scene);
+    expect(log).toContain('fall');
+    expect(log.filter((e) => /^star\d/.test(e))).toEqual([]);
+  });
+
+  it('skips to the outcome and the stars once, with no hop cue and the loop stopped', async () => {
+    const { log, deps } = rig();
+    const scene = start(deps);
+    tap(scene, ...FELL_PIECES, 'ride');
+    await settle();
+    scene.update(0, 100);
+    skip(scene);
+    for (let i = 0; i < 20; i += 1) frame(scene);
+    expect(log.slice(0, 4)).toEqual(['place', 'place', 'place', 'place']);
+    expect(log.filter((e) => e === 'takeoff' || e === 'hopland')).toEqual([]);
+    expect(log.filter((e) => e === 'fall')).toHaveLength(1);
+    expect(log.filter((e) => e === 'loop:stop')).toHaveLength(1);
+  });
+
+  describe('every way out of the ride stops the loop', () => {
+    const ways: [string, (scene: FakeScene) => void][] = [
+      [
+        'the skip tap',
+        (scene): void => {
+          skip(scene);
+        },
+      ],
+      ['Android back', (scene): void => void scene.handleBack()],
+      [
+        'the end of the ride',
+        (scene): void => {
+          ridden(scene);
+        },
+      ],
+      [
+        'the shutdown of the scene',
+        (scene): void => {
+          scene.events.emit('shutdown');
+        },
+      ],
+      [
+        'the destruction of the scene',
+        (scene): void => {
+          scene.events.emit('destroy');
+        },
+      ],
+    ];
+
+    it.each(ways)('stops it on %s', (_name, leave) => {
+      const { log, deps } = rig();
+      const scene = start(deps);
+      tap(scene, 'straight', 'ride');
+      frame(scene);
+      expect(log).toContain('loop:start');
+      leave(scene);
+      expect(log.filter((e) => e === 'loop:start')).toHaveLength(1);
+      expect(log.filter((e) => e === 'loop:stop')).toHaveLength(1);
+      scene.events.emit('shutdown');
+      expect(log.filter((e) => e === 'loop:stop')).toHaveLength(1);
+    });
+
+    it('does not leave a destroy listener behind after a shutdown', () => {
+      const { deps } = rig();
+      const scene = start(deps);
+      scene.events.emit('shutdown');
+      expect(scene.events.listenerCount('destroy')).toBe(0);
+    });
+  });
+
+  it('plays nothing of the ride when the reduced motion setting is on, unlike the effects', () => {
+    const { log, deps } = rig();
+    const scene = start({ ...deps, reducedMotion: () => true });
+    tap(scene, 'straight', 'ride');
+    ridden(scene);
+    expect(log).toEqual(['place', 'start', 'loop:start', 'loop:stop', 'feet', 'star1']);
   });
 });
 
@@ -1557,6 +1690,16 @@ describe('RideScene reward window', () => {
     frames(scene, 40);
     return scene;
   };
+  it('plays reward once when the window opens and not again while it is answered', () => {
+    const play = vi.fn();
+    const scene = opened({ play });
+    frames(scene, 40);
+    expect(play.mock.calls.filter(([event]) => event === 'reward')).toHaveLength(1);
+    answer(scene, 'later');
+    frames(scene, 5);
+    expect(play.mock.calls.filter(([event]) => event === 'reward')).toHaveLength(1);
+  });
+
   const answerable = (deps: Partial<SceneDeps> = {}): FakeScene => {
     const scene = opened(deps);
     frames(scene, 40);

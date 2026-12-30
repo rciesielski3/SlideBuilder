@@ -1,0 +1,301 @@
+import { describe, expect, it } from 'vitest';
+import { WORLDS } from '../content/worlds';
+import { freshProgress, type DraftRun, type Reward, type WorldDef } from '../core';
+import { RideSounds } from './rideSounds';
+import { RECORDED, recordedRun } from './testFixtures';
+import { REWARD_LOCK, reduceGame, startLevel, type GameState } from './utils/game';
+import { SCORE_DWELL } from './utils/flow';
+
+const cap: Reward = { kind: 'skin', id: 'cap', when: 'complete' };
+const world = (id: string): WorldDef => {
+  const found = WORLDS.find((w) => w.id === id);
+  if (!found) throw new Error(`no world ${id}`);
+  return found;
+};
+
+const base = (): GameState => {
+  const game = startLevel(WORLDS, { worldId: 'w1', levelIndex: 3 }, freshProgress());
+  if (!game) throw new Error('no level');
+  return game;
+};
+
+const playing = (run: DraftRun, elapsed: number): GameState => {
+  const game = base();
+  return { ...game, flow: { screen: 'playing', session: game.flow.session, draft: game.flow.draft, run, elapsed } };
+};
+
+const scored = (run: DraftRun, shown = 0, extra: Partial<GameState> = {}): GameState => {
+  const game = reduceGame(playing(run, 0), { type: 'tap' }, WORLDS);
+  if (game.flow.screen !== 'score') throw new Error('expected the result');
+  return { ...game, flow: { ...game.flow, shown }, prompt: undefined, newRewards: [], unlockedWorlds: [], ...extra };
+};
+
+const rig = (): {
+  sounds: RideSounds;
+  log: string[];
+  count: (what: string) => number;
+} => {
+  const log: string[] = [];
+  const sounds = new RideSounds(
+    (event): void => {
+      log.push(event);
+    },
+    {
+      startRide: (): void => {
+        log.push('loop:start');
+      },
+      setRideSpeed: (): void => undefined,
+      stopRide: (): void => {
+        log.push('loop:stop');
+      },
+    },
+  );
+  return { sounds, log, count: (what) => log.filter((entry) => entry === what).length };
+};
+
+const ride = (name: keyof typeof RECORDED): DraftRun => recordedRun(...RECORDED[name]);
+
+const stepsTo = (sounds: RideSounds, run: DraftRun, to: number, dt = 1 / 60): number => {
+  let at = 0;
+  while (at < to) {
+    at = Math.min(to, at + dt);
+    sounds.update(playing(run, at));
+  }
+  return at;
+};
+
+describe('RideSounds cues', () => {
+  it('plays takeoff, hopland and feet once each in order, stopping the loop before the feet', () => {
+    const { sounds, log } = rig();
+    const run = ride('hopAndFeet');
+    stepsTo(sounds, run, run.ride.time + 0.6);
+    expect(log).toEqual(['loop:start', 'takeoff', 'hopland', 'loop:stop', 'feet', 'star1', 'star2', 'star3']);
+  });
+
+  it('plays the stars of a landing with the lighting of the goal pills, one every quarter second from the finish', () => {
+    const { sounds, log } = rig();
+    const run = ride('hopAndFeet');
+    stepsTo(sounds, run, run.ride.time + 0.01);
+    expect(log.filter((e) => e.startsWith('star'))).toEqual(['star1']);
+    stepsTo(sounds, run, run.ride.time + 0.3);
+    expect(log.filter((e) => e.startsWith('star'))).toEqual(['star1', 'star2']);
+  });
+
+  it('plays every cue once, in order, when a frame skips the whole ride', () => {
+    const { sounds, log } = rig();
+    const run = ride('twoHopsAndFeet');
+    sounds.update(playing(run, run.ride.time + 5));
+    sounds.update(playing(run, run.ride.time + 5.1));
+    expect(log.filter((e) => !e.startsWith('star'))).toEqual(['takeoff', 'hopland', 'takeoff', 'hopland', 'feet']);
+    expect(log.filter((e) => e.startsWith('star'))).toHaveLength(3);
+  });
+
+  it('plays the cues of a skipped frame between two ticks without losing a hop', () => {
+    const { sounds, log } = rig();
+    const run = ride('twoHopsAndFeet');
+    const [first] = run.ride.hops;
+    sounds.update(playing(run, (first?.takeoffT ?? 0) - 0.01));
+    sounds.update(playing(run, run.ride.time - 0.01));
+    expect(log).toEqual(['loop:start', 'takeoff', 'hopland', 'takeoff', 'hopland']);
+  });
+
+  it('is silent for a ride that stalls: no cue, no stars, loop stopped', () => {
+    const { sounds, log } = rig();
+    const run = ride('stalled');
+    stepsTo(sounds, run, run.ride.time + 0.1);
+    sounds.update(scored(run, 0.6));
+    expect(log).toEqual(['loop:start', 'loop:stop']);
+  });
+});
+
+describe('RideSounds fall', () => {
+  it('waits for the ragdoll, plays the fall at the first touch of the ground and stays silent through the replay', () => {
+    const { sounds, log, count } = rig();
+    const run = ride('fellWithHopAndStars');
+    const { crash } = run;
+    if (!crash) throw new Error('expected a ragdoll');
+    const pending = { ...run, crash: undefined };
+    stepsTo(sounds, pending, run.ride.time);
+    expect(log).toEqual(['loop:start', 'takeoff', 'hopland', 'loop:stop']);
+    sounds.update(playing(run, run.ride.time));
+    expect(count('fall')).toBe(0);
+    sounds.update(playing(run, run.ride.time + crash.crashEnd + 0.5));
+    expect(count('fall')).toBe(1);
+    for (let at = 0; at < 3; at += 0.1) sounds.update(playing(run, run.ride.time + crash.crashEnd + at));
+    expect(log.filter((e) => e !== 'star1')).toEqual(['loop:start', 'takeoff', 'hopland', 'loop:stop', 'fall']);
+    expect(count('loop:start')).toBe(1);
+    expect(count('loop:stop')).toBe(1);
+  });
+
+  it('holds the stars of a fall that earned some until the result, after the fall', () => {
+    const { sounds, log } = rig();
+    const run = ride('fellWithHopAndStars');
+    sounds.update(playing(run, run.ride.time + 9));
+    expect(log.filter((e) => e.startsWith('star'))).toEqual([]);
+    sounds.update(scored(run, 0));
+    sounds.update(scored(run, 0.3));
+    sounds.update(scored(run, 0.6));
+    expect(log.slice(-4)).toEqual(['fall', 'star1', 'star2', 'star3']);
+    expect(log.filter((e) => e === 'fall')).toHaveLength(1);
+  });
+
+  it('plays no star for a crash with no stars', () => {
+    const { sounds, log } = rig();
+    const run = ride('flewOff');
+    sounds.update(playing(run, run.ride.time + 9));
+    sounds.update(scored(run, 0.6));
+    expect(log.filter((e) => e.startsWith('star'))).toEqual([]);
+    expect(log).toContain('fall');
+  });
+
+  it('plays the fall when the ragdoll never comes and the result shows', () => {
+    const { sounds, log } = rig();
+    const run = { ...ride('flewOff'), crash: undefined };
+    stepsTo(sounds, run, run.ride.time);
+    sounds.update(scored(run, 0.1));
+    expect(log.filter((e) => e === 'fall')).toHaveLength(1);
+  });
+});
+
+describe('RideSounds skip', () => {
+  it('drops the hops it never reached, plays the outcome once and the stars one after another', () => {
+    const { sounds, log } = rig();
+    const run = ride('hopAndFeet');
+    stepsTo(sounds, run, 0.2);
+    sounds.update(scored(run, 0), true);
+    sounds.update(scored(run, 0.3));
+    sounds.update(scored(run, 0.6));
+    sounds.update(scored(run, 0.6));
+    expect(log).toEqual(['loop:start', 'loop:stop', 'feet', 'star1', 'star2', 'star3']);
+  });
+
+  it('does not play a second fall when the skip comes in the replay or the ragdoll arrives later', () => {
+    const replay = rig();
+    const run = ride('fellOneStar');
+    replay.sounds.update(playing(run, run.ride.time + (run.crash?.crashEnd ?? 0) + 0.5));
+    replay.sounds.update(scored(run, 0, {}), true);
+    expect(replay.count('fall')).toBe(1);
+
+    const late = rig();
+    const pending = { ...run, crash: undefined };
+    late.sounds.update(playing(pending, 0.1));
+    late.sounds.update(scored(pending, 0), true);
+    late.sounds.update(scored(run, 0.1));
+    late.sounds.update(scored(run, 0.2));
+    expect(late.count('fall')).toBe(1);
+  });
+});
+
+describe('RideSounds loop exits', () => {
+  const exits: [string, (sounds: RideSounds, run: DraftRun) => void][] = [
+    [
+      'skip',
+      (sounds, run): void => {
+        sounds.update(scored(run), true);
+      },
+    ],
+    [
+      'natural end',
+      (sounds, run): void => {
+        sounds.update(scored(run, 0));
+      },
+    ],
+    [
+      'back to the build screen',
+      (sounds): void => {
+        sounds.update(base());
+      },
+    ],
+    [
+      'scene shutdown or destroy',
+      (sounds): void => {
+        sounds.stop();
+      },
+    ],
+  ];
+
+  it.each(exits)('stops the loop on %s', (_name, leave) => {
+    const { sounds, count } = rig();
+    const run = ride('hopAndFeet');
+    stepsTo(sounds, run, 0.5);
+    expect(count('loop:start')).toBe(1);
+    leave(sounds, run);
+    expect(count('loop:stop')).toBe(1);
+    leave(sounds, run);
+    expect(count('loop:stop')).toBe(1);
+  });
+
+  it('starts a fresh ride with its own loop and cues after the first one was left', () => {
+    const { sounds, log } = rig();
+    const run = ride('twoHopsAndFeet');
+    stepsTo(sounds, run, run.ride.time + 0.6);
+    sounds.update(base());
+    const again = ride('twoHopsAndFeet');
+    stepsTo(sounds, again, again.ride.time + 0.6);
+    expect(log.filter((e) => e === 'loop:start')).toHaveLength(2);
+    expect(log.filter((e) => e === 'feet')).toHaveLength(2);
+    expect(log.filter((e) => e === 'star3')).toHaveLength(2);
+  });
+
+  it('works without a sound port at all', () => {
+    const sounds = new RideSounds(undefined, undefined);
+    const run = ride('hopAndFeet');
+    expect(() => {
+      stepsTo(sounds, run, run.ride.time + 1);
+      sounds.update(scored(run, 0.6));
+      sounds.stop();
+    }).not.toThrow();
+  });
+});
+
+describe('RideSounds announcements of the result', () => {
+  const run = ride('hopAndFeet');
+  const worlds = (): readonly WorldDef[] => [world('w1')];
+  const reward = (shown: number): GameState => scored(run, SCORE_DWELL, { prompt: { reward: cap, shown } });
+
+  it('plays reward once when its window opens, however many ticks it stays open or becomes active', () => {
+    const { sounds, count } = rig();
+    sounds.update(scored(run, 0.3, { prompt: { reward: cap, shown: 0 } }));
+    expect(count('reward')).toBe(0);
+    for (const shown of [0, 0.1, 0.3, REWARD_LOCK, REWARD_LOCK]) sounds.update(reward(shown));
+    expect(count('reward')).toBe(1);
+  });
+
+  it('plays world once for a banner that stays on screen', () => {
+    const { sounds, count } = rig();
+    const unlocked = worlds();
+    for (let i = 0; i < 5; i += 1) sounds.update(scored(run, SCORE_DWELL, { unlockedWorlds: unlocked }));
+    expect(count('world')).toBe(1);
+  });
+
+  it('plays world again for a different set of worlds in a later window and in order', () => {
+    const { sounds, log } = rig();
+    sounds.update(scored(run, SCORE_DWELL, { unlockedWorlds: worlds() }));
+    sounds.update(scored(run, SCORE_DWELL, { unlockedWorlds: worlds() }));
+    expect(log.filter((e) => e === 'world')).toHaveLength(2);
+  });
+
+  it('plays reward and world each at their own opening, never together, and nothing again once answered', () => {
+    const { sounds, log } = rig();
+    const unlocked = worlds();
+    const both = (prompt: GameState['prompt']): GameState =>
+      scored(run, SCORE_DWELL, { unlockedWorlds: unlocked, ...(prompt && { prompt }) });
+    sounds.update(both({ reward: cap, shown: 0 }));
+    sounds.update(both({ reward: cap, shown: REWARD_LOCK }));
+    expect(log.filter((e) => e === 'reward' || e === 'world')).toEqual(['reward']);
+    sounds.update(both(undefined));
+    sounds.update(both(undefined));
+    expect(log.filter((e) => e === 'reward' || e === 'world')).toEqual(['reward', 'world']);
+    sounds.update(base());
+    sounds.update(base());
+    expect(log.filter((e) => e === 'reward' || e === 'world')).toEqual(['reward', 'world']);
+  });
+
+  it('plays the same reward again on a later ride of the same level', () => {
+    const { sounds, count } = rig();
+    sounds.update(reward(REWARD_LOCK));
+    sounds.update(base());
+    sounds.update(reward(REWARD_LOCK));
+    expect(count('reward')).toBe(2);
+  });
+});

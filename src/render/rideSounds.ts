@@ -125,6 +125,9 @@ export class RideSounds {
   }
 
   private lightStars(lit: number): void {
-    while (this.starsPlayed < lit) this.play?.(STAR_SOUNDS[this.starsPlayed++] ?? 'star3');
+    while (this.starsPlayed < lit) {
+      const sound = STAR_SOUNDS[this.starsPlayed++];
+      if (sound) this.play?.(sound);
+    }
   }
 }
