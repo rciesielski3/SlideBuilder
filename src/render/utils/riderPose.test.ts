@@ -315,7 +315,8 @@ describe('figureAt', () => {
     const from = seatedParts(startNode(), DECK_SPRINGS, SCALE);
     const parts = ragdollParts(crash, pose, Number.POSITIVE_INFINITY, from, SCALE);
     const f = riderRadius(SCALE) / SCALE;
-    for (const name of ['head', 'arm', 'leg'] as const) {
+    // the arms are not among them: they hang from the drawn shoulder
+    for (const name of ['head', 'leg'] as const) {
       expect(parts[name].x - parts.torso.x).toBeCloseTo((pose[name].x - pose.torso.x) * f, 9);
       expect(parts[name].y - parts.torso.y).toBeCloseTo((pose[name].y - pose.torso.y) * f, 9);
     }
@@ -417,13 +418,13 @@ const simulated = (): readonly Simulated[] => {
 const PARTS = DRAW_ORDER.filter((name) => name !== 'head');
 
 /** How high the lowest painted spot of the body is, from the drawings themselves. */
-const lowestOf = (): ((parts: Parts, scale: number) => number) => {
+const lowestOf = (): ((parts: Parts, scale: number, names?: typeof PARTS) => number) => {
   const spots = new Map(PARTS.map((name) => [name, paintedSpots(RIDER_ART[name].paint)] as const));
   const height = ({ x, y, r }: Spot, angle: number): number =>
     (x * Math.sin(angle) - y * Math.cos(angle) - r) * STANDING_UNIT;
-  return (parts, scale) =>
+  return (parts, scale, names = PARTS) =>
     Math.min(
-      ...PARTS.flatMap((name) =>
+      ...names.flatMap((name) =>
         (spots.get(name) ?? []).map((spot) => parts[name].y + height(spot, parts[name].angle) * f(scale)),
       ),
     );
@@ -480,7 +481,10 @@ describe('the ground under the rider', () => {
         const at = (input: RideFigure, elapsed: number, held = 0): void => {
           const figure = figureAt(input, playbackAt(ride, input.crash, elapsed), elapsed, held, scale);
           if (figure.kind === 'standing') return;
-          expect(lowest(figure.parts, scale), `${kind} at ${String(elapsed)}`).toBeGreaterThanOrEqual(groundY - 1e-9);
+          // an arm in a crash may dip for a moment to get to its other side; riderArms.test.ts bounds that
+          const names = figure.kind === 'ragdoll' ? PARTS.filter((name) => !name.startsWith('arm')) : PARTS;
+          const low = lowest(figure.parts, scale, names);
+          expect(low, `${kind} at ${String(elapsed)}`).toBeGreaterThanOrEqual(groundY - 1e-9);
         };
         for (let t = 0; t < ride.time + (crash?.crashEnd ?? 0.5) + 0.5; t += STEP) at(withCrash, t);
         for (let held = 0; held < 1; held += STEP) at(waiting, ride.time, held);

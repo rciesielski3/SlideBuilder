@@ -4,6 +4,8 @@ import {
   type Point,
   type Pose,
   riderAt,
+  RIDER_JOINTS,
+  RIDER_SEAT,
   type Ragdoll,
   type RagdollPose,
   RIDER_SHAPES,
@@ -68,7 +70,15 @@ export const HEAD_UNIT = HEAD_RADIUS / 100;
 // the physics joint overshoots its limit on impacts
 const NECK_LIMIT = (33 * Math.PI) / 180;
 // frames on each side
-const NECK_SMOOTHING = 3;
+const SMOOTHING = 3;
+// from the torso, 0 along the body and half a turn over the head; further back the hand would show behind the body
+const ARM_BACK_LIMIT = (18 * Math.PI) / 180;
+// the ground may push an arm further behind the body than it swings by itself
+const ARM_PUSH_LIMIT = (40 * Math.PI) / 180;
+// more than any step, so that the planned side leaves the limit of the shoulder only when both do
+const OUT_OF_REACH = 100;
+// frames on each side of a crossing that cannot wait for the arm to be clear of the ground
+const ARM_CROSSING = 4;
 const NECK_HEIGHT = RIDER_SHAPES.torso.kind === 'box' ? RIDER_SHAPES.torso.height / 2 : 0;
 const NECK_TO_HEAD = RIDER_SHAPES.head.kind === 'circle' ? RIDER_SHAPES.head.radius : 0;
 // the helmet and its outline reach this far above the head's centre
@@ -268,23 +278,13 @@ const mapParts = (make: (name: PartName) => Pose): Parts =>
   Object.fromEntries(DRAW_ORDER.map((name) => [name, make(name)])) as Record<PartName, Pose>;
 
 // the simulated bodies are physics-sized, so the drawn ones are spread around the torso to fit the bigger art
-const spread = (pose: RagdollPose, f: number): Parts => {
+const spread = (pose: RagdollPose, f: number): Omit<Parts, 'arm' | 'arm2'> => {
   const out = ({ x, y, angle }: Pose): Pose => ({
     x: pose.torso.x + (x - pose.torso.x) * f,
     y: pose.torso.y + (y - pose.torso.y) * f,
     angle,
   });
-  const arm = out(pose.arm);
-  const half = ARM_HALF * f;
-  const shoulder = { x: arm.x - Math.sin(arm.angle) * half, y: arm.y + Math.cos(arm.angle) * half };
-  const bent = arm.angle + SECOND_ARM_BEND;
-  return {
-    arm2: { x: shoulder.x + Math.sin(bent) * half, y: shoulder.y - Math.cos(bent) * half, angle: bent },
-    leg: out(pose.leg),
-    torso: out(pose.torso),
-    arm,
-    head: out(pose.head),
-  };
+  return { leg: out(pose.leg), torso: out(pose.torso), head: out(pose.head) };
 };
 
 const bottomOf = (name: PartName, { y, angle }: Pose, f: number): number => {
@@ -305,34 +305,254 @@ const circlesBottom = (circles: readonly Circle[], { y, angle }: Pose, f: number
 const outlineBottomOf = (name: PartName, pose: Pose, f: number): number =>
   name === 'head' ? bottomOf(name, pose, f) : circlesBottom(PART_OUTLINES[name], pose, f);
 
-const liftNeeded = (parts: Parts, groundY: number, f: number, bottom = bottomOf): number =>
-  Math.max(0, groundY - Math.min(...DRAW_ORDER.map((name) => bottom(name, parts[name], f))));
+// an arm in the ground turns away from it, so in a crash only these carry the body
+const BODY: readonly PartName[] = ['leg', 'torso', 'head'];
+
+const liftNeeded = (
+  parts: Parts,
+  groundY: number,
+  f: number,
+  bottom = bottomOf,
+  names: readonly PartName[] = DRAW_ORDER,
+): number => Math.max(0, groundY - Math.min(...names.map((name) => bottom(name, parts[name], f))));
 
 const lifted = (parts: Parts, lift: number): Parts =>
   lift === 0 ? parts : mapParts((name) => ({ ...parts[name], y: parts[name].y + lift }));
 
-const clampNeck = (angle: number): number => Math.max(-NECK_LIMIT, Math.min(NECK_LIMIT, angle));
+const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, value));
+
+const clampNeck = (angle: number): number => clamp(angle, -NECK_LIMIT, NECK_LIMIT);
 
 const neckBend = ({ head, torso }: RagdollPose): number => clampNeck(wrapAngle(head.angle - torso.angle));
 
-// whole crash at once and not a running filter, as playback jumps back for the slow motion
-const necks = new WeakMap<Ragdoll['frames'], ReadonlyMap<RagdollPose, number>>();
+/** The point `length` from `from` in the direction of a hanging limb turned by `angle`. */
+const along = ({ x, y }: Point, angle: number, length: number): Point => ({
+  x: x + Math.sin(angle) * length,
+  y: y - Math.cos(angle) * length,
+});
 
-const smoothedNecks = (frames: Ragdoll['frames']): ReadonlyMap<RagdollPose, number> => {
-  const known = necks.get(frames);
-  if (known) return known;
-  const raw = frames.map(({ pose }) => neckBend(pose));
-  const made = new Map(
-    frames.map(({ pose }, i) => {
-      // narrower towards the ends, so the first frame stays exact
-      const half = Math.min(NECK_SMOOTHING, i, raw.length - 1 - i);
-      let sum = 0;
-      for (let j = -half; j <= half; j++) sum += (half + 1 - Math.abs(j)) * (raw[i + j] ?? 0);
-      return [pose, sum / (half + 1) ** 2];
-    }),
+// narrower towards the ends, so the first frame stays exact
+const smoothed = (values: readonly number[]): number[] =>
+  values.map((_, i) => {
+    const half = Math.min(SMOOTHING, i, values.length - 1 - i);
+    let sum = 0;
+    for (let j = -half; j <= half; j++) sum += (half + 1 - Math.abs(j)) * (values[i + j] ?? 0);
+    return sum / (half + 1) ** 2;
+  });
+
+type Side = 1 | -1;
+
+interface Arm {
+  /** From the torso, inside the limits of the shoulder. */
+  readonly bend: number;
+  /**
+   * The side of straight down, in the world, that the arm is turned to when it would be in the ground: -1 or 1, and
+   * between them while it crosses.
+   */
+  readonly side: number;
+}
+
+type Arms = Readonly<Record<'arm' | 'arm2', Arm>>;
+
+interface Smoothed {
+  readonly neck: number;
+  readonly arms: Arms;
+}
+
+// a bend in the range from straight behind the legs to straight behind the head
+const wrapBend = (angle: number): number => wrapAngle(angle - Math.PI / 2) + Math.PI / 2;
+
+const clampArm = (bend: number): number => clamp(bend, -ARM_BACK_LIMIT, Math.PI + ARM_BACK_LIMIT);
+
+const reachable = (bend: number): boolean => {
+  const wrapped = wrapBend(bend);
+  return Math.max(-wrapped, wrapped - Math.PI) <= ARM_PUSH_LIMIT + 1e-9;
+};
+
+/** How far from straight down an arm has to stay when its shoulder is `height` rider radii above the ground. */
+const leastFromDown = (height: number): number => {
+  const highest = Math.min(
+    ...ARM_OUTLINE.map(([, y, r]) => (height - r * STANDING_UNIT) / (ARM_HALF + y * STANDING_UNIT)),
   );
-  necks.set(frames, made);
-  return made;
+  return Math.acos(clamp(highest, -1, 1));
+};
+
+/** The pose the ride left, in angles; it does not depend on the scale, so neither does the plan made with it. */
+interface Left {
+  readonly torso: number;
+  readonly arm: number;
+  readonly arm2: number;
+}
+
+const leftBy = ({ torso, arm, arm2 }: Parts): Left => ({
+  torso: torso.angle,
+  arm: arm.angle - torso.angle,
+  arm2: arm2.angle - torso.angle,
+});
+
+// what the ride left beyond a limit opens that limit, and dies out with the blend
+const blendedBend = (bend: number, start: number, shown: number, decay: number): number => {
+  const beyond = (shown - clampArm(shown)) * decay;
+  return clamp(
+    bend + (shown - start) * decay,
+    -ARM_BACK_LIMIT + Math.min(0, beyond),
+    Math.PI + ARM_BACK_LIMIT + Math.max(0, beyond),
+  );
+};
+
+const isBlocked = (bend: number, torso: number, least: number): boolean => Math.abs(wrapAngle(torso + bend)) < least;
+
+/**
+ * Where an arm has to cross while it is in the ground or at its edge, it goes through the ground over a few frames
+ * rather than jumping over it.
+ */
+const eased = (sides: readonly number[], blocked: readonly boolean[]): number[] => {
+  const out = [...sides];
+  sides.forEach((side, i) => {
+    const before = sides[i - 1];
+    if (before === undefined || before === side || !(blocked[i] || blocked[i - 1])) return;
+    for (let j = -ARM_CROSSING; j < ARM_CROSSING; j++) {
+      if (i + j < 0 || i + j >= out.length) continue;
+      out[i + j] = lerp(before, side, (j + ARM_CROSSING + 0.5) / (2 * ARM_CROSSING));
+    }
+  });
+  return out;
+};
+
+/**
+ * The side each frame pushes its arm to, planned over the whole crash: an arm in the ground cannot get to the other
+ * side through it, so it has to cross while it is still clear of it.
+ */
+const planSides = (bends: readonly number[], torsos: readonly number[], least: readonly number[]): Side[] => {
+  const tracks = bends.map((bend, i) => {
+    const down = -(torsos[i] ?? 0);
+    const clear = !isBlocked(bend, torsos[i] ?? 0, least[i] ?? 0);
+    return ([-1, 1] as const).map((side) => (clear ? bend : down + side * (least[i] ?? 0)));
+  });
+  let cost: number[] = [0, 0];
+  const back = tracks.map((track, i) => {
+    const before = tracks[i - 1];
+    const step = track.map((bend, state) => {
+      const via = cost.map(
+        (total, from) => total + wrapAngle(bend - (before?.[from] ?? bend)) ** 2 + (from === state ? 0 : 1e-9),
+      );
+      const from = (via[0] ?? 0) <= (via[1] ?? 0) ? 0 : 1;
+      return { from, total: (via[from] ?? 0) + (reachable(bend) ? 0 : OUT_OF_REACH) };
+    });
+    cost = step.map(({ total }) => total);
+    return step.map(({ from }) => from);
+  });
+  let state = (cost[0] ?? 0) < (cost[1] ?? 0) ? 0 : 1;
+  const sides: Side[] = [];
+  for (let i = tracks.length - 1; i >= 0; i--) {
+    sides[i] = state === 0 ? -1 : 1;
+    state = back[i]?.[state] ?? state;
+  }
+  return sides;
+};
+
+type Crash = Pick<Ragdoll, 'frames' | 'groundY'>;
+
+/** The height of the shoulder as the playback camera draws it, the body lifted out of the ground. */
+const shoulderHeight = (pose: RagdollPose, groundY: number): number => {
+  const body = spread(pose, RIDER_SCALE);
+  const lift = liftNeeded(body as Parts, groundY, RIDER_SCALE, bottomOf, BODY);
+  const offset = rotate(SHOULDER_OFFSET, pose.torso.angle);
+  return (pose.torso.y + lift - groundY) / RIDER_SCALE + offset.y;
+};
+
+const armsOf = ({ frames, groundY }: Crash, left: Left): Readonly<Record<'arm' | 'arm2', readonly Arm[]>> => {
+  let previous: number | undefined;
+  // unwrapped from frame to frame: wrapped on its own, a frame could jump from one limit to the other
+  const bends = frames.map(({ pose }) => {
+    const raw = pose.arm.angle - pose.torso.angle;
+    previous = previous === undefined ? wrapAngle(raw) : previous + wrapAngle(raw - previous);
+    return previous;
+  });
+  const decays = frames.map(({ t }) => Math.exp(-t * BLEND_RATE));
+  const torsoLeft = wrapAngle(left.torso - (frames[0]?.pose.torso.angle ?? 0));
+  const torsos = frames.map(({ pose }, i) => pose.torso.angle + torsoLeft * (decays[i] ?? 0));
+  const least = frames.map(({ pose }) => leastFromDown(shoulderHeight(pose, groundY)));
+  const armFrom = (extra: number, shown: number): Arm[] => {
+    const own = smoothed(bends.map((bend) => clampArm(bend + extra)));
+    const drawn = own.map((bend, i) => blendedBend(bend, own[0] ?? 0, shown, decays[i] ?? 0));
+    const blocked = drawn.map((bend, i) => isBlocked(bend, torsos[i] ?? 0, least[i] ?? 0));
+    const planned = planSides(drawn, torsos, least);
+    // a clear arm is on the side it points to, whatever was planned
+    const taken = drawn.map((bend, i) =>
+      blocked[i] ? (planned[i] ?? 1) : wrapAngle((torsos[i] ?? 0) + bend) < 0 ? -1 : 1,
+    );
+    const sides = eased(taken, blocked);
+    return own.map((bend, i) => ({ bend, side: sides[i] ?? 1 }));
+  };
+  return { arm: armFrom(0, left.arm), arm2: armFrom(SECOND_ARM_BEND, left.arm2) };
+};
+
+// an arm at rest beside the body, for the index a type check cannot rule out
+const AT_REST: Arm = { bend: 0, side: 1 };
+
+const smoothedFrames = (crash: Crash, left: Left): ReadonlyMap<RagdollPose, Smoothed> => {
+  const necks = smoothed(crash.frames.map(({ pose }) => neckBend(pose)));
+  const { arm, arm2 } = armsOf(crash, left);
+  return new Map(
+    crash.frames.map(({ pose }, i) => [
+      pose,
+      { neck: necks[i] ?? 0, arms: { arm: arm[i] ?? AT_REST, arm2: arm2[i] ?? AT_REST } },
+    ]),
+  );
+};
+
+interface Planned {
+  readonly left: string;
+  readonly byPose: ReadonlyMap<RagdollPose, Smoothed>;
+}
+
+// whole crash at once and not a running filter, as playback jumps back for the slow motion
+const crashes = new WeakMap<Ragdoll['frames'], Planned>();
+
+/** Undefined for a pose that is none of the crash's frames. */
+const smoothedPose = (crash: Crash, pose: RagdollPose, from: Parts): Smoothed | undefined => {
+  const left = leftBy(from);
+  // rounded, or the same pose reached by other sums would plan the whole crash again
+  const key = [left.torso, left.arm, left.arm2].map((angle) => angle.toFixed(6)).join(' ');
+  let known = crashes.get(crash.frames);
+  if (known?.left !== key) {
+    known = { left: key, byPose: smoothedFrames(crash, left) };
+    crashes.set(crash.frames, known);
+  }
+  return known.byPose.get(pose);
+};
+
+/** A pose outside the crash has no neighbours to be smoothed or planned with. */
+const onItsOwn = ({ groundY }: Crash, pose: RagdollPose, from: Parts): Smoothed => {
+  const alone = smoothedFrames({ frames: [{ t: 0, pose }], groundY }, leftBy(from)).get(pose);
+  if (!alone) throw new Error('no such pose');
+  return alone;
+};
+
+const inTorso = (at: Point, torso: Pose): Point => rotate({ x: at.x - torso.x, y: at.y - torso.y }, -torso.angle);
+
+// the joint of the simulation, which an impact pulls apart; the drawn arm stays on it
+const SHOULDER_OFFSET = inTorso(
+  RIDER_JOINTS.find(({ part }) => part === 'arm')?.anchor ?? RIDER_SEAT.torso,
+  RIDER_SEAT.torso,
+);
+
+/** The pose of an arm hanging from `shoulder`: its pivot is half an arm along it. */
+const armAt = (shoulder: Point, angle: number, f: number): Pose => ({
+  ...along(shoulder, angle, ARM_HALF * f),
+  angle,
+});
+
+/**
+ * Turns an arm that would be in the ground to the nearest clear angle on `side`, or on the other one if the shoulder
+ * does not go that far, without moving the shoulder.
+ */
+const clearOfGround = (arm: Pose, torso: Pose, side: number, groundY: number, f: number): Pose => {
+  const shoulder = along(arm, arm.angle, -ARM_HALF * f);
+  const least = leastFromDown((shoulder.y - groundY) / f);
+  if (Math.abs(wrapAngle(arm.angle)) >= least) return arm;
+  return armAt(shoulder, reachable(side * least - torso.angle) ? side * least : -side * least, f);
 };
 
 /** From the middle of the torso to the middle of the head, in the torso's own axes and in rider radii. */
@@ -359,36 +579,49 @@ export const ragdollParts = (
   const drawn = spread(pose, f);
   const first = spread(start.pose, f);
   const decay = Math.exp(-t * BLEND_RATE);
-  const blended = mapParts((name) => ({
+  const blend = (name: 'leg' | 'torso'): Pose => ({
     x: drawn[name].x + (from[name].x - first[name].x) * decay,
     y: drawn[name].y + (from[name].y - first[name].y) * decay,
     angle: drawn[name].angle + wrapAngle(from[name].angle - first[name].angle) * decay,
-  }));
+  });
 
-  const { torso } = blended;
-  const neck = smoothedNecks(crash.frames).get(pose) ?? neckBend(pose);
+  const torso = blend('torso');
+  const { neck, arms } = smoothedPose(crash, pose, from) ?? onItsOwn(crash, pose, from);
   const shownNeck = wrapAngle(from.head.angle - from.torso.angle);
-  // blended in the torso's axes, or the neck would get shorter on the way
-  const shown = rotate({ x: from.head.x - from.torso.x, y: from.head.y - from.torso.y }, -from.torso.angle);
-  const own = headFromTorso(neck);
-  const offset = rotate(mix(own, { x: shown.x / f, y: shown.y / f }, decay), torso.angle);
+  // blended in the torso's axes, or the neck and the arms would get shorter on the way
+  const onTorso = (own: Point, shown: Point): Point => {
+    const offset = rotate(mix(own, { x: shown.x / f, y: shown.y / f }, decay), torso.angle);
+    return { x: torso.x + offset.x * f, y: torso.y + offset.y * f };
+  };
+  const startBend = wrapAngle(start.pose.arm.angle - start.pose.torso.angle);
+  const arm = (name: 'arm' | 'arm2', extra: number): Pose => {
+    const shown = from[name];
+    const bend = blendedBend(arms[name].bend, clampArm(startBend + extra), shown.angle - from.torso.angle, decay);
+    const shoulder = onTorso(SHOULDER_OFFSET, inTorso(along(shown, shown.angle, -ARM_HALF * f), from.torso));
+    return armAt(shoulder, torso.angle + bend, f);
+  };
+  const head = onTorso(headFromTorso(neck), inTorso(from.head, from.torso));
   const parts: Parts = {
-    ...blended,
-    head: {
-      x: torso.x + offset.x * f,
-      y: torso.y + offset.y * f,
-      angle: torso.angle + clampNeck(neck + wrapAngle(shownNeck - neckBend(start.pose)) * decay),
-    },
+    arm2: arm('arm2', SECOND_ARM_BEND),
+    leg: blend('leg'),
+    torso,
+    arm: arm('arm', 0),
+    head: { ...head, angle: torso.angle + clampNeck(neck + wrapAngle(shownNeck - neckBend(start.pose)) * decay) },
   };
 
   const lifts = (of: Parts): { bare: number; dressed: number } => {
-    const bare = liftNeeded(of, crash.groundY, f);
+    const bare = liftNeeded(of, crash.groundY, f, bottomOf, BODY);
     return { bare, dressed: Math.max(bare, crash.groundY - circlesBottom(headOutline, of.head, f, HEAD_UNIT)) };
   };
   const { bare, dressed } = lifts(parts);
   // only what the last drawn pose lacks is eased in, as it stands on the bare head
   const last = lifts(from);
-  return lifted(parts, Math.max(bare, dressed - (last.dressed - last.bare) * decay));
+  const resting = lifted(parts, Math.max(bare, dressed - (last.dressed - last.bare) * decay));
+  return {
+    ...resting,
+    arm2: clearOfGround(resting.arm2, resting.torso, arms.arm2.side, crash.groundY, f),
+    arm: clearOfGround(resting.arm, resting.torso, arms.arm.side, crash.groundY, f),
+  };
 };
 
 /** dp from the track start up to the top of the helmet, or of a taller hat (`headTop`, in rider radii), of the rider on the deck. */
@@ -423,12 +656,6 @@ const groundedParts = (at: RiderPosition, springs: Springs, groundY: number, sca
 };
 
 const smooth = (k: number): number => k * k * (3 - 2 * k);
-
-/** The point `length` from `from` in the direction of a hanging limb turned by `angle`. */
-const along = ({ x, y }: Point, angle: number, length: number): Point => ({
-  x: x + Math.sin(angle) * length,
-  y: y - Math.cos(angle) * length,
-});
 
 /**
  * The seated pose of a ride that ends on the feet. Late in the flight the joints move to where the standing art has
