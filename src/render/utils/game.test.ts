@@ -448,8 +448,16 @@ describe('the new world window', () => {
       for (const button of ['next', 'levels', 'build'] as const) expect(tap(game, button, only)).toBe(game);
       expect(exitsLevel(game, { type: 'back' })).toBe(false);
       expect(exitsLevel(game, { type: 'tap', button: 'levels' })).toBe(false);
-      expect(leavesWorld(only, game, { type: 'tap', button: 'next' })).toBe(false);
     }
+  });
+
+  it('keeps Next from leaving the world while a window is queued after the last level', () => {
+    const built = tap(begin(2, freshProgress(), only), 'straight', only);
+    const game = live(tap(tap(built, 'ride', only), undefined, only), only);
+    const next: FlowEvent = { type: 'tap', button: 'next' };
+    expect(windowOf(game)).toBe('third');
+    expect(leavesWorld(only, game, next)).toBe(false);
+    expect(leavesWorld(only, send(game, { type: 'back' }, only), next)).toBe(true);
   });
 
   it.each(['wear', 'later'] as const)('follows the reward window answered with %s', (button) => {
