@@ -58,9 +58,13 @@ const FACE_GAP = 6;
 export const besideFace = (side: -1 | 1, face: Bounds, area: Bounds): Bounds =>
   side < 0 ? { ...area, right: face.left - FACE_GAP } : { ...area, left: face.right + FACE_GAP };
 
+/** How long a word that is already up takes to get to its place beside the head. */
+export const CUE_GLIDE_S = 0.15;
+
 /**
  * Decides for a word of `width` by `height` at its biggest, centred on `x`: above while its height fits between the top
- * of the area and the head, else on the side of the face that lets it stay bigger.
+ * of the area and the head, else on the side of the face that lets it stay bigger, away from the side `taken` by
+ * another word.
  */
 export const cueSide = (
   width: number,
@@ -70,6 +74,7 @@ export const cueSide = (
   headTop: number,
   face: Bounds,
   area: Bounds,
+  taken: CueSide = 0,
 ): CueSide => {
   const peak = tiltedFit(width, height, degrees, area);
   const centre = clampCentre(x, peak.width, area.left, area.right);
@@ -81,6 +86,8 @@ export const cueSide = (
   const left = shareOn(-1);
   const right = shareOn(1);
   if (clear || Math.max(left, right) <= 0) return 0;
+  if (taken === 1 && left > 0) return -1;
+  if (taken === -1 && right > 0) return 1;
   return right >= left ? 1 : -1;
 };
 

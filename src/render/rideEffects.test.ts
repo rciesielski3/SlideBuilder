@@ -440,8 +440,9 @@ describe('RideEffects', () => {
       at(0.3, 300, face(320, 300));
       expect(sprites[CUES + 1]?.x).toBeCloseTo(320);
       at(0.4, 150, face(320));
+      at(0.6, 150, face(320));
       expect(covered(sprites[CUES + 1]).left).toBeGreaterThanOrEqual(340);
-      at(0.5, 300, face(320, 300));
+      at(0.7, 300, face(320, 300));
       expect(covered(sprites[CUES + 1]).left).toBeGreaterThanOrEqual(340);
     });
 
@@ -454,6 +455,61 @@ describe('RideEffects', () => {
       at(0.3, face(320, 320));
       at(0.4, face(320, 200));
       expect(sprites[CUES + 1]?.x).toBeCloseTo(320);
+    });
+
+    it.each([
+      ['the closing word first', 0],
+      ['the burst already up', 0.4],
+    ])('keeps the closing word and the burst on different sides of the head, %s', (_name, late) => {
+      baked.textWidth = 360;
+      const { ride, crash } = FLEW;
+      if (!crash) throw new Error('expected a fall');
+      const { effects, sprites } = setup();
+      const head = face(300);
+      const both = new Set<number>();
+      for (let since = late; since <= crash.crashEnd; since += 0.02) {
+        effects.update(shown({ ride, crash }, ride.time + since, head));
+        const [word, burst] = [sprites[CUES + 1], sprites[CUES + 2]];
+        if (!word?.visible || !burst?.visible) continue;
+        both.add(since);
+        const [a, b] = [covered(word), covered(burst)];
+        expect(a.right <= b.left + 1e-6 || b.right <= a.left + 1e-6).toBe(true);
+      }
+      expect(both.size).toBeGreaterThan(0);
+    });
+
+    it.each([
+      [false, 40],
+      [true, Infinity],
+    ])('glides to its place beside the head unless motion is reduced (%s)', (reducedMotion, step) => {
+      baked.textWidth = 360;
+      const { effects, sprites } = setup();
+      const at = (age: number, y: number, head: Bounds): void => {
+        effects.update({ ...shown({ ride: landed }, landed.time + age, head), view: anchored(y), reducedMotion });
+      };
+      at(0.3, 300, face(320, 300));
+      let last = sprites[CUES + 1]?.x ?? 0;
+      let largest = 0;
+      for (let age = 0.316; age < 0.7; age += 0.016) {
+        at(age, 150, face(320));
+        const x = sprites[CUES + 1]?.x ?? 0;
+        largest = Math.max(largest, Math.abs(x - last));
+        last = x;
+      }
+      expect(covered(sprites[CUES + 1]).left).toBeGreaterThanOrEqual(340);
+      if (reducedMotion) expect(largest).toBeGreaterThan(100);
+      else expect(largest).toBeLessThanOrEqual(step);
+    });
+
+    it('never grows again while the rider moves about, however the room beside changes', () => {
+      baked.textWidth = 360;
+      const { effects, sprites } = setup();
+      const sizes = [300, 250, 340, 250, 300].map((x, i) => {
+        effects.update(shown({ ride: landed }, landed.time + 0.5 + i * 0.1, face(x)));
+        return sprites[CUES + 1]?.scale ?? 0;
+      });
+      for (let i = 1; i < sizes.length; i++) expect(sizes[i]).toBeLessThanOrEqual(sizes[i - 1] ?? 0);
+      expect(sizes.at(-1)).toBeLessThan(sizes[0] ?? 0);
     });
 
     it('chooses again for a word shown anew', () => {

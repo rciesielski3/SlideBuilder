@@ -18,6 +18,7 @@ import {
   besideFace,
   clampCentre,
   cueSide,
+  CUE_GLIDE_S,
   PEAK_POP,
   type CueSide,
   BURST,
@@ -95,12 +96,31 @@ class Pool {
   }
 }
 
+interface Drawn {
+  readonly x: number;
+  readonly y: number;
+  /** The share of its size the word is drawn at. */
+  readonly share: number;
+}
+
+interface Place {
+  readonly side: CueSide;
+  readonly born: number;
+  readonly bounds: Bounds;
+  /** The share of its size the word may still have: it only shrinks, or a tumbling rider would make it breathe. */
+  cap: number;
+  /** Where the word was, at which age, if it left there for the side of the head. */
+  readonly from?: Drawn & { readonly age: number };
+}
+
 interface CueSprite {
   readonly image: Phaser.GameObjects.Image;
   key: string;
   visible: boolean;
   /** Where a word stands; once beside the head it does not change sides while it is up. */
-  place: { readonly side: CueSide; readonly born: number; readonly bounds: Bounds } | undefined;
+  place: Place | undefined;
+  /** As last drawn. */
+  drawn: Drawn;
 }
 
 interface Baked {
@@ -269,16 +289,20 @@ export class RideEffects {
         clock - hop.landingT,
         path.landing,
         hop.landingT,
+        0,
         frame,
       );
     } else this.hideCue(parts.hopCue);
-    if (end && last) this.placeCue(parts.endCue, end.key, end.life, sinceEnd, last, ride.time, frame);
-    else this.hideCue(parts.endCue);
+    if (end && last) {
+      const taken = parts.impactCue.place?.side ?? 0;
+      this.placeCue(parts.endCue, end.key, end.life, sinceEnd, last, ride.time, taken, frame);
+    } else this.hideCue(parts.endCue);
     const impact = crash && impactKey ? this.impactAt(crash) : undefined;
     const fallen = crash ? ragdollTimeAt(crash, sinceEnd) : undefined;
     if (crash && impact && impactKey && fallen !== undefined) {
       const life = impactLife(crash, sinceEnd);
-      this.placeCue(parts.impactCue, impactKey, life, fallen - impact.t, impact, impact.t, frame);
+      const taken = parts.endCue.place?.side ?? 0;
+      this.placeCue(parts.impactCue, impactKey, life, fallen - impact.t, impact, impact.t, taken, frame);
     } else this.hideCue(parts.impactCue);
   }
 
@@ -375,6 +399,7 @@ export class RideEffects {
     age: number,
     at: Point,
     born: number,
+    taken: CueSide,
     frame: EffectsFrame,
   ): void {
     const frameOf = this.cue;
@@ -389,27 +414,42 @@ export class RideEffects {
     const width0 = size.width / ratio;
     const height0 = size.height / ratio;
     const sideFor = (scale: number, estimate: number): CueSide =>
-      face ? cueSide(width0 * scale, height0 * scale, CUE_TILT_DEG, this.sx(at.x), estimate, face, bounds) : 0;
+      face ? cueSide(width0 * scale, height0 * scale, CUE_TILT_DEG, this.sx(at.x), estimate, face, bounds, taken) : 0;
     if (cue.place?.born !== born || cue.place.bounds !== bounds) {
-      cue.place = { side: sideFor(frame.reducedMotion ? 1 : PEAK_POP, headTop), born, bounds };
+      cue.place = { side: sideFor(frame.reducedMotion ? 1 : PEAK_POP, headTop), born, bounds, cap: 1 };
     } else if (cue.place.side === 0 && headTop - height0 * frameOf.scale - frameOf.rise < bounds.top) {
       // the top now holds the word down onto the head; lower down, a head rising into a word leaves it be
-      cue.place = { side: sideFor(frameOf.scale, Number.POSITIVE_INFINITY), born, bounds };
+      const side = sideFor(frameOf.scale, Number.POSITIVE_INFINITY);
+      if (side !== 0)
+        cue.place = { side, born, bounds, cap: 1, ...(!frame.reducedMotion && { from: { ...cue.drawn, age } }) };
     }
-    const { side } = cue.place;
+    const { side, from } = cue.place;
     const beside = side !== 0 && face ? face : undefined;
     const area = beside && side !== 0 ? besideFace(side, beside, bounds) : bounds;
-    const { share, width, height } = tiltedFit(
-      (size.width / ratio) * frameOf.scale,
-      (size.height / ratio) * frameOf.scale,
+    // measured at rest, so that the pop does not count against the word
+    cue.place.cap = Math.min(cue.place.cap, tiltedFit(width0, height0, CUE_TILT_DEG, area).share);
+    const popped = tiltedFit(width0 * frameOf.scale, height0 * frameOf.scale, CUE_TILT_DEG, area).share;
+    const share = Math.min(cue.place.cap, popped);
+    const { width, height } = tiltedFit(
+      width0 * frameOf.scale * share,
+      height0 * frameOf.scale * share,
       CUE_TILT_DEG,
       area,
     );
     // hugging the face on its side, and level with it
     const wanted = beside ? (side < 0 ? area.right - width / 2 : area.left + width / 2) : this.sx(at.x);
     const level = beside ? (beside.top + beside.bottom) / 2 : headTop - height / 2;
-    const x = clampCentre(wanted, width, area.left, area.right);
-    const y = clampCentre(level - frameOf.rise, height, bounds.top, bounds.bottom);
+    const end = {
+      x: clampCentre(wanted, width, area.left, area.right),
+      y: clampCentre(level - frameOf.rise, height, bounds.top, bounds.bottom),
+      share,
+    };
+    // an age before the start of the glide is the same word replayed, which is where it glided to
+    const gone = from && age >= from.age ? Math.min(1, (age - from.age) / CUE_GLIDE_S) : 1;
+    const between = (a: number, b: number): number => a + (b - a) * gone;
+    cue.drawn = from
+      ? { x: between(from.x, end.x), y: between(from.y, end.y), share: between(from.share, end.share) }
+      : end;
     if (cue.key !== key) {
       cue.key = key;
       cue.image.setTexture(this.textureKey(key));
@@ -419,8 +459,8 @@ export class RideEffects {
       cue.image.setVisible(true);
     }
     cue.image
-      .setPosition(x, y)
-      .setScale((frameOf.scale * share) / ratio)
+      .setPosition(cue.drawn.x, cue.drawn.y)
+      .setScale((frameOf.scale * cue.drawn.share) / ratio)
       .setAlpha(frameOf.alpha);
   }
 
@@ -565,6 +605,7 @@ export class RideEffects {
       key: '',
       visible: false,
       place: undefined,
+      drawn: { x: 0, y: 0, share: 1 },
     });
     this.parts = {
       ratio,
