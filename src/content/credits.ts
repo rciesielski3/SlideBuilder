@@ -2,6 +2,7 @@ import nunitoLicence from '@fontsource/nunito/LICENSE?raw';
 import capacitorAndroidLicence from '@capacitor/android/LICENSE?raw';
 import capacitorAppLicence from '@capacitor/app/LICENSE?raw';
 import capacitorCoreLicence from '@capacitor/core/LICENSE?raw';
+import capacitorHapticsLicence from '@capacitor/haptics/LICENSE?raw';
 import capacitorPreferencesLicence from '@capacitor/preferences/LICENSE?raw';
 import capacitorOrientationLicence from '@capacitor/screen-orientation/LICENSE?raw';
 import nativePurchasesLicence from '@capgo/native-purchases/LICENSE?raw';
@@ -93,6 +94,13 @@ export const CREDITS: readonly Credit[] = [
     licenceText: capacitorAndroidLicence,
   },
   { name: '@capacitor/app', kind: 'library', author: 'Ionic', licence: MIT, licenceText: capacitorAppLicence },
+  {
+    name: '@capacitor/haptics',
+    kind: 'library',
+    author: 'Ionic',
+    licence: MIT,
+    licenceText: capacitorHapticsLicence,
+  },
   {
     name: '@capacitor/preferences',
     kind: 'library',

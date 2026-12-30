@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BackToExitOptions } from './platform/backButton';
 import type { SoundPort } from './platform/audio';
+import type { HapticKind, HapticsPort } from './platform/haptics';
 import type { SyncOutcome } from './platform/purchases';
 import type { Progress } from './core';
 import { HINT_EVENT } from './render/scenes/RideScene';
@@ -33,6 +34,10 @@ const mocks = vi.hoisted(() => ({
   createSoundPort: vi.fn<() => SoundPort>(),
   createNullSoundPort: vi.fn<() => SoundPort>(),
   setEnabled: vi.fn<(enabled: boolean) => void>(),
+  createHapticsPort: vi.fn<() => HapticsPort>(),
+  createNullHapticsPort: vi.fn<() => HapticsPort>(),
+  fire: vi.fn<(kind: HapticKind) => void>(),
+  setVibration: vi.fn<(enabled: boolean) => void>(),
   setActive: vi.fn<(active: boolean) => void>(),
   fail: vi.fn<(error: unknown) => void>(),
   disarm: vi.fn<() => void>(),
@@ -83,6 +88,10 @@ vi.mock('./platform/appState', () => ({
 vi.mock('./platform/audio', () => ({
   createSoundPort: mocks.createSoundPort,
   createNullSoundPort: mocks.createNullSoundPort,
+}));
+vi.mock('./platform/haptics', () => ({
+  createHapticsPort: mocks.createHapticsPort,
+  createNullHapticsPort: mocks.createNullHapticsPort,
 }));
 vi.mock('./platform/purchases', () => ({
   createPurchases: (): object => ({ sync: mocks.sync, buy: vi.fn(), prices: vi.fn() }),
@@ -135,6 +144,9 @@ beforeEach(async () => {
   mocks.initialAppActive.mockResolvedValue(true);
   mocks.createSoundPort.mockReturnValue(port);
   mocks.createNullSoundPort.mockReturnValue({ ...port, tag: 'null' } as unknown as SoundPort);
+  const buzz = { fire: mocks.fire, setEnabled: mocks.setVibration } as HapticsPort;
+  mocks.createHapticsPort.mockReturnValue(buzz);
+  mocks.createNullHapticsPort.mockReturnValue({ ...buzz, fire: vi.fn() });
   mocks.loadUiFonts.mockResolvedValue();
   mocks.lockLandscape.mockResolvedValue();
   mocks.loadStoredProgress.mockResolvedValue({ progress: stored, status: 'ok' });
@@ -538,6 +550,84 @@ describe('settings wiring', () => {
     const [config] = mocks.createGame.mock.calls[0] as [{ scene: { deps: { play?: (event: string) => void } }[] }];
     config.scene[1]?.deps.play?.('start');
     expect(play.mock.calls).toEqual([['tap'], ['start']]);
+  });
+
+  it('plays the sound and fires the vibration of the same event from one callback', () => {
+    const { play } = mocks.createSoundPort() as unknown as { play: ReturnType<typeof vi.fn> };
+    const [config] = mocks.createGame.mock.calls[0] as [{ scene: { deps: { play?: (event: string) => void } }[] }];
+    const ridePlay = config.scene[1]?.deps.play;
+    ridePlay?.('feet');
+    ridePlay?.('star1');
+    ridePlay?.('reward');
+    ridePlay?.('tap');
+    expect(play.mock.calls).toEqual([['feet'], ['star1'], ['reward'], ['tap']]);
+    expect(mocks.fire.mock.calls).toEqual([['medium'], ['light'], ['success']]);
+  });
+
+  it('starts vibration from the stored setting and follows the vibration switch only', () => {
+    expect(mocks.setVibration).toHaveBeenLastCalledWith(true);
+    const { nav } = wired();
+    mocks.setVibration.mockClear();
+    nav.dispatch({ type: 'settings' });
+    nav.dispatch({ type: 'toggle', setting: 'sound' });
+    expect(mocks.setVibration).not.toHaveBeenCalled();
+    nav.dispatch({ type: 'toggle', setting: 'vibration' });
+    expect(mocks.setVibration.mock.calls).toEqual([[false]]);
+    const [config] = mocks.createGame.mock.calls[0] as [{ scene: { deps: { play?: (event: string) => void } }[] }];
+    config.scene[1]?.deps.play?.('feet');
+    expect(mocks.createSoundPort().play).toHaveBeenCalledWith('feet');
+  });
+
+  it('keeps vibrating when the sound is off', async () => {
+    mocks.load.mockResolvedValue({ sound: false, vibration: true });
+    vi.resetModules();
+    mocks.createGame.mockClear();
+    await import('./main');
+    await vi.waitFor(() => {
+      expect(mocks.createGame).toHaveBeenCalled();
+    });
+    const { play } = mocks.createSoundPort() as unknown as { play: ReturnType<typeof vi.fn> };
+    play.mockClear();
+    mocks.fire.mockClear();
+    const [config] = mocks.createGame.mock.calls[0] as [{ scene: { deps: { play?: (event: string) => void } }[] }];
+    config.scene[1]?.deps.play?.('fall');
+    expect(mocks.setEnabled).toHaveBeenLastCalledWith(false);
+    expect(mocks.setVibration).toHaveBeenLastCalledWith(true);
+    expect(mocks.fire.mock.calls).toEqual([['medium']]);
+    expect(play).toHaveBeenCalledWith('fall');
+  });
+
+  it('never creates the vibration plugin in a production build, and in an e2e build by default', async () => {
+    vi.stubEnv('DEV', false);
+    vi.stubEnv('MODE', 'production');
+    vi.resetModules();
+    mocks.createHapticsPort.mockClear();
+    mocks.createGame.mockClear();
+    await import('./main');
+    await vi.waitFor(() => {
+      expect(mocks.createGame).toHaveBeenCalled();
+    });
+    expect(mocks.createHapticsPort).not.toHaveBeenCalled();
+    expect(mocks.createNullHapticsPort).toHaveBeenCalled();
+    vi.stubEnv('VITE_AUDIO', '1');
+    vi.resetModules();
+    mocks.createGame.mockClear();
+    await import('./main');
+    await vi.waitFor(() => {
+      expect(mocks.createGame).toHaveBeenCalled();
+    });
+    expect(mocks.createHapticsPort).toHaveBeenCalledTimes(1);
+    vi.stubEnv('VITE_AUDIO', '');
+    vi.stubEnv('MODE', 'e2e');
+    vi.resetModules();
+    mocks.createHapticsPort.mockClear();
+    mocks.createGame.mockClear();
+    await import('./main');
+    await vi.waitFor(() => {
+      expect(mocks.createGame).toHaveBeenCalled();
+    });
+    vi.unstubAllEnvs();
+    expect(mocks.createHapticsPort).not.toHaveBeenCalled();
   });
 
   it('saves the cleared progress after a confirmed reset', () => {
