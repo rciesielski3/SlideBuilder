@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   freshProgress,
+  impactOf,
   levelContext,
   needsRagdoll,
   rideDraft,
@@ -11,8 +12,10 @@ import {
 } from '../../core';
 import { themeOf } from '../../content/themes';
 import { WORLDS } from '../../content/worlds';
+import { RECORDED, recordedRun } from '../recordedRides';
 import { STRINGS } from '../strings';
 import { TEST_WORLD, testSession } from '../testFixtures';
+import { firstTouchOf } from '../utils/firstTouch';
 import { hudLayout, rewardLayout, type Button, type Rect } from '../utils/layout';
 import { DRAW_ORDER, HELMET_TOP, riderRadius, type Figure, type Parts } from '../utils/riderPose';
 import { TAP_SLOP_PX } from '../utils/tap';
@@ -1511,6 +1514,32 @@ describe('RideScene sounds', () => {
     const count = (what: string): number => onSlide.filter((entry) => entry.endsWith(` ${what}`)).length;
     expect([count('start'), count(outcome), count('loop:start'), count('loop:stop')]).toEqual([1, 1, 1, 1]);
     expect(await heard('mine')).toEqual(onSlide);
+  });
+
+  it('plays the one fall of a rider thrown from a cart mid-rail at the first hit of the rail, not of the ground', async () => {
+    const { crash, ride, nodes } = recordedRun('flewOffMidSlide');
+    if (!crash) throw new Error('expected a ragdoll');
+    const hit = ride.time + (firstTouchOf(crash, nodes) ?? Number.NaN);
+    expect(ride.time + (impactOf(crash)?.t ?? Number.NaN) - hit).toBeGreaterThan(0.5);
+    const heard: number[] = [];
+    let elapsed = 0;
+    const scene = start({
+      play: (event) => {
+        if (event === 'fall') heard.push(elapsed);
+      },
+      worlds: WORLDS.map((world) => (world.id === 'w1' ? { ...world, theme: 'mine' } : world)),
+      entry: { worldId: 'w1', levelIndex: 3 },
+    });
+    tap(scene, ...RECORDED.flewOffMidSlide[1], 'ride');
+    for (let i = 0; i < 3; i += 1) await Promise.resolve();
+    for (let i = 0; i < 300; i += 1) {
+      // sounds are asked for before the frame is drawn, one step past the last drawn time
+      elapsed = (playbackSpy.mock.lastCall?.[2] ?? 0) + 0.016;
+      scene.update(0, 16);
+    }
+    expect(heard).toHaveLength(1);
+    expect(heard[0]).toBeGreaterThanOrEqual(hit);
+    expect(heard[0]).toBeLessThan(hit + 0.04);
   });
 
   it('gives the rider the cart of the world, on the deck and on the ride', () => {

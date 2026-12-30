@@ -482,7 +482,7 @@ describe('the cart on the deck of the build screen', () => {
             const view = buildView(
               nodes,
               screen,
-              worldInsets('build', layout, 16),
+              worldInsets('build', layout, 24),
               layout.topBar.height,
               deckHeadTop(look),
               aboardParts,
