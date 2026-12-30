@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { WORLDS } from '../content/worlds';
 import { freshProgress, type DraftRun, type Reward, type WorldDef } from '../core';
 import { RideSounds } from './rideSounds';
-import { RECORDED, recordedRun } from './testFixtures';
+import { RECORDED, recordedRun } from './recordedRides';
 import { REWARD_LOCK, reduceGame, startLevel, type GameState } from './utils/game';
 import { SCORE_DWELL } from './utils/flow';
 
@@ -53,7 +53,7 @@ const rig = (): {
   return { sounds, log, count: (what) => log.filter((entry) => entry === what).length };
 };
 
-const ride = (name: keyof typeof RECORDED): DraftRun => recordedRun(...RECORDED[name]);
+const ride = (name: keyof typeof RECORDED): DraftRun => recordedRun(name);
 
 const stepsTo = (sounds: RideSounds, run: DraftRun, to: number, dt = 1 / 60): number => {
   let at = 0;

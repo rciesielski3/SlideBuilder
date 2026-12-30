@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { impactOf } from '../../core';
-import { RECORDED, recordedRun } from '../testFixtures';
+import { RECORDED, recordedRun } from '../recordedRides';
 import { GAUGE_MAX_KMH } from './gauge';
 import { outcomeSound, rideCues, speedLevel } from './rideCues';
 
-const run = (name: keyof typeof RECORDED): ReturnType<typeof recordedRun> => recordedRun(...RECORDED[name]);
+const run = (name: keyof typeof RECORDED): ReturnType<typeof recordedRun> => recordedRun(name);
 
 const events = (name: keyof typeof RECORDED): string[] => {
   const { ride, crash } = run(name);

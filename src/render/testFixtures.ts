@@ -1,9 +1,6 @@
 import { HAIR_COLOURS, type SkinCatalogue } from '../content/skins';
-import { WORLDS } from '../content/worlds';
 import {
   levelContext,
-  rideDraft,
-  type DraftRun,
   LOOK_SLOTS,
   MAX_PIECES,
   PIECES,
@@ -165,23 +162,3 @@ export const contrast = (a: number | string, b: number | string): number => {
   const [high = 0, low = 0] = [luminance(a), luminance(b)].sort((x, y) => y - x);
   return (high + 0.05) / (low + 0.05);
 };
-
-/** A real ride on a level of the first world, ragdoll included; the tracks are the ones the level reports found. */
-export const recordedRun = (levelIndex: number, pieces: readonly PieceKind[]): DraftRun => {
-  const world = WORLDS.find((w) => w.id === 'w1');
-  const level = world?.levels[levelIndex];
-  const run = world && level && rideDraft({ pieces: [...pieces] }, levelContext(world, level));
-  if (!run) throw new Error('no such ride');
-  return run;
-};
-
-export const RECORDED = {
-  hopAndFeet: [3, ['straight', 'straight', 'straight', 'curve-up', 'bump', 'straight']],
-  twoHopsAndFeet: [3, ['curve-up', 'curve-down', 'bump', 'bump', 'curve-up']],
-  feetNoHop: [0, ['curve-down', 'straight', 'straight']],
-  fellWithHopAndStars: [3, ['straight', 'straight', 'curve-down', 'curve-up', 'bump', 'bump']],
-  fellOneStar: [3, ['straight', 'curve-down', 'curve-down', 'straight']],
-  flewOff: [0, ['curve-down', 'curve-down', 'curve-down']],
-  flewOffAfterHop: [3, ['straight', 'bump', 'bump']],
-  stalled: [1, ['curve-up', 'curve-up', 'curve-up', 'straight']],
-} as const satisfies Record<string, readonly [number, readonly PieceKind[]]>;
