@@ -547,6 +547,12 @@ const finds = (): { x: number; y: number; width: number; height: number }[] => {
 };
 
 describe('the finds in the ground', () => {
+  it('leave nothing lying among the boulders behind the track', () => {
+    const boulders = plane('fence').painted;
+    expect(boulders.filter((c) => c.name === 'fill')).toHaveLength(1);
+    expect(boulders.filter((c) => c.name === 'arc' || c.name === 'ellipse')).toEqual([]);
+  });
+
   it('are tints of the ground without a halo, so that they read as rock', () => {
     for (const colour of findColours) {
       expect(contrast(colour, theme.ground)).toBeGreaterThan(1.15);
