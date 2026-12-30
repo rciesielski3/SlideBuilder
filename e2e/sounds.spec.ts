@@ -32,5 +32,5 @@ test('asks for one sound per accepted tap, start alone for Jedz, and none for a 
   await expectMenu(page, { screen: 'levelSelect' });
   await expect
     .poll(() => played(page))
-    .toEqual(['tap', 'tap', 'tap', 'place', 'undo', 'place', 'trash', 'place', 'start', 'tap']);
+    .toEqual(['tap', 'tap', 'tap', 'place', 'undo', 'place', 'trash', 'place', 'start', 'feet', 'star1', 'tap']);
 });
