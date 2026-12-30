@@ -20,7 +20,8 @@ const mocks = vi.hoisted(() => ({
   sync: vi.fn<() => Promise<SyncOutcome>>(),
   loadStoredProgress: vi.fn<() => Promise<{ progress: Progress; status: string }>>(),
   save: vi.fn<(progress: Progress) => Promise<void>>(),
-  loadLocale: vi.fn<() => Promise<'pl' | 'en' | undefined>>(),
+  load: vi.fn<() => Promise<{ locale?: 'pl' | 'en'; sound: boolean; vibration: boolean }>>(),
+  saveSettings: vi.fn<(patch: object) => Promise<void>>(),
   saveLocale: vi.fn<(locale: string) => Promise<void>>(),
   loadUiFonts: vi.fn<(fonts: unknown) => Promise<void>>(),
   resizeCanvas: vi.fn<(width: number, height: number) => void>(),
@@ -75,7 +76,7 @@ vi.mock('./platform/progressStore', () => ({
   createProgressStore: (): object => ({ loadStoredProgress: mocks.loadStoredProgress, save: mocks.save }),
 }));
 vi.mock('./platform/settingsStore', () => ({
-  createSettingsStore: (): object => ({ loadLocale: mocks.loadLocale, saveLocale: mocks.saveLocale }),
+  createSettingsStore: (): object => ({ load: mocks.load, save: mocks.saveSettings, saveLocale: mocks.saveLocale }),
 }));
 
 const stored: Progress = {
@@ -119,7 +120,8 @@ beforeEach(async () => {
   mocks.lockLandscape.mockResolvedValue();
   mocks.loadStoredProgress.mockResolvedValue({ progress: stored, status: 'ok' });
   mocks.save.mockResolvedValue();
-  mocks.loadLocale.mockResolvedValue(undefined);
+  mocks.load.mockResolvedValue({ sound: true, vibration: true });
+  mocks.saveSettings.mockResolvedValue();
   mocks.saveLocale.mockResolvedValue();
   mocks.sync.mockResolvedValue({ status: 'unavailable' });
   await import('./main');
@@ -242,7 +244,15 @@ interface Wired {
     state: () => { screen: string };
     scene: () => string;
     progress: () => Progress;
-    dispatch: (event: { type: string; worldId?: string; index?: number; locale?: string; page?: number }) => boolean;
+    audio: () => { sound: boolean; vibration: boolean } | undefined;
+    dispatch: (event: {
+      type: string;
+      worldId?: string;
+      index?: number;
+      locale?: string;
+      page?: number;
+      setting?: string;
+    }) => boolean;
   };
   readonly ride: {
     launch: () => { ref: unknown; progress: Progress } | undefined;
@@ -332,7 +342,7 @@ describe('app navigation wiring', () => {
 
 describe('settings wiring', () => {
   it('starts in the stored language instead of the system one', async () => {
-    mocks.loadLocale.mockResolvedValue('en');
+    mocks.load.mockResolvedValue({ locale: 'en', sound: true, vibration: true });
     vi.resetModules();
     await import('./main');
     await vi.waitFor(() => {
@@ -351,6 +361,35 @@ describe('settings wiring', () => {
     nav.dispatch({ type: 'language', locale: 'en' });
     expect(getLocale()).toBe('en');
     expect(mocks.saveLocale.mock.calls).toEqual([['en']]);
+  });
+
+  it('starts with the switches the store holds and saves a flip', async () => {
+    mocks.load.mockResolvedValue({ sound: false, vibration: true });
+    vi.resetModules();
+    mocks.createGame.mockClear();
+    await import('./main');
+    await vi.waitFor(() => {
+      expect(mocks.createGame).toHaveBeenCalled();
+    });
+    const { nav } = wired();
+    expect(nav.audio()).toEqual({ sound: false, vibration: true });
+    nav.dispatch({ type: 'settings' });
+    nav.dispatch({ type: 'toggle', setting: 'vibration' });
+    expect(nav.audio()).toEqual({ sound: false, vibration: false });
+    expect(mocks.saveSettings.mock.calls).toEqual([[{ vibration: false }]]);
+  });
+
+  it('hides the switches in a production build', async () => {
+    vi.stubEnv('DEV', false);
+    vi.stubEnv('MODE', 'production');
+    vi.resetModules();
+    mocks.createGame.mockClear();
+    await import('./main');
+    await vi.waitFor(() => {
+      expect(mocks.createGame).toHaveBeenCalled();
+    });
+    vi.unstubAllEnvs();
+    expect(wired().nav.audio()).toBeUndefined();
   });
 
   it('saves the cleared progress after a confirmed reset', () => {

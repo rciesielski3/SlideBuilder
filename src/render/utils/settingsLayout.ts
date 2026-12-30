@@ -53,6 +53,11 @@ export interface SettingsLayout {
   readonly header: HeaderLayout;
   readonly panel: Rect;
   readonly language: Rect;
+  readonly sound?: Rect;
+  readonly vibration?: Rect;
+  /** The language row spans the panel and the rest sit two to a line; used with the switches wherever there are two columns, and on a narrow panel too short for one. */
+  readonly compact: boolean;
+  readonly narrow: boolean;
   readonly about: Rect;
   readonly adults: Rect;
   readonly reset: Rect;
@@ -60,6 +65,7 @@ export interface SettingsLayout {
 }
 
 const SETTINGS_ROWS = 3;
+const AUDIO_ROWS = 2;
 interface ResetSpacing {
   readonly above: number;
   readonly below: number;
@@ -68,11 +74,20 @@ interface ResetSpacing {
 const TIGHT_ROWS: RowSpacing = { inset: 6, pitch: MIN_TARGET + 4, height: MIN_TARGET };
 const TIGHT_RESET: ResetSpacing = { above: 8, below: 8 };
 
-export const settingsLayout = (screen: Size, safeArea: Insets): SettingsLayout => {
+export const settingsLayout = (screen: Size, safeArea: Insets, audio = false): SettingsLayout => {
   const { header, panel, narrow } = panelLayout(screen, safeArea);
   const columns = narrow ? 1 : 2;
-  const build = (spacing: RowSpacing, reset: ResetSpacing): SettingsLayout => {
-    const [language = panel, about = panel, adults = panel] = panelRows(panel, SETTINGS_ROWS, columns, spacing);
+  const build = (spacing: RowSpacing, reset: ResetSpacing, compact = false): SettingsLayout => {
+    const count = SETTINGS_ROWS + (audio ? AUDIO_ROWS : 0);
+    const rows = compact
+      ? [
+          ...panelRows(panel, 1, 1, spacing),
+          ...panelRows(panel, count - 1, 2, { ...spacing, inset: spacing.inset + spacing.pitch }),
+        ]
+      : panelRows(panel, count, columns, spacing);
+    const [language = panel, ...rest] = rows;
+    const [sound, vibration] = audio ? rest.splice(0, AUDIO_ROWS) : [];
+    const [about = panel, adults = panel] = rest;
     // right column: the dialog's deleting button is on the left, so a double tap on Reset cannot reach it
     const [versionColumn = panel, resetColumn = panel] = panelRows(panel, 2);
     const line = { y: adults.y + adults.height + reset.above, height: RESET.height };
@@ -80,15 +95,21 @@ export const settingsLayout = (screen: Size, safeArea: Insets): SettingsLayout =
     return {
       header,
       panel: { ...panel, height: resetRect.y + RESET.height + reset.below - panel.y },
+      compact,
+      narrow,
       language,
+      ...(sound && vibration && { sound, vibration }),
       about,
       adults,
       reset: resetRect,
       version: { ...versionColumn, ...line },
     };
   };
-  const roomy = build({ inset: PAD.roomy, pitch: ROW.pitch, height: ROW.height }, RESET);
-  return roomy.panel.height <= panel.height ? roomy : build(TIGHT_ROWS, TIGHT_RESET);
+  const twoColumns = audio && !narrow;
+  const roomy = build({ inset: PAD.roomy, pitch: ROW.pitch, height: ROW.height }, RESET, twoColumns);
+  if (roomy.panel.height <= panel.height) return roomy;
+  const tight = build(TIGHT_ROWS, TIGHT_RESET, twoColumns);
+  return tight.panel.height <= panel.height || !audio || twoColumns ? tight : build(TIGHT_ROWS, TIGHT_RESET, true);
 };
 
 export interface AboutLayout {

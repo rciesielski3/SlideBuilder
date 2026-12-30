@@ -13,7 +13,7 @@ import { createSettingsStore } from './platform/settingsStore';
 import { samePacks } from './core';
 import { TEASER } from './content/teaser';
 import { WORLDS } from './content/worlds';
-import { debugCatalogue, debugPurchases } from './render/debugState';
+import { DEBUG, debugCatalogue, debugPurchases } from './render/debugState';
 import { MenuScene } from './render/scenes/MenuScene';
 import { HINT_EVENT, RideScene } from './render/scenes/RideScene';
 import { createNavigator } from './render/utils/navigator';
@@ -24,13 +24,15 @@ import { backingSize, pixelRatio } from './render/utils/density';
 import { PALETTE } from './render/theme';
 
 const EXIT_WINDOW_MS = 2000;
+// no sound or vibration exists yet, so players do not see the switches; dev and e2e builds do
+const SHOW_AUDIO_SETTINGS = false as boolean;
 
 const boot = async (): Promise<void> => {
   const store = createProgressStore();
   const settings = createSettingsStore();
-  const [{ progress }, locale] = await Promise.all([
+  const [{ progress }, { locale, sound, vibration }] = await Promise.all([
     store.loadStoredProgress(),
-    settings.loadLocale(),
+    settings.load(),
     loadUiFonts(document.fonts),
   ]);
   setLocale(locale ?? detectLocale(navigator.languages));
@@ -46,6 +48,10 @@ const boot = async (): Promise<void> => {
       setLocale(next);
       void settings.saveLocale(next);
     },
+    ...((SHOW_AUDIO_SETTINGS || DEBUG) && {
+      audio: { sound, vibration },
+      saveSetting: (patch): void => void settings.save(patch),
+    }),
     saveProgress: (next) => void store.save(next),
     openLink: (link) => {
       openExternal(link);

@@ -6,6 +6,7 @@ import { UI } from '../theme';
 import { centre } from '../ui/items';
 import type { MenuItem, MenuView } from '../ui/types';
 import { MIN_TARGET, type Rect } from './layout';
+import type { AudioSettings } from './settingsView';
 import type { MenuEvent, MenuState } from './menuFlow';
 import { activeLayer, layerTexts, menuView, tapEvent } from './menuView';
 import { createNavigator, type Navigator } from './navigator';
@@ -57,11 +58,14 @@ const starred = (stars: readonly (0 | 1 | 2 | 3)[]): Progress => ({
   levels: Object.fromEntries(stars.map((s, i) => [`t${String(i + 1)}`, { stars: s, bestScore: 1, attempts: 1 }])),
 });
 
+const AUDIO = { sound: true, vibration: false };
+
 const viewOf = (
   state: MenuState,
   { size, safe }: { readonly size: Size; readonly safe: typeof none } = SCREENS[0],
   progress = freshProgress(),
-): MenuView => menuView(state, [TEST_WORLD], progress, size, safe, undefined, '1.2.3');
+  audio?: AudioSettings,
+): MenuView => menuView(state, [TEST_WORLD], progress, size, safe, undefined, '1.2.3', undefined, audio);
 
 const texts = (view: MenuView): string[] => layerTexts(activeLayer(view)).map(({ text }) => text);
 const find = (view: MenuView, id: string): MenuItem => {
@@ -343,5 +347,149 @@ describe('grown-ups view', () => {
     expect(texts(viewOf({ screen: 'adults' }))).toEqual(
       expect.arrayContaining(['For Grown-Ups', 'Contact us', 'Privacy policy online']),
     );
+  });
+});
+
+describe('sound and vibration switches', () => {
+  const overlap = (a: Rect, b: Rect): boolean =>
+    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+  const ROWS = ['language', 'sound', 'vibration', 'about', 'adults', 'reset'];
+
+  it('are absent while the flag is off: no row, no text, the same rows as before', () => {
+    const view = viewOf(SETTINGS, SCREENS[0], starred([1]));
+    expect(view.base.items.map((i) => i.id)).toEqual([
+      'back',
+      'title',
+      'panel',
+      'language',
+      'language:0',
+      'language:1',
+      'about',
+      'adults',
+      'reset',
+    ]);
+    expect(texts(view)).not.toContain('Dźwięki');
+    expect(texts(view)).not.toContain('Wibracje');
+  });
+
+  it.each([
+    {
+      size: { width: 832, height: 384 },
+      rects: {
+        panel: { x: 56, y: 66, width: 720, height: 220 },
+        language: { x: 72, y: 82, width: 336, height: 56 },
+        about: { x: 424, y: 82, width: 336, height: 56 },
+        adults: { x: 72, y: 146, width: 336, height: 56 },
+        reset: { x: 424, y: 218, width: 336, height: 48 },
+      },
+    },
+    {
+      size: { width: 568, height: 320 },
+      rects: {
+        panel: { x: 16, y: 66, width: 536, height: 220 },
+        language: { x: 32, y: 82, width: 244, height: 56 },
+        about: { x: 292, y: 82, width: 244, height: 56 },
+        adults: { x: 32, y: 146, width: 244, height: 56 },
+        reset: { x: 292, y: 218, width: 244, height: 48 },
+      },
+    },
+    {
+      size: { width: 390, height: 844 },
+      rects: {
+        panel: { x: 16, y: 66, width: 358, height: 284 },
+        language: { x: 32, y: 82, width: 326, height: 56 },
+        about: { x: 32, y: 146, width: 326, height: 56 },
+        adults: { x: 32, y: 210, width: 326, height: 56 },
+        reset: { x: 203, y: 282, width: 155, height: 48 },
+      },
+    },
+  ])(
+    'keep the rows exactly where the release has them at $size.width x $size.height when the flag is off',
+    ({ size, rects }) => {
+      const view = viewOf(SETTINGS, { size, safe: none });
+      for (const [id, rect] of Object.entries(rects)) expect(find(view, id).rect, id).toEqual(rect);
+    },
+  );
+
+  it('show a row each, between the language and the about screen, with the switch as it is set', () => {
+    const view = viewOf(SETTINGS, SCREENS[0], freshProgress(), AUDIO);
+    expect(view.base.items.map((i) => i.id)).toEqual([
+      'back',
+      'title',
+      'panel',
+      'language',
+      'language:0',
+      'language:1',
+      'sound',
+      'vibration',
+      'about',
+      'adults',
+      'reset',
+    ]);
+    expect(texts(view)).toEqual(expect.arrayContaining(['Dźwięki', 'Wibracje']));
+    expect(find(view, 'sound').icons).toEqual([expect.objectContaining({ kind: 'switch', on: true })]);
+    expect(find(view, 'vibration').icons).toEqual([expect.objectContaining({ kind: 'switch', on: false })]);
+    expect(find(view, 'sound').event).toEqual({ type: 'toggle', setting: 'sound' });
+    expect(find(view, 'vibration').event).toEqual({ type: 'toggle', setting: 'vibration' });
+  });
+
+  it('are named in English when the game is', () => {
+    setLocale('en');
+    expect(texts(viewOf(SETTINGS, SCREENS[0], freshProgress(), AUDIO))).toEqual(
+      expect.arrayContaining(['Sounds', 'Vibration']),
+    );
+  });
+
+  describe.each(['pl', 'en'] as const)('in %s', (locale) => {
+    it.each(TAP_SCREENS)('fit $name with insets $safe without overlap', ({ size, safe, name }) => {
+      setLocale(locale);
+      const screen = { size, safe, name };
+      {
+        const view = viewOf(SETTINGS, screen, starred([1]), AUDIO);
+        const panel = find(view, 'panel').rect;
+        const free = {
+          x: safe.left,
+          y: safe.top,
+          width: size.width - safe.left - safe.right,
+          height: size.height - safe.top - safe.bottom - UI.lip,
+        };
+        const rows = ROWS.map((id) => find(view, id).rect);
+        for (const [i, rect] of rows.entries()) {
+          expect(inside(rect, panel), ROWS[i]).toBe(true);
+          expect(inside(rect, free), ROWS[i]).toBe(true);
+          expect(Math.min(rect.width, rect.height), ROWS[i]).toBeGreaterThanOrEqual(MIN_TARGET);
+          for (const other of rows.slice(i + 1)) expect(overlap(rect, other), ROWS[i]).toBe(false);
+        }
+        for (const text of view.base.texts) expect(inside(text.box, panel)).toBe(true);
+      }
+    });
+  });
+
+  it.each([
+    { width: 568, height: 320 },
+    { width: 640, height: 360 },
+    { width: 844, height: 390 },
+    { width: 2400, height: 1080 },
+  ])('lay out the language across the panel and the other rows two to a line on $width x $height', (size) => {
+    const view = viewOf(SETTINGS, { size, safe: none }, freshProgress(), AUDIO);
+    const [language, sound, vibration, about, adults] = ['language', 'sound', 'vibration', 'about', 'adults'].map(
+      (id) => find(view, id).rect,
+    );
+    if (!language || !sound || !vibration || !about || !adults) throw new Error('missing row');
+    expect(language.width).toBeCloseTo(sound.width * 2 + 16);
+    expect(sound.x).toBe(language.x);
+    expect(vibration.x).toBeGreaterThan(sound.x);
+    expect(about.x).toBe(sound.x);
+    expect(adults.x).toBe(vibration.x);
+    expect(vibration.y).toBe(sound.y);
+    expect(adults.y).toBe(about.y);
+    expect(sound.y).toBeGreaterThan(language.y);
+    expect(about.y).toBeGreaterThan(sound.y);
+  });
+
+  it('give a tap on a row to its own switch', () => {
+    const view = viewOf(SETTINGS, SCREENS[0], freshProgress(), AUDIO);
+    expect(tapEvent(view, centre(find(view, 'sound').rect))).toEqual({ type: 'toggle', setting: 'sound' });
+    expect(tapEvent(view, centre(find(view, 'vibration').rect))).toEqual({ type: 'toggle', setting: 'vibration' });
   });
 });

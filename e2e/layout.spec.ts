@@ -367,6 +367,26 @@ test.describe('menu screens', () => {
   }
 });
 
+test.describe('settings with the sound and vibration switches', () => {
+  for (const { name, size, insets } of screenVariants) {
+    for (const locale of LOCALES) {
+      test(`fits every ${locale} text with room to spare on ${name}`, async ({ page }) => {
+        setLocale(locale);
+        const state: MenuState = { screen: 'settings', confirmingReset: false };
+        const texts = progresses.flatMap((progress) =>
+          layerTexts(
+            menuView(state, menuWorlds, progress, size, insets, TEASER, '10.10.10', undefined, {
+              sound: true,
+              vibration: false,
+            }).base,
+          ),
+        );
+        await expectTextsFit(page, texts);
+      });
+    }
+  }
+});
+
 // the cards show a name when the thing is owned and where it comes from when it is not, so both are checked
 const everyReward = {
   ...freshProgress(),

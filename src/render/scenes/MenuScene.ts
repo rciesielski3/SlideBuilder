@@ -245,7 +245,17 @@ export class MenuScene extends Phaser.Scene {
 
   private get view(): ReturnType<typeof menuView> {
     const { nav, worlds, teaser, version, catalogue } = this.deps;
-    return menuView(nav.state(), worlds, this.progress, this.screenSize, this.safeArea, teaser, version, catalogue);
+    return menuView(
+      nav.state(),
+      worlds,
+      this.progress,
+      this.screenSize,
+      this.safeArea,
+      teaser,
+      version,
+      catalogue,
+      nav.audio(),
+    );
   }
 
   private lookOf(state: LookState): LookParts {
@@ -598,6 +608,7 @@ export class MenuScene extends Phaser.Scene {
   private publish(view: ReturnType<typeof menuView>): void {
     const state = this.deps.nav.state();
     const { items, texts: labels } = activeLayer(view);
+    const audio = this.deps.nav.audio();
     publishState({
       scene: 'menu',
       screen: state.screen,
@@ -605,6 +616,7 @@ export class MenuScene extends Phaser.Scene {
       ...this.pagesPublished(),
       ...(view.scenery && { theme: view.scenery.theme }),
       progress: this.progress,
+      ...(audio && { settings: audio }),
       labels: labels.map(({ text }) => text),
       items: items.map(({ id, rect, look, event, stars, missing, texts }) => ({
         id,

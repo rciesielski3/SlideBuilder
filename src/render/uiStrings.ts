@@ -71,6 +71,8 @@ export const UI_STRINGS = {
   'unlock.use': entry('Użyj (masz {n})', 'Use (you have {n})'),
   settings: entry('Ustawienia', 'Settings'),
   language: entry('Język', 'Language'),
+  sound: entry('Dźwięki', 'Sounds'),
+  vibration: entry('Wibracje', 'Vibration'),
   about: entry('O grze', 'About'),
   version: entry('Wersja {value}', 'Version {value}'),
   resetProgress: entry('Wyzeruj postęp', 'Reset progress'),

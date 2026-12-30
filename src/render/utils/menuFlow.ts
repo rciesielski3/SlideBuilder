@@ -60,7 +60,8 @@ export type MenuEvent =
   | { readonly type: 'gate' | 'erase' | 'submit' }
   | { readonly type: 'digit'; readonly digit: string }
   | { readonly type: 'open'; readonly link: ExternalLink }
-  | { readonly type: 'language'; readonly locale: Locale };
+  | { readonly type: 'language'; readonly locale: Locale }
+  | { readonly type: 'toggle'; readonly setting: 'sound' | 'vibration' };
 
 export const worldAfter = (worlds: readonly WorldDef[], worldId: string): WorldDef | undefined => {
   const index = worlds.findIndex((w) => w.id === worldId);
@@ -130,10 +131,11 @@ const canBuy = (
 export const effectOf = (
   state: MenuState,
   event: MenuEvent,
-): 'language' | 'reset' | 'wear' | 'open' | 'useKey' | undefined => {
+): 'language' | 'toggle' | 'reset' | 'wear' | 'open' | 'useKey' | undefined => {
   if (event.type === 'useKey' && state.screen === 'look' && state.unlocking !== undefined) return 'useKey';
   if (event.type === 'open' && state.screen === 'adults') return 'open';
   if (event.type === 'language' && inSettings(state)) return 'language';
+  if (event.type === 'toggle' && inSettings(state)) return 'toggle';
   if (event.type === 'reset' && state.screen === 'settings' && state.confirmingReset) return 'reset';
   if ((event.type === 'wear' || event.type === 'wearColour') && lookOpen(state)) return 'wear';
   return undefined;
@@ -262,6 +264,7 @@ export const reduceMenu = (
     case 'page':
       return state.screen === 'about' ? { screen: event.page } : state;
     case 'language':
+    case 'toggle':
       return state;
     case 'back':
       switch (state.screen) {

@@ -16,6 +16,7 @@ import type { ExternalLink } from '../../platform/externalLinks';
 import type { Purchases, SyncOutcome } from '../../platform/purchases';
 import type { Locale } from '../locale';
 import { effectOf, HOME, reduceMenu, shopEffect, type MenuEvent, type MenuState } from './menuFlow';
+import type { AudioSettings } from './settingsView';
 import { needsFollowUp } from './shop';
 
 export type SceneKey = 'menu' | 'ride';
@@ -29,6 +30,8 @@ export interface Navigator {
   readonly state: () => MenuState;
   readonly scene: () => SceneKey;
   readonly progress: () => Progress;
+  /** The switches the settings screen shows; undefined while it hides them. */
+  readonly audio: () => AudioSettings | undefined;
   readonly setProgress: (progress: Progress) => void;
   readonly launch: () => Launch | undefined;
   /** Returns whether the menu has to be drawn again. */
@@ -46,6 +49,9 @@ export interface NavigatorDeps {
   readonly progress: Progress;
   readonly show: (next: SceneKey, previous: SceneKey) => void;
   readonly pickLanguage: (locale: Locale) => void;
+  /** Without it the settings screen has no sound and vibration switches. */
+  readonly audio?: AudioSettings;
+  readonly saveSetting?: (patch: Partial<AudioSettings>) => void;
   readonly saveProgress: (progress: Progress) => void;
   readonly openLink: (link: ExternalLink) => void;
   readonly year: () => number;
@@ -61,6 +67,8 @@ export const createNavigator = ({
   progress: initial,
   show,
   pickLanguage,
+  audio: initialAudio,
+  saveSetting,
   saveProgress,
   openLink,
   year,
@@ -70,6 +78,7 @@ export const createNavigator = ({
 }: NavigatorDeps): Navigator => {
   let state: MenuState = HOME;
   let progress = initial;
+  let audio = initialAudio;
   // kept for the session only: the world map opens where the player last played
   let lastWorldId: string | undefined;
   const reduce = (event: MenuEvent): MenuState =>
@@ -160,6 +169,7 @@ export const createNavigator = ({
     state: () => state,
     scene: () => sceneOf(state),
     progress: () => progress,
+    audio: () => audio,
     setProgress: (next): void => {
       progress = next;
     },
@@ -169,6 +179,10 @@ export const createNavigator = ({
       const effect = effectOf(state, event);
       const next = reduce(event);
       if (event.type === 'language' && effect === 'language') pickLanguage(event.locale);
+      if (event.type === 'toggle' && effect === 'toggle' && audio) {
+        audio = { ...audio, [event.setting]: !audio[event.setting] };
+        saveSetting?.({ [event.setting]: audio[event.setting] });
+      }
       if (event.type === 'open' && effect === 'open') openLink(event.link);
       if (effect === 'reset') {
         progress = resetProgress(progress);

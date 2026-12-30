@@ -25,6 +25,8 @@ export interface MenuDebugState {
   /** The theme the backdrop is painted in. */
   readonly theme?: string;
   readonly progress: Progress;
+  /** The sound and vibration switches, while the settings screen shows them. */
+  readonly settings?: { readonly sound: boolean; readonly vibration: boolean };
   readonly items: readonly MenuDebugItem[];
   /** Texts that belong to no item. */
   readonly labels: readonly string[];
