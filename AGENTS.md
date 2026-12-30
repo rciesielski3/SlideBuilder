@@ -15,12 +15,11 @@ Imported by `CLAUDE.md`. Agent definitions live in `.claude/agents/`.
 
 - `pnpm dev`: Vite dev server (desktop browser, hot reload).
 - `pnpm verify`: version consistency check, format check, lint, typecheck (app, core, node), unit tests with coverage, build, agent validation.
-- `pnpm test:e2e`: Playwright smoke test against a production build.
+- `pnpm test:e2e`: Playwright against an e2e build (`--mode e2e`, with debug state) and, for `e2e/production.spec.ts`, against a second server with the plain production build in `dist-production/` (sound, switches, unfinished content).
 - `pnpm sim:report [seed] [count]`: outcome, score and dismount stats over seeded random tracks; not part of `verify`.
 - `pnpm levels:report [level id...] [--suggest]`: enumerates every legal track of each level in `src/content/worlds` (parallel, minutes for the largest levels); star shares vs difficulty targets, suggested `minScore`, reference and margin, bump-dominance check; `--suggest` prints only the suggested thresholds; not part of `verify`.
 - `pnpm measure:crash [--device]`: crash computation time in desktop Chromium (CPU-throttled) or on an attached phone; not part of `verify`.
-- `pnpm cap:sync`: build web assets and sync them into `android/`; the build has no sound (Play release).
-- `pnpm cap:sync:dev`: the same with `VITE_AUDIO=1`, so sound and its settings switches are on (the `.dev` test app). Release workflows never set it.
+- `pnpm cap:sync`: build web assets and sync them into `android/`.
 - `pnpm cap:open`: open `android/` in Android Studio.
 - `pnpm version:check` / `pnpm version:bump <patch|minor|major>`: app version in `android/app/build.gradle` + `package.json`.
 - `pnpm fix`: auto-fix lint and formatting.
@@ -46,5 +45,6 @@ Imported by `CLAUDE.md`. Agent definitions live in `.claude/agents/`.
 - Ride physics runs on a fixed timestep, so the same track always gives the same result.
 - Shared helpers live in `src/core/utils` or `src/render/utils`; reuse before adding.
 - Tests are named by behaviour; no snapshot tests.
+- Sound and vibration ship on by default in every build; the Sounds and Vibration switches are in Settings. An e2e build (`--mode e2e`) plays only with `?audio=1` and creates no haptics port.
 - No network calls, ads, analytics or third-party SDKs in v1 (Google Play Families policy).
   Exceptions: Google Play Billing via `@capgo/native-purchases` (purchases only; still no ads or analytics); two fixed links (contact, privacy policy) handed to the system browser from the grown-ups area, behind the age gate (`src/platform/externalLinks.ts`).

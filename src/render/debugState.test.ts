@@ -50,38 +50,20 @@ describe('debugCatalogue', () => {
 describe('audio switch of the build', () => {
   const nullPort = (): SoundPort => ({ ...createNullSoundPort() });
 
-  it('is off in a production build, on in dev and e2e, and on in a production build made with VITE_AUDIO=1', async () => {
-    expect((await loadWith('production', false)).audioEnabled()).toBe(false);
-    expect((await loadWith('development', true)).audioEnabled()).toBe(true);
-    expect((await loadWith('e2e', false)).audioEnabled()).toBe(true);
-    vi.stubEnv('VITE_AUDIO', '1');
-    expect((await loadWith('production', false)).audioEnabled()).toBe(true);
-    vi.stubEnv('VITE_AUDIO', '0');
-    expect((await loadWith('production', false)).audioEnabled()).toBe(false);
-  });
-
-  it('never creates the engine in a production build, whatever the address says', async () => {
+  it('creates the engine in a production build and in development, whatever the address says', async () => {
     const create = vi.fn(nullPort);
     const prod = await loadWith('production', false);
-    expect(prod.chooseSoundPort('', create).status().state).toBe('off');
-    expect(prod.chooseSoundPort('?audio=1', create).status().state).toBe('off');
-    expect(create).not.toHaveBeenCalled();
-  });
-
-  it('creates the engine in a production build made with VITE_AUDIO=1 and in development', async () => {
-    const create = vi.fn(nullPort);
-    vi.stubEnv('VITE_AUDIO', '1');
-    (await loadWith('production', false)).chooseSoundPort('', create);
-    expect(create).toHaveBeenCalledTimes(1);
-    vi.unstubAllEnvs();
-    (await loadWith('development', true)).chooseSoundPort('', create);
+    prod.chooseSoundPort('', create);
+    prod.chooseSoundPort('?audio=0', create);
     expect(create).toHaveBeenCalledTimes(2);
+    (await loadWith('development', true)).chooseSoundPort('', create);
+    expect(create).toHaveBeenCalledTimes(3);
   });
 
   it('keeps the e2e build silent unless the page asks for the engine', async () => {
     const create = vi.fn(nullPort);
     const e2e = await loadWith('e2e', false);
-    e2e.chooseSoundPort('', create);
+    expect(e2e.chooseSoundPort('', create).status().state).toBe('off');
     expect(create).not.toHaveBeenCalled();
     e2e.chooseSoundPort('?audio=1', create);
     expect(create).toHaveBeenCalledTimes(1);
@@ -182,13 +164,11 @@ describe('vibration debugging', () => {
     setEnabled: vi.fn<HapticsPort['setEnabled']>(),
   });
 
-  it('uses the plugin port only when audio is on and the build is not e2e', async () => {
+  it('uses the plugin port in every build except an e2e one', async () => {
     const create = vi.fn(port);
-    (await loadWith('production', false)).chooseHapticsPort(create);
     (await loadWith('e2e', false)).chooseHapticsPort(create);
     expect(create).not.toHaveBeenCalled();
     (await loadWith('development', true)).chooseHapticsPort(create);
-    vi.stubEnv('VITE_AUDIO', '1');
     (await loadWith('production', false)).chooseHapticsPort(create);
     expect(create).toHaveBeenCalledTimes(2);
   });

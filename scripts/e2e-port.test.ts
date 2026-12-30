@@ -4,7 +4,7 @@ import { createServer, type AddressInfo, type Server } from 'node:net';
 import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import config from '../playwright.config';
-import { isListening, resolveE2ePort } from './e2e-port';
+import { isListening, productionPort, resolveE2ePort } from './e2e-port';
 
 const ROOT = '/repo/worktrees/a';
 
@@ -88,12 +88,28 @@ describe('e2e preflight', () => {
 });
 
 describe('e2e web server config', () => {
-  it('never reuses a server and takes readiness only from the one it starts', () => {
-    expect(config.webServer).toMatchObject({
-      reuseExistingServer: false,
-      wait: { stdout: expect.any(RegExp) as unknown },
-    });
-    expect(config.webServer).not.toHaveProperty('url');
-    expect(config.webServer).not.toHaveProperty('port');
+  const servers = (): readonly object[] => (Array.isArray(config.webServer) ? config.webServer : []);
+
+  it('never reuses a server and takes readiness only from the ones it starts', () => {
+    expect(servers()).toHaveLength(2);
+    for (const server of servers()) {
+      expect(server).toMatchObject({ reuseExistingServer: false, wait: { stdout: expect.any(RegExp) as unknown } });
+      expect(server).not.toHaveProperty('url');
+      expect(server).not.toHaveProperty('port');
+    }
+  });
+
+  it('builds the production server in its own folder and not in e2e mode', () => {
+    const [e2e, production] = servers() as { command: string }[];
+    expect(e2e?.command).toContain('--mode e2e');
+    expect(production?.command).not.toContain('--mode');
+    expect(production?.command).toContain('--outDir dist-production');
+  });
+});
+
+describe('production port', () => {
+  it('is the next port, or the one below at the top of the range', () => {
+    expect(productionPort(4173)).toBe(4174);
+    expect(productionPort(65535)).toBe(65534);
   });
 });

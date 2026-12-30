@@ -31,12 +31,6 @@ export interface AudioDebug {
 
 export const DEBUG = import.meta.env.DEV || import.meta.env.MODE === 'e2e';
 
-/**
- * Sound and its switches exist in dev and e2e builds and in a production build made with VITE_AUDIO=1 (the .dev test
- * app); the Play release sets nothing, so it has neither the switches nor an engine.
- */
-export const audioEnabled = (): boolean => DEBUG || import.meta.env.VITE_AUDIO === '1';
-
 /** A fake Google Play the e2e specs plant before the app boots; production builds never look for one. */
 export const debugPurchases = (): Purchases | undefined => (DEBUG ? window.slideBuilderPurchases : undefined);
 
@@ -47,9 +41,9 @@ export const debugCatalogue = (): SkinCatalogue | undefined => (DEBUG ? window.s
 export const realAudio = (search: string): boolean =>
   import.meta.env.MODE !== 'e2e' || new URLSearchParams(search).get('audio') === '1';
 
-/** The silent port unless audio is enabled in this build and, in an e2e build, asked for; the engine is never created otherwise. */
+/** The engine in every build except an e2e one that was not asked for it with ?audio=1; the silent port otherwise. */
 export const chooseSoundPort = (search: string, create: () => SoundPort): SoundPort =>
-  audioEnabled() && realAudio(search) ? create() : createNullSoundPort();
+  realAudio(search) ? create() : createNullSoundPort();
 
 const PLAY_LOG_SIZE = 100;
 const playLog: SoundEvent[] = [];
@@ -67,9 +61,9 @@ export const withPlayLog = (port: SoundPort): SoundPort =>
       }
     : port;
 
-/** The null port unless audio is enabled in this build and it is not an e2e build; the plugin is never touched otherwise. */
+/** The plugin port in every build except an e2e one, where the plugin is never touched. */
 export const chooseHapticsPort = (create: () => HapticsPort): HapticsPort =>
-  audioEnabled() && import.meta.env.MODE !== 'e2e' ? create() : createNullHapticsPort();
+  import.meta.env.MODE !== 'e2e' ? create() : createNullHapticsPort();
 
 const vibrationLog: HapticKind[] = [];
 
