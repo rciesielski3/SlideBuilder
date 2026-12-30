@@ -130,6 +130,7 @@ const boot = async (): Promise<void> => {
         launch: nav.launch,
         onExitLevel: (): void => void nav.dispatch({ type: 'back' }),
         onNextWorld: (): void => void nav.dispatch({ type: 'nextWorld' }),
+        onOpenWorld: (worldId): void => void nav.dispatch({ type: 'openWorld', worldId }),
         play,
       }),
     ],

@@ -43,6 +43,7 @@ export type MenuEvent =
   | { readonly type: 'world'; readonly worldId: string }
   | { readonly type: 'level'; readonly index: number }
   | { readonly type: 'nextWorld' }
+  | { readonly type: 'openWorld'; readonly worldId: string }
   | { readonly type: 'mapPage'; readonly page: number }
   | { readonly type: 'back' }
   | { readonly type: 'settings' | 'askReset' | 'reset' | 'about' | 'look' }
@@ -191,6 +192,10 @@ export const reduceMenu = (
         ? { screen: 'levelSelect', worldId: following.id }
         : mapAt(worlds, state.ref.worldId);
     }
+    case 'openWorld':
+      return state.screen === 'level' && isWorldUnlocked(worlds, event.worldId, progress)
+        ? { screen: 'levelSelect', worldId: event.worldId }
+        : state;
     case 'settings':
       return state.screen === 'home' ? SETTINGS : state;
     case 'askReset':

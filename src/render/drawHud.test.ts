@@ -43,7 +43,6 @@ const result = (stars: Result['stars'], rows: readonly ResultRow[]): Result => (
   score: '0',
   stars,
   rows,
-  banners: [],
 });
 const cardCalls = (stars: Result['stars'], rows: readonly ResultRow[]): unknown[][] =>
   record((gfx) => {

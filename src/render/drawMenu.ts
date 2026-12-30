@@ -259,16 +259,18 @@ export const drawItems = (gfx: Gfx, layer: MenuLayer, screen: Size, pressedId: s
   for (const item of layer.items) drawItem(gfx, item, isPressed(item, pressedId));
 };
 
+export const drawPreviewFrame = (gfx: Gfx, { x, y, width, height }: Rect, colour: number = PALETTE.ink): void => {
+  gfx.lineStyle(MENU.frame.line, colour, 1).strokeRoundedRect(x, y, width, height, MENU.frame.radius);
+};
+
 /** Everything that lies on top of the previews: their frames, the bars and every icon. */
 export const drawOverlay = (gfx: Gfx, layer: MenuLayer, pressedId: string | undefined): void => {
   for (const item of layer.items) {
     const shift = isPressed(item, pressedId) ? UI.press.shift : 0;
     const muted = item.look === 'locked' || item.look === 'soon';
     if (item.preview) {
-      const { x, y, width, height } = item.preview.rect;
-      gfx
-        .lineStyle(MENU.frame.line, muted ? PALETTE.lockedLine : PALETTE.ink, 1)
-        .strokeRoundedRect(x, y + shift, width, height, MENU.frame.radius);
+      const { rect } = item.preview;
+      drawPreviewFrame(gfx, { ...rect, y: rect.y + shift }, muted ? PALETTE.lockedLine : PALETTE.ink);
     }
     if (item.appIcon) {
       const { x, y, width, height } = item.appIcon;

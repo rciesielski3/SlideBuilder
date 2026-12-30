@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { WORLDS } from '../../content/worlds';
 import { freshProgress, type Reward } from '../../core';
 import { setLocale } from '../locale';
+import { menuView } from './menuView';
 import { rewardView } from './rewardView';
 
 const screen = { width: 640, height: 360 };
@@ -12,7 +13,8 @@ const rewardOf = (id: string): Reward => {
   return reward;
 };
 const earned = (id: string): ReturnType<typeof freshProgress> => ({ ...freshProgress(), rewards: [`skin:${id}`] });
-const view = (id: string): ReturnType<typeof rewardView> => rewardView(rewardOf(id), earned(id), WORLDS, screen, safe);
+const view = (id: string): ReturnType<typeof rewardView> =>
+  rewardView({ kind: 'reward', reward: rewardOf(id) }, earned(id), WORLDS, screen, safe);
 
 afterEach(() => {
   setLocale('pl');
@@ -30,10 +32,10 @@ describe('rewardView', () => {
       title: 'Nowa nagroda!',
       name: 'Bluza z kapturem',
       later: 'Później',
-      wear: 'Załóż',
+      action: 'Załóż',
     });
     setLocale('en');
-    expect(view('hoodie')).toMatchObject({ title: 'New reward!', name: 'Hoodie', later: 'Later', wear: 'Wear it' });
+    expect(view('hoodie')).toMatchObject({ title: 'New reward!', name: 'Hoodie', later: 'Later', action: 'Wear it' });
   });
 
   it('puts the picture in the box of the layout', () => {
@@ -43,7 +45,45 @@ describe('rewardView', () => {
 
   it('has nothing to show for a thing the game does not know', () => {
     expect(
-      rewardView({ kind: 'skin', id: 'nothing', when: 'complete' }, freshProgress(), WORLDS, screen, safe),
+      rewardView(
+        { kind: 'reward', reward: { kind: 'skin', id: 'nothing', when: 'complete' } },
+        freshProgress(),
+        WORLDS,
+        screen,
+        safe,
+      ),
     ).toBeUndefined();
+  });
+});
+
+describe('the view of a new world', () => {
+  const world = WORLDS[1];
+  if (!world) throw new Error('expected a second world');
+  const shown = (): ReturnType<typeof rewardView> =>
+    rewardView({ kind: 'world', world }, freshProgress(), WORLDS, screen, safe);
+
+  it('pictures the world as its card on the map does, in the box of the layout', () => {
+    expect(shown()?.picture).toEqual({ rect: shown()?.layout.preview, theme: world.theme, muted: false, rider: true });
+    expect(shown()?.layout.buttons.map((b) => b.id)).toEqual(['later', 'go']);
+  });
+
+  it('gives the picture everything but the box of the open card on the world map', () => {
+    const progress = {
+      ...freshProgress(),
+      levels: Object.fromEntries(
+        WORLDS.flatMap((w) => w.levels).map((level) => [level.id, { stars: 3 as const, bestScore: 1, attempts: 1 }]),
+      ),
+    };
+    const card = menuView({ screen: 'worldMap', page: 0 }, WORLDS, progress, screen, safe).base.items.find(
+      (item) => item.id === `world:${world.id}`,
+    );
+    if (!card?.preview) throw new Error('no card of the world on the map');
+    expect(shown()?.picture).toEqual({ ...card.preview, rect: shown()?.layout.preview });
+  });
+
+  it('words the window in Polish and in English', () => {
+    expect(shown()).toMatchObject({ title: 'Nowy świat!', name: 'Park', later: 'Później', action: 'Jedziemy!' });
+    setLocale('en');
+    expect(shown()).toMatchObject({ title: 'New world!', name: 'Park', later: 'Later', action: "Let's go!" });
   });
 });

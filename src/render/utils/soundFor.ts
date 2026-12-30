@@ -20,6 +20,7 @@ export const menuSound = (event: MenuEvent): SoundEvent | undefined => {
     case 'world':
     case 'level':
     case 'nextWorld':
+    case 'openWorld':
     case 'mapPage':
     case 'back':
     case 'settings':
@@ -76,6 +77,7 @@ const buttonSound = (
       return moved ? 'tap' : undefined;
     case 'later':
     case 'wear':
+    case 'go':
       return dialogChanged ? 'tap' : undefined;
     default:
       button satisfies PieceKind;

@@ -29,30 +29,36 @@ const isWearable = ({ kind, id }: Reward): boolean => kind === 'skin' && CATALOG
 // without it a tap meant for the result would close the window before the player saw it
 export const REWARD_LOCK = 0.5;
 
-export interface RewardPrompt {
-  readonly reward: Reward;
-  /** Seconds the window has been up, up to REWARD_LOCK. */
-  readonly shown: number;
-}
+export type ResultWindow =
+  { readonly kind: 'reward'; readonly reward: Reward } | { readonly kind: 'world'; readonly world: WorldDef };
 
 export interface GameState {
   readonly flow: FlowState;
   readonly progress: Progress;
   readonly newRewards: readonly Reward[];
-  readonly unlockedWorlds: readonly WorldDef[];
-  /** The "New reward!" window of this result, until the player answers it. */
-  readonly prompt?: RewardPrompt;
+  /** The windows of this result still to be answered; the first is the one up. */
+  readonly windows: readonly ResultWindow[];
+  /** Seconds the first window has been up, up to REWARD_LOCK. */
+  readonly shown: number;
 }
 
-export interface RewardDialog {
-  readonly reward: Reward;
+export interface ResultDialog {
+  readonly window: ResultWindow;
   /** Its buttons answer; before that a tap does nothing. */
   readonly active: boolean;
 }
 
-/** The window is up once the result is ready; until it is answered the result takes no input. */
-export const rewardDialog = ({ flow, prompt }: GameState): RewardDialog | undefined =>
-  prompt && isScoreReady(flow) ? { reward: prompt.reward, active: prompt.shown >= REWARD_LOCK } : undefined;
+/** The window is up once the result is ready; until all are answered the result takes no input. */
+export const resultDialog = ({ flow, windows: [window], shown }: GameState): ResultDialog | undefined =>
+  window && isScoreReady(flow) ? { window, active: shown >= REWARD_LOCK } : undefined;
+
+/** The world the window on screen is asked to open. */
+export const opensWorld = (game: GameState, event: FlowEvent): string | undefined => {
+  const dialog = resultDialog(game);
+  return dialog?.active && dialog.window.kind === 'world' && event.type === 'tap' && event.button === 'go'
+    ? dialog.window.world.id
+    : undefined;
+};
 
 export type ResultButtonId = Extract<ButtonId, 'levels' | 'build' | 'next'>;
 
@@ -64,7 +70,7 @@ export const makeSession = (worlds: readonly WorldDef[], ref: LevelRef): LevelSe
 
 export const startLevel = (worlds: readonly WorldDef[], ref: LevelRef, progress: Progress): GameState | undefined => {
   const session = makeSession(worlds, ref);
-  return session && { flow: startFlow(session), progress, newRewards: [], unlockedWorlds: [] };
+  return session && { flow: startFlow(session), progress, newRewards: [], windows: [], shown: 0 };
 };
 
 // the last level of a world leads on to the next world once the level is passed
@@ -81,7 +87,7 @@ const endsWorld = (worlds: readonly WorldDef[], flow: FlowState, progress: Progr
 };
 
 export const leavesWorld = (worlds: readonly WorldDef[], game: GameState, event: FlowEvent): boolean =>
-  game.prompt === undefined &&
+  game.windows.length === 0 &&
   game.flow.screen === 'score' &&
   isScoreReady(game.flow) &&
   event.type === 'tap' &&
@@ -102,25 +108,25 @@ export const resultButtons = (
 };
 
 export const exitsLevel = (game: GameState, event: FlowEvent): boolean =>
-  game.prompt === undefined && isExit(game.flow, event);
+  game.windows.length === 0 && isExit(game.flow, event);
 
-// Back answers Later; anything but the two buttons does nothing while the window is up or about to be
-const answer = (game: GameState, prompt: RewardPrompt, event: FlowEvent, worlds: readonly WorldDef[]): GameState => {
-  const { flow } = game;
+// Back answers Later; anything but the buttons of the window does nothing while one is up or about to be
+const answer = (game: GameState, head: ResultWindow, event: FlowEvent, worlds: readonly WorldDef[]): GameState => {
+  const { flow, shown } = game;
   if (event.type === 'tick') {
     if (!isScoreReady(flow)) {
       const next = reduceFlow(flow, event);
       return next === flow ? game : { ...game, flow: next };
     }
-    return prompt.shown >= REWARD_LOCK
-      ? game
-      : { ...game, prompt: { ...prompt, shown: Math.min(REWARD_LOCK, prompt.shown + event.dt) } };
+    return shown >= REWARD_LOCK ? game : { ...game, shown: Math.min(REWARD_LOCK, shown + event.dt) };
   }
+  if (!resultDialog(game)?.active) return game;
+  if (opensWorld(game, event) !== undefined) return { ...game, windows: [], shown: 0 };
   const button = event.type === 'back' ? 'later' : event.type === 'tap' ? event.button : undefined;
-  if (!rewardDialog(game)?.active || (button !== 'later' && button !== 'wear')) return game;
-  const closed = { flow, progress: game.progress, newRewards: game.newRewards, unlockedWorlds: game.unlockedWorlds };
-  if (button === 'later') return closed;
-  return { ...closed, progress: equipSkin(game.progress, CATALOGUE, worlds, prompt.reward.id) ?? game.progress };
+  const worn = button === 'wear' && head.kind === 'reward' ? head.reward : undefined;
+  if (button !== 'later' && !worn) return game;
+  const closed = { ...game, windows: game.windows.slice(1), shown: 0 };
+  return worn ? { ...closed, progress: equipSkin(game.progress, CATALOGUE, worlds, worn.id) ?? game.progress } : closed;
 };
 
 export const reduceGame = (
@@ -130,7 +136,8 @@ export const reduceGame = (
   preparedRun?: DraftRun,
 ): GameState => {
   const { flow } = game;
-  if (game.prompt) return answer(game, game.prompt, event, worlds);
+  const [head] = game.windows;
+  if (head) return answer(game, head, event, worlds);
   if (flow.screen === 'score' && isScoreReady(flow) && event.type === 'tap' && event.button === 'next') {
     const ref = nextLevel(worlds, flow.session.ref, game.progress);
     return (ref && startLevel(worlds, ref, game.progress)) ?? game;
@@ -145,19 +152,11 @@ export const reduceGame = (
       next.run.score,
     );
     const [granted] = newRewards;
-    return {
-      flow: next,
-      progress,
-      newRewards,
-      unlockedWorlds: newlyUnlockedWorlds(worlds, game.progress, progress),
-      ...(granted && isWearable(granted) && { prompt: { reward: granted, shown: 0 } }),
-    };
+    const windows: readonly ResultWindow[] = [
+      ...(granted && isWearable(granted) ? [{ kind: 'reward' as const, reward: granted }] : []),
+      ...newlyUnlockedWorlds(worlds, game.progress, progress).map((world) => ({ kind: 'world' as const, world })),
+    ];
+    return { flow: next, progress, newRewards, windows, shown: 0 };
   }
-  const kept = next.screen === 'score';
-  return {
-    ...game,
-    flow: next,
-    newRewards: kept ? game.newRewards : [],
-    unlockedWorlds: kept ? game.unlockedWorlds : [],
-  };
+  return { ...game, flow: next, newRewards: next.screen === 'score' ? game.newRewards : [] };
 };

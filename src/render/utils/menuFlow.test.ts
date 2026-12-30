@@ -658,3 +658,24 @@ describe('look screen pages', () => {
     expect(go(asking, { type: 'useKey' })).toEqual(at('head', 2));
   });
 });
+
+describe('opening a world from a result', () => {
+  const third: WorldDef = { ...world2, id: 'w3', order: 3 };
+  const three = [TEST_WORLD, world2, third];
+  const level: MenuState = { screen: 'level', ref: { worldId: 'tw', levelIndex: 0 } };
+  const open = (state: MenuState, worldId: string, progress: Progress = withStars({ t1: 2 })): MenuState =>
+    reduceMenu(state, { type: 'openWorld', worldId }, three, progress, YEAR);
+
+  it('opens the level select of that world, not of the one after the level', () => {
+    expect(open(level, 'w3')).toEqual({ screen: 'levelSelect', worldId: 'w3' });
+  });
+
+  it('stays in the level for a locked or unknown world', () => {
+    expect(open(level, 'w3', fresh)).toBe(level);
+    expect(open(level, 'nope')).toBe(level);
+  });
+
+  it('is accepted from a level only', () => {
+    for (const state of [HOME, worldMap, select]) expect(open(state, 'w3')).toBe(state);
+  });
+});

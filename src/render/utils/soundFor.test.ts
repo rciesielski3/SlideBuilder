@@ -13,6 +13,7 @@ const SAMPLES: Record<MenuEvent['type'], MenuEvent> = {
   world: { type: 'world', worldId: 'w' },
   level: { type: 'level', index: 0 },
   nextWorld: { type: 'nextWorld' },
+  openWorld: { type: 'openWorld', worldId: 'w' },
   mapPage: { type: 'mapPage', page: 1 },
   back: { type: 'back' },
   settings: { type: 'settings' },
@@ -110,6 +111,7 @@ describe('flowSound', () => {
   it('taps for the reward window buttons only when the window changed', () => {
     expect(soundOf(initialFlow, tap(initialFlow, 'later'), true)).toBe('tap');
     expect(soundOf(initialFlow, tap(initialFlow, 'wear'), true)).toBe('tap');
+    expect(soundOf(initialFlow, tap(initialFlow, 'go'), true)).toBe('tap');
     expect(soundOf(initialFlow, tap(initialFlow, 'later'), false)).toBeUndefined();
   });
 

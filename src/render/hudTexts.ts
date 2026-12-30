@@ -40,7 +40,6 @@ export const createHudTexts = (add: Phaser.GameObjects.GameObjectFactory, resolu
   const title = make(TEXT_SIZE.heading, TEXT_DEPTH.modal);
   const score = make(TEXT_SIZE.score, TEXT_DEPTH.modal);
   const rows = [0, 1, 2].map(() => make(TEXT_SIZE.note, TEXT_DEPTH.modal, 0));
-  const banners = [0, 1].map(() => make(TEXT_SIZE.label, TEXT_DEPTH.modal));
   const labels = Object.fromEntries(RESULT_IDS.map((id) => [id, make(TEXT_SIZE.label, TEXT_DEPTH.modal)])) as Record<
     (typeof RESULT_IDS)[number],
     Phaser.GameObjects.Text
@@ -76,13 +75,6 @@ export const createHudTexts = (add: Phaser.GameObjects.GameObjectFactory, resolu
           .setWordWrapWidth((view?.bar ? row?.barWrap : row?.wrap) ?? 0, true)
           .setPosition(at?.x ?? 0, at?.y ?? 0)
           .setText(view?.label ?? '');
-      });
-      banners.forEach((text, i) => {
-        const rect = card.banners[i];
-        const line = rect ? result?.banners[i] : undefined;
-        text
-          .setPosition((rect?.x ?? 0) + (rect?.width ?? 0) / 2, (rect?.y ?? 0) + (rect?.height ?? 0) / 2)
-          .setText(line ?? '');
       });
       const icons: Partial<Record<ButtonId, Point | null>> = {};
       for (const id of RESULT_IDS) {

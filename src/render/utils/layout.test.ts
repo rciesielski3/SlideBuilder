@@ -274,35 +274,6 @@ describe.each(cases)('HUD on a $width x $height screen with insets $safe', ({ wi
     );
   });
 
-  describe.each([1, 2])('card with %i banner(s)', (count) => {
-    const banner = cardLayout(size, safe, undefined, count);
-    const top = Math.min(...banner.buttons.map((b) => b.y));
-
-    it('keeps the card, its size and its position as without banners', () => {
-      expect(banner.card).toEqual(card);
-    });
-
-    it('stacks the banners inside the card, clear of the goal rows and the buttons', () => {
-      expect(banner.banners).toHaveLength(count);
-      for (const chip of banner.banners) {
-        expect(contains(card, chip)).toBe(true);
-        for (const row of rowsOf(banner)) expect(overlap(chip, row)).toBe(false);
-        expect(chip.y + chip.height).toBeLessThanOrEqual(top);
-        for (const b of banner.buttons) expect(overlap(chip, b)).toBe(false);
-      }
-      banner.banners.slice(1).forEach((chip, i) => {
-        expect(overlap(chip, banner.banners[i] ?? chip)).toBe(false);
-      });
-    });
-
-    it('keeps the stars, the score and the rows inside the card', () => {
-      const { title, stars, score } = banner;
-      for (const p of [title, ...stars, score]) expect(contains(card, point(p))).toBe(true);
-      for (const row of rowsOf(banner)) expect(contains(card, row)).toBe(true);
-      for (const b of banner.buttons) expect(contains(card, b)).toBe(true);
-    });
-  });
-
   it('puts Back at the top left and the piece counter at the top right, inside the safe area', () => {
     expect(hud.back).toMatchObject({ id: 'back', x: inSafeArea.x });
     expect(contains(inSafeArea, hud.back)).toBe(true);
@@ -430,19 +401,6 @@ describe('buttonLayout', () => {
     expect(hitButton([first], { x: first.x, y: first.y - 1 })).toBeUndefined();
     expect(hitButton([first], { x: first.x + first.width, y: first.y })).toBeUndefined();
     expect(hitButton([first], { x: first.x, y: first.y + first.height })).toBeUndefined();
-  });
-});
-
-describe('result card banners', () => {
-  it('leaves the layout untouched with no banners', () => {
-    const size = { width: 640, height: 360 };
-    expect(cardLayout(size, none, undefined, 0)).toEqual({ ...cardLayout(size, none), banners: [] });
-  });
-
-  it('shows at most two banners and moves the buttons for the hit test too', () => {
-    const size = { width: 640, height: 360 };
-    expect(cardLayout(size, none, undefined, 5).banners).toHaveLength(2);
-    expect(buttonLayout('score', size, none, { banners: 1 })).toEqual(cardLayout(size, none, undefined, 1).buttons);
   });
 });
 
@@ -722,9 +680,29 @@ describe('rewardLayout', () => {
     const [later, wear] = buttons;
     if (!later || !wear) throw new Error('expected two buttons');
     expect(later.x + later.width).toBeLessThan(wear.x);
-    const set = buttonLayout('score', { width: 640, height: 360 }, none, { reward: true });
+    const set = buttonLayout('score', { width: 640, height: 360 }, none, { window: 'reward' });
     expect(set).toEqual(buttons);
     expect(hitButton(set, { x: wear.x + 1, y: wear.y + 1 })).toBe('wear');
     expect(hitButton(set, { x: 2, y: 2 })).toBeUndefined();
+  });
+
+  it.each(variants)('stands the slide of a new world in the band of the disc on $size.width dp', ({ size, insets }) => {
+    const reward = rewardLayout(size, insets);
+    const world = rewardLayout(size, insets, 'world');
+    const { card, title, name, disc, preview } = world;
+    expect(card).toEqual(reward.card);
+    expect([title, name]).toEqual([reward.title, reward.name]);
+    expect(preview.y).toBeCloseTo(disc.y - disc.radius);
+    expect(preview.height).toBeCloseTo(2 * disc.radius);
+    expect(preview.width).toBeGreaterThan(preview.height);
+    expect(preview.x + preview.width / 2).toBeCloseTo(title.x);
+    expect(preview.x).toBeGreaterThan(card.x);
+    expect(preview.x + preview.width).toBeLessThan(card.x + card.width);
+    expect(preview.y).toBeGreaterThan(title.y);
+    expect(preview.y + preview.height).toBeLessThan(name.y);
+    expect(world.buttons.map((b) => b.id)).toEqual(['later', 'go']);
+    const boxes = (of: typeof reward): Rect[] => of.buttons.map(({ x, y, width, height }) => ({ x, y, width, height }));
+    expect(boxes(world)).toEqual(boxes(reward));
+    expect(buttonLayout('score', size, insets, { window: 'world' })).toEqual(world.buttons);
   });
 });

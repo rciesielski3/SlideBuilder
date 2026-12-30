@@ -263,9 +263,6 @@ export const drawCard = (gfx: Gfx, screen: Size, layout: CardLayout, result: Res
     const view = result.rows[i];
     if (goal && view) drawRow(gfx, row, goal, view);
   });
-  for (const { x, y, width, height } of layout.banners) {
-    gfx.fillStyle(PALETTE.star, 1).fillRoundedRect(x, y, width, height, height / 2);
-  }
 };
 
 export const drawConfirm = (gfx: Gfx, screen: Size, { card }: ConfirmLayout): void => {

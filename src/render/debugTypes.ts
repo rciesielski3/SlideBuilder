@@ -32,10 +32,6 @@ export interface MenuDebugState {
   readonly labels: readonly string[];
 }
 
-export interface DebugBanner extends Rect {
-  readonly text: string;
-}
-
 export interface DebugState {
   readonly scene: string;
   readonly screen: FlowState['screen'];
@@ -51,8 +47,9 @@ export interface DebugState {
   readonly scoreReady: boolean;
   /** The "New reward!" window while it is up; `active` once its buttons answer. */
   readonly rewardDialog?: { readonly id: string; readonly active: boolean };
+  /** The "New world!" window while it is up. */
+  readonly worldDialog?: { readonly id: string; readonly active: boolean };
   readonly buttons: readonly Button[];
-  readonly banners?: readonly DebugBanner[];
   readonly outcome?: Outcome;
   readonly score?: number;
   readonly dismount?: { readonly result: 'landed' | 'fell'; readonly impactSpeed: number };

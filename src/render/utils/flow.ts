@@ -39,7 +39,8 @@ export type ButtonId =
   | 'next'
   | 'back'
   | 'later'
-  | 'wear';
+  | 'wear'
+  | 'go';
 
 export interface LevelSession {
   readonly ref: LevelRef;
@@ -88,7 +89,8 @@ export const isEnabled = (id: ButtonId, draft: TrackDraft, context: LevelContext
     id === 'cancel' ||
     id === 'back' ||
     id === 'later' ||
-    id === 'wear'
+    id === 'wear' ||
+    id === 'go'
   ) {
     return true;
   }
@@ -156,7 +158,8 @@ const edit = (
     button === 'cancel' ||
     button === 'back' ||
     button === 'later' ||
-    button === 'wear'
+    button === 'wear' ||
+    button === 'go'
   ) {
     return state;
   }

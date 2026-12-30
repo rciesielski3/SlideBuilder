@@ -2,7 +2,6 @@ import { playbackAt, type Goal, type Outcome } from '../../core';
 import { getLocale, type Locale } from '../locale';
 import { STRINGS } from '../strings';
 import type { FlowState } from './flow';
-import type { GameState } from './game';
 import { toKmh } from '../../core/utils/speed';
 
 export interface GoalView {
@@ -30,7 +29,6 @@ export interface Result {
   readonly score: string;
   readonly stars: 0 | 1 | 2 | 3;
   readonly rows: readonly ResultRow[];
-  readonly banners: readonly string[];
 }
 
 export interface Hud {
@@ -90,18 +88,8 @@ const resultRows = (state: Extract<FlowState, { screen: 'score' }>): readonly Re
   });
 };
 
-// a reward has its own window; worlds opened by one result are rare, so one line names the first
-export const resultBanners = ({ unlockedWorlds }: Pick<GameState, 'unlockedWorlds'>): string[] =>
-  unlockedWorlds.length > 0 ? [STRINGS.unlockBanner(unlockedWorlds.map(STRINGS.worldName))] : [];
-
 /** `lit` is how many stars of this ride have lit up so far; the build screen shows the best result instead. */
-export const hudText = (
-  state: FlowState,
-  banners: readonly string[] = [],
-  bestStars = 0,
-  lit = 0,
-  memo: GoalMemo = {},
-): Hud => {
+export const hudText = (state: FlowState, bestStars = 0, lit = 0, memo: GoalMemo = {}): Hud => {
   const pieces = state.draft.pieces.length;
   const full = pieces >= state.session.context.budget;
   if (state.screen === 'build') {
@@ -123,7 +111,6 @@ export const hudText = (
       score: String(score),
       stars: state.evaluation.stars,
       rows: resultRows(state),
-      banners,
     };
     return { speed: undefined, count: '', pieces, full, goals: goalViews(state, bestStars), result };
   }

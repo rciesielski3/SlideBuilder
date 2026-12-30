@@ -44,6 +44,7 @@ import {
   iconLabel,
   LABEL_ICON,
   MIN_TARGET,
+  rewardLayout,
   type Rect,
 } from '../src/render/utils/layout';
 
@@ -263,39 +264,39 @@ test.describe('build and result screens', () => {
   }
 });
 
-const unlockBanners = (): string[] => {
-  const names = allWorlds.map(STRINGS.worldName);
-  const widest = [...names].sort((a, b) => b.length - a.length)[0] ?? '';
-  return [...names.map((name) => STRINGS.unlockBanner([name])), STRINGS.unlockBanner([widest, 'B', 'C'])];
-};
+// the smallest phone with a notch on both sides
+const WINDOW_SCREEN = { size: { width: 568, height: 320 }, insets: { top: 0, right: 59, bottom: 21, left: 59 } };
 
-test.describe('result banners', () => {
-  for (const { name, size, insets } of screenVariants) {
-    for (const locale of LOCALES) {
-      test(`fit their ${locale} rows inside the card with room to spare on ${name}`, async ({ page }) => {
-        setLocale(locale);
-        const texts = unlockBanners();
-        const { width: widthOf } = await measureAll(
-          page,
-          texts.map((text): WidthRequest => [text, TEXT_SIZE.label]),
-        );
-        const { card, banners, buttons, rows } = cardLayout(size, insets, undefined, 2);
-        expect(banners).toHaveLength(2);
-        for (const text of texts) {
-          const width = widthOf(text, TEXT_SIZE.label);
-          for (const rect of banners) {
-            expect(rect.width - width, `${text} slack`).toBeGreaterThanOrEqual(2 * MIN_SLACK);
-          }
-        }
-        for (const rect of banners) {
-          expect(rect.x - card.x, 'card left').toBeGreaterThanOrEqual(MIN_SLACK);
-          expect(card.x + card.width - (rect.x + rect.width), 'card right').toBeGreaterThanOrEqual(MIN_SLACK);
-          expect(rect.y + rect.height, 'above buttons').toBeLessThanOrEqual(Math.min(...buttons.map((b) => b.y)));
-          const rowsBottom = Math.max(...rows.map((row) => row.rect.y + row.rect.height));
-          expect(rect.y, 'below the goal rows').toBeGreaterThanOrEqual(rowsBottom);
-        }
-      });
-    }
+test.describe('new world window', () => {
+  for (const locale of LOCALES) {
+    test(`fits every world name, both titles and all button labels in ${locale} on 568x320 notched`, async ({
+      page,
+    }) => {
+      setLocale(locale);
+      const names = allWorlds.map(STRINGS.worldName);
+      const titles = [STRINGS.worldTitle, STRINGS.rewardTitle];
+      const labels = [STRINGS.later, STRINGS.go, STRINGS.wear];
+      const { width: widthOf } = await measureAll(page, [
+        ...[...names, ...labels].map((text): WidthRequest => [text, TEXT_SIZE.label]),
+        ...titles.map((text): WidthRequest => [text, TEXT_SIZE.heading]),
+      ]);
+      const { card, title, name, preview, buttons } = rewardLayout(WINDOW_SCREEN.size, WINDOW_SCREEN.insets, 'world');
+      const fits = (text: string, size: number, room: number): void => {
+        expect(room - widthOf(text, size), `${text} slack`).toBeGreaterThanOrEqual(2 * MIN_SLACK);
+      };
+      for (const text of names) fits(text, TEXT_SIZE.label, card.width);
+      for (const text of titles) fits(text, TEXT_SIZE.heading, card.width);
+      const [later, go] = buttons;
+      if (!later || !go) throw new Error('expected two buttons');
+      fits(STRINGS.later, TEXT_SIZE.label, later.width);
+      for (const text of [STRINGS.go, STRINGS.wear]) fits(text, TEXT_SIZE.label, go.width);
+
+      const half = (size: number): number => (size * LINE_HEIGHT) / 2;
+      expect(title.y - half(TEXT_SIZE.heading), 'title in the card').toBeGreaterThanOrEqual(card.y);
+      expect(title.y + half(TEXT_SIZE.heading), 'title above the picture').toBeLessThanOrEqual(preview.y);
+      expect(preview.y + preview.height, 'picture above the name').toBeLessThanOrEqual(name.y - half(TEXT_SIZE.label));
+      expect(name.y + half(TEXT_SIZE.label), 'name above the buttons').toBeLessThanOrEqual(later.y);
+    });
   }
 });
 
