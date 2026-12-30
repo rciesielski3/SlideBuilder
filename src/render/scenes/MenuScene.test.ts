@@ -71,8 +71,14 @@ vi.mock('../../platform/safeArea', () => ({ readSafeArea: (): object => ({ top: 
 
 const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
 
-const setup = (): { scene: MenuScene; nav: Navigator; show: ReturnType<typeof vi.fn> } => {
+const setup = (): {
+  scene: MenuScene;
+  nav: Navigator;
+  show: ReturnType<typeof vi.fn>;
+  play: ReturnType<typeof vi.fn>;
+} => {
   const show = vi.fn();
+  const play = vi.fn();
   const progress: Progress = freshProgress();
   const nav = createNavigator({
     worlds: [TEST_WORLD],
@@ -80,11 +86,12 @@ const setup = (): { scene: MenuScene; nav: Navigator; show: ReturnType<typeof vi
     show,
     pickLanguage: vi.fn(),
     saveProgress: vi.fn(),
+    play,
     openLink: vi.fn(),
     year: () => 2026,
     purchases: fakePurchases().purchases,
   });
-  return { scene: new MenuScene({ worlds: [TEST_WORLD], nav }), nav, show };
+  return { scene: new MenuScene({ worlds: [TEST_WORLD], nav }), nav, show, play };
 };
 
 describe('menu scene back handling', () => {
@@ -167,6 +174,21 @@ describe('menu scene taps', () => {
     expect(render).not.toHaveBeenCalled();
     expect(show).not.toHaveBeenCalled();
     expect(nav.state().screen).toBe('worldMap');
+  });
+
+  it('plays exactly one tap sound for a card that opens, and none for a level that is still locked', () => {
+    const { scene, point, play, nav } = openLevels();
+    play.mockClear();
+    const { base } = menuView(nav.state(), [TEST_WORLD], freshProgress(), { width: 640, height: 360 }, NO_INSETS);
+    const locked = base.items.find((i) => i.id === 'level:1')?.rect;
+    if (!locked) throw new Error('expected a second level card');
+    const away = { x: locked.x + locked.width / 2, y: locked.y + locked.height / 2 };
+    handlers(scene).handlePress(away);
+    handlers(scene).handleTap(released(away));
+    expect(play).not.toHaveBeenCalled();
+    handlers(scene).handlePress(point);
+    handlers(scene).handleTap(released(point));
+    expect(play.mock.calls).toEqual([['tap']]);
   });
 
   it('opens the level after a press and release on the same card', () => {

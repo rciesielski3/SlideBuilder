@@ -19,6 +19,7 @@ import {
   type WorldDef,
 } from '../../core';
 import { CATALOGUE } from '../../content/skins';
+import type { SoundEvent } from '../../content/sounds';
 import { themeOf } from '../../content/themes';
 import { WORLDS } from '../../content/worlds';
 import { prefersReducedMotion } from '../../platform/reducedMotion';
@@ -64,6 +65,7 @@ import {
 import { prepareRide } from '../utils/prepareRide';
 import { rewardView } from '../utils/rewardView';
 import { deckFigure, figureAt, rideMotion, type Motion } from '../utils/riderPose';
+import { flowSound } from '../utils/soundFor';
 import { isTap } from '../utils/tap';
 import type { Bounds } from '../utils/rideEffects';
 import {
@@ -94,6 +96,8 @@ export interface SceneDeps {
   readonly launch?: () => { readonly ref: LevelRef; readonly progress: Progress } | undefined;
   // without it Levels and Back keep the track on the build screen
   readonly onExitLevel?: () => void;
+  /** Without it the scene is silent. */
+  readonly play?: (event: SoundEvent) => void;
   readonly onNextWorld?: () => void;
   readonly reducedMotion?: () => boolean;
 }
@@ -343,6 +347,8 @@ export class RideScene extends Phaser.Scene {
       this.app = nextApp;
       return false;
     }
+    const sound = flowSound(previous, event, next, dialogChanged);
+    if (sound) this.deps.play?.(sound);
     if (previous.screen === 'playing' && next.screen === 'score' && event.type === 'tap') this.skippedRide = true;
     if (startsRide !== undefined) {
       this.reducedMotion = (this.deps.reducedMotion ?? prefersReducedMotion)();

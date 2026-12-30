@@ -14,10 +14,12 @@ import {
 import { CATALOGUE, type SkinCatalogue } from '../../content/skins';
 import type { ExternalLink } from '../../platform/externalLinks';
 import type { Purchases, SyncOutcome } from '../../platform/purchases';
+import type { SoundEvent } from '../../content/sounds';
 import type { Locale } from '../locale';
 import { effectOf, HOME, reduceMenu, shopEffect, type MenuEvent, type MenuState } from './menuFlow';
 import type { AudioSettings } from './settingsView';
 import { needsFollowUp } from './shop';
+import { menuSound } from './soundFor';
 
 export type SceneKey = 'menu' | 'ride';
 
@@ -53,6 +55,8 @@ export interface NavigatorDeps {
   readonly audio?: AudioSettings;
   readonly saveSetting?: (patch: Partial<AudioSettings>) => void;
   readonly saveProgress: (progress: Progress) => void;
+  /** Without it the menu is silent. */
+  readonly play?: (event: SoundEvent) => void;
   readonly openLink: (link: ExternalLink) => void;
   readonly year: () => number;
   readonly purchases: Purchases;
@@ -70,6 +74,7 @@ export const createNavigator = ({
   audio: initialAudio,
   saveSetting,
   saveProgress,
+  play,
   openLink,
   year,
   purchases,
@@ -178,6 +183,7 @@ export const createNavigator = ({
       if ((event.type === 'buy' || event.type === 'restore') && inFlight > 0) return false;
       const effect = effectOf(state, event);
       const next = reduce(event);
+      let acted = next !== state || (effect !== undefined && effect !== 'wear');
       if (event.type === 'language' && effect === 'language') pickLanguage(event.locale);
       if (event.type === 'toggle' && effect === 'toggle' && audio) {
         audio = { ...audio, [event.setting]: !audio[event.setting] };
@@ -198,6 +204,7 @@ export const createNavigator = ({
               : undefined;
         if (worn && worn !== progress) {
           progress = worn;
+          acted = true;
           saveProgress(progress);
         }
       }
@@ -208,6 +215,8 @@ export const createNavigator = ({
           saveProgress(progress);
         }
       }
+      const sound = acted ? menuSound(event) : undefined;
+      if (sound) play?.(sound);
       const shop = shopEffect(state, next, event);
       if (next === state) return effect !== undefined;
       const previous = sceneOf(state);
