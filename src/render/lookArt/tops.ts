@@ -132,6 +132,29 @@ const hawaiian: Top = {
   },
 };
 
+const DENIM = 0x4f8fd6;
+
+const dungarees: Top = {
+  body: 0xd1483a,
+  sleeve: 0xd1483a,
+  pattern: (ctx) => {
+    const straps = 'M-46 100 L-34 150 M46 100 L34 150';
+    shape(ctx, straps, { stroke: INK, width: 26 });
+    shape(ctx, straps, { stroke: DENIM, width: 13 });
+    shape(ctx, 'M-46 146 H46 L52 196 H70 V246 H-70 V196 H-52 Z', outlined(DENIM, 9));
+    paintShape(ctx, rounded(-24, 166, 48, 36, 6), outlined(0x3a74b8, 7));
+    oval(ctx, -35, 152, 8, 8, outlined(0xffc21a, 5));
+    oval(ctx, 35, 152, 8, 8, outlined(0xffc21a, 5));
+    shape(ctx, 'M-24 100 Q0 124 24 100', { stroke: INK, width: 9 });
+  },
+  side: (ctx) => {
+    shape(ctx, 'M-30 -100 L22 -52', { stroke: INK, width: 40 });
+    shape(ctx, 'M-30 -100 L22 -52', { stroke: DENIM, width: 25 });
+    shape(ctx, 'M70 -62 H2 Q-12 8 -70 14 V110 H70 Z', outlined(DENIM, 10));
+    oval(ctx, 26, -48, 11, 11, outlined(0xffc21a, 6));
+  },
+};
+
 export const TOPS: Readonly<Record<string, Top>> = {
   tshirt,
   'striped-tee': stripedTee,
@@ -139,6 +162,7 @@ export const TOPS: Readonly<Record<string, Top>> = {
   'explorer-jacket': explorerJacket,
   'ski-jacket': skiJacket,
   'hawaiian-shirt': hawaiian,
+  dungarees,
 };
 
 const SLEEVE_END = { short: 172, long: 212 } as const;

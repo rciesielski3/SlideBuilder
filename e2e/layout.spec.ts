@@ -34,7 +34,8 @@ import { keyExtent } from '../src/render/ui/keyShape';
 import { KEY_PILL, screenHeader } from '../src/render/ui/screen';
 import { skinSource, visibleSkins } from '../src/core';
 import { CATALOGUE } from '../src/content/skins';
-import { syntheticCatalogue } from '../src/render/testFixtures';
+import { MINE_GRANT, syntheticCatalogue } from '../src/render/testFixtures';
+import { lookPageCount, shownSkins } from '../src/render/utils/lookPages';
 import { t, type UiKey } from '../src/render/uiStrings';
 import {
   cardLayout,
@@ -69,6 +70,8 @@ const wideVariants = [
 ];
 const screenVariants = [...variants, ...wideVariants];
 const allWorlds = [parseWorld(w1Json), parseWorld(w2Json), parseWorld(w3Json), parseWorld(w4Json)];
+// the cards and windows of the things no level gives yet have to fit before one does
+const wardrobeWorlds = [...allWorlds, MINE_GRANT];
 const levels = allWorlds.flatMap((world) => world.levels);
 const goals = levels.flatMap((level) => level.stars);
 const LINE_HEIGHT = 1.35;
@@ -269,11 +272,14 @@ const WINDOW_SCREEN = { size: { width: 568, height: 320 }, insets: { top: 0, rig
 
 test.describe('new world window', () => {
   for (const locale of LOCALES) {
-    test(`fits every world name, both titles and all button labels in ${locale} on 568x320 notched`, async ({
+    test(`fits every world and reward name, both titles and all button labels in ${locale} on 568x320 notched`, async ({
       page,
     }) => {
       setLocale(locale);
-      const names = allWorlds.map(STRINGS.worldName);
+      const names = [
+        ...allWorlds.map(STRINGS.worldName),
+        ...CATALOGUE.skins.map(({ id }) => STRINGS.rewardName({ kind: 'skin', id, when: 'complete' })),
+      ];
       const titles = [STRINGS.worldTitle, STRINGS.rewardTitle];
       const labels = [STRINGS.later, STRINGS.go, STRINGS.wear];
       const { width: widthOf } = await measureAll(page, [
@@ -391,7 +397,7 @@ test.describe('settings with the sound and vibration switches', () => {
 // the cards show a name when the thing is owned and where it comes from when it is not, so both are checked
 const everyReward = {
   ...freshProgress(),
-  rewards: allWorlds.flatMap((world) =>
+  rewards: wardrobeWorlds.flatMap((world) =>
     world.levels.flatMap(({ reward }) => (reward ? [`${reward.kind}:${reward.id}`] : [])),
   ),
 };
@@ -425,14 +431,18 @@ test.describe('look screen', () => {
       for (const locale of LOCALES) {
         test(`fits every ${locale} text of the ${tab} tab with room to spare on ${name}`, async ({ page }) => {
           setLocale(locale);
-          const worn = visibleSkins(CATALOGUE, allWorlds)
+          const worn = visibleSkins(CATALOGUE, wardrobeWorlds)
             .filter((skin) => skin.slot === tab)
             .map((skin) => ({
               ...everyReward,
               look: { ...everyReward.look, [tab]: skin.id },
             }));
-          const layers = [freshProgress(), everyReward, ...worn].map(
-            (progress) => menuView({ screen: 'look', tab, page: 0 }, allWorlds, progress, size, insets).base,
+          const pages = lookPageCount(shownSkins(CATALOGUE, wardrobeWorlds, tab).length, tab);
+          const layers = [freshProgress(), everyReward, ...worn].flatMap((progress) =>
+            Array.from(
+              { length: pages },
+              (_, page) => menuView({ screen: 'look', tab, page }, wardrobeWorlds, progress, size, insets).base,
+            ),
           );
           const metrics = await expectTextsFit(
             page,
@@ -534,7 +544,7 @@ const unlockProgresses = [
   ['1 key', { ...freshProgress(), packs: ['keys_1'] }],
   ['4 keys', { ...freshProgress(), packs: ['keys_1', 'keys_3'] }],
 ] as const;
-const shownSkins = visibleSkins(CATALOGUE, allWorlds).filter((skin) => skin.free !== true);
+const lockedSkins = visibleSkins(CATALOGUE, wardrobeWorlds).filter((skin) => skin.free !== true);
 
 test.describe('unlock dialog', () => {
   for (const { name, size, insets } of screenVariants) {
@@ -542,8 +552,8 @@ test.describe('unlock dialog', () => {
       test(`keeps every ${locale} text and icon apart and inside the card on ${name}`, async ({ page }) => {
         setLocale(locale);
         const dialogs = unlockProgresses.flatMap(([label, progress]) =>
-          shownSkins.flatMap((skin) => {
-            const layer = unlockDialog(skin.id, size, insets, progress, allWorlds);
+          lockedSkins.flatMap((skin) => {
+            const layer = unlockDialog(skin.id, size, insets, progress, wardrobeWorlds);
             return layer ? [{ label, skin: skin.id, layer }] : [];
           }),
         );
@@ -551,14 +561,14 @@ test.describe('unlock dialog', () => {
         const specs = dialogs.flatMap(({ layer }) => layerTexts(layer));
         const wraps = (spec: TextSpec): boolean => spec.maxLines > 1 && spec.wrapWidth !== undefined;
         const whereOf = (skin: string): string => {
-          const source = skinSource(allWorlds, skin);
-          const world = allWorlds.find((w) => w.id === source?.worldId);
+          const source = skinSource(wardrobeWorlds, skin);
+          const world = wardrobeWorlds.find((w) => w.id === source?.worldId);
           if (!source || !world) throw new Error(`${skin} has no source`);
           return `${STRINGS.worldName(world)} ${String(source.levelIndex + 1)}`.replaceAll(' ', '\u00a0');
         };
         const wheres = dialogs.flatMap(({ skin, layer }): WidthRequest[] => {
           const size = layer.texts[1]?.size;
-          return size === undefined || !skinSource(allWorlds, skin) ? [] : [[whereOf(skin), size]];
+          return size === undefined || !skinSource(wardrobeWorlds, skin) ? [] : [[whereOf(skin), size]];
         });
         const metrics = await measureAll(
           page,

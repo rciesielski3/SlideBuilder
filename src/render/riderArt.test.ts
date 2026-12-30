@@ -91,13 +91,13 @@ describe('every thing of the look', () => {
 
   it('draws the pattern of a top on the seated rider', () => {
     const plain = drawn(wearing({ top: 'tshirt' }), 'torso').length;
-    for (const top of ['striped-tee', 'hoodie', 'explorer-jacket', 'ski-jacket', 'hawaiian-shirt']) {
+    for (const top of ['striped-tee', 'hoodie', 'explorer-jacket', 'ski-jacket', 'hawaiian-shirt', 'dungarees']) {
       expect(drawn(wearing({ top }), 'torso').length, top).toBeGreaterThan(plain);
     }
   });
 
   it('draws the hair colour into every hairdo with hair on the head', () => {
-    for (const hair of ['short', 'long', 'ponytail', 'emo']) {
+    for (const hair of ['short', 'long', 'ponytail', 'emo', 'bun']) {
       for (const colour of HAIR_COLOURS) {
         const hex = `#${colour.hex.toString(16).padStart(6, '0')}`;
         const ops = JSON.stringify(drawn(wearing({ hair, head: 'none', hairColor: colour.id }), 'head'));
@@ -139,7 +139,7 @@ describe('every thing of the look', () => {
     };
     const BACK = 'M-60 -90 Q-132 -40';
     const TUCKED = 'M-70 -10 Q-112 4';
-    for (const head of ['helmet', 'cap', 'explorer-hat', 'pompom-hat', 'propeller-cap', 'top-hat']) {
+    for (const head of ['helmet', 'cap', 'explorer-hat', 'pompom-hat', 'propeller-cap', 'top-hat', 'miner-helmet']) {
       expect(behind(head, 'long'), head).toContain(TUCKED);
       expect(behind(head, 'long'), head).not.toContain(BACK);
     }
@@ -150,7 +150,7 @@ describe('every thing of the look', () => {
   });
 
   it('gives only the hair that hangs below the chin a layer of its own, and the cards still show all of it', () => {
-    for (const hair of ['short', 'emo', 'bald']) expect(riderArt(wearing({ hair })).hair, hair).toBeUndefined();
+    for (const hair of ['short', 'emo', 'bald', 'bun']) expect(riderArt(wearing({ hair })).hair, hair).toBeUndefined();
     for (const hair of ['long', 'ponytail']) {
       const look = wearing({ hair });
       const layer = riderArt(look).hair;
@@ -242,6 +242,35 @@ describe('every thing of the look', () => {
     expect(deckHeadTop(wearing({ head: 'pompom-hat' }))).toBeCloseTo(0.303);
     expect(deckHeadTop(wearing({ head: 'top-hat' }))).toBeCloseTo(0.407);
     expect(deckHeadTop(wearing({ head: 'propeller-cap' }))).toBeCloseTo(0.326);
+    expect(deckHeadTop(wearing({ head: 'miner-helmet' }))).toBeCloseTo(0.226);
+  });
+
+  it('keeps the bun by the crown of a bare head and under a crown, and low at the nape under a covering hat', () => {
+    const knots = (head: string): string[] =>
+      drawn(wearing({ head, hair: 'bun' }), 'head')
+        .map(([, path]) => path)
+        .filter((path) => path.startsWith('E-112,'));
+    for (const head of ['none', 'crown']) expect(knots(head), head).toContain('E-112,-62,46,46,0,0,6.283185307179586');
+    for (const head of ['helmet', 'cap', 'explorer-hat', 'pompom-hat', 'propeller-cap', 'top-hat', 'miner-helmet']) {
+      expect([...new Set(knots(head))], head).toEqual(['E-112,26,42,42,0,0,6.283185307179586']);
+    }
+  });
+
+  it.each([
+    ...SKINS.filter((s) => s.slot === 'head').map((s) => [s.id, 'bun'] as const),
+    ...SKINS.filter((s) => s.slot === 'hair').map((s) => ['miner-helmet', s.id] as const),
+  ])('paints all of %s with %s inside every picture of the rider', (head, hair) => {
+    const look = wearing({ head, hair });
+    const { head: face, headSurprised, standing, hair: loose } = riderArt(look);
+    const pictures = lookPictures(look);
+    for (const art of [face, headSurprised, standing, pictures.head, pictures.relaxed, ...(loose ? [loose] : [])]) {
+      for (const { x, y, r } of paintedSpots(art.paint)) {
+        expect(x - r).toBeGreaterThanOrEqual(art.left);
+        expect(x + r).toBeLessThanOrEqual(art.left + art.width);
+        expect(y - r).toBeGreaterThanOrEqual(art.top);
+        expect(y + r).toBeLessThanOrEqual(art.top + art.height);
+      }
+    }
   });
 
   it('draws an unknown id as the default', () => {

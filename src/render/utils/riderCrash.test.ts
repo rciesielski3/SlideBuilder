@@ -236,7 +236,18 @@ describe('the head on the ground', () => {
     }
   });
 
-  it.each(['top-hat', 'helmet', 'propeller-cap', 'crown'])(
+  // the lamp stands out to the front, where the face alone would let it sink
+  it('is outlined closely around the lamp of the miner helmet', () => {
+    const painted = paintedHead('miner-helmet').map(({ x, y, r }) => [x, y, r] as const);
+    const outline = headOutline({ ...DEFAULT_LOOK, head: 'miner-helmet' });
+    for (let degrees = 220; degrees <= 320; degrees += 1) {
+      const off = depth(outline, degrees * RAD) - depth(painted, degrees * RAD);
+      expect(off, `at ${String(degrees)}`).toBeGreaterThanOrEqual(-1);
+      expect(off, `at ${String(degrees)}`).toBeLessThanOrEqual(6);
+    }
+  });
+
+  it.each(['top-hat', 'helmet', 'propeller-cap', 'crown', 'miner-helmet'])(
     'keeps the face and %s out of the ground all through the fall, without a jump into the crash',
     (head) => {
       const outline = headOutline({ ...DEFAULT_LOOK, head });

@@ -103,4 +103,27 @@ const bald: Hairdo = {
   },
 };
 
-export const HAIRDOS: Readonly<Record<string, Hairdo>> = { bald, short, ponytail, long, emo };
+const knot = (ctx: CanvasRenderingContext2D, colour: number): void => {
+  oval(ctx, -112, -62, 46, 46, hairOutline(colour));
+};
+
+const bun: Hairdo = {
+  extent: { left: -166 },
+  back: knot,
+  // under a hat that covers the crown the bun sits low, at the nape
+  tucked: (ctx, c) => {
+    oval(ctx, -112, 26, 42, 42, hairOutline(c));
+  },
+  top: (ctx, c) => {
+    shape(
+      ctx,
+      'M-102 10 Q-116 -106 0 -112 Q104 -108 102 -18 Q56 -26 34 -66 Q-10 -20 -72 -22 Q-84 -8 -86 20 Z',
+      hairOutline(c),
+    );
+    knot(ctx, c);
+    shape(ctx, 'M-128 -78 Q-100 -92 -90 -66 Q-92 -46 -112 -46', { stroke: PALETTE.ink, width: 8 });
+    shape(ctx, 'M-90 -38 L-70 -62', { stroke: PALETTE.helmet, width: 15 });
+  },
+};
+
+export const HAIRDOS: Readonly<Record<string, Hairdo>> = { bald, short, ponytail, long, emo, bun };

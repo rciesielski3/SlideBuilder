@@ -36,7 +36,10 @@ describe('the pages of the look screen', () => {
     );
     expect(pages).toEqual(
       (['head', 'top', 'hair'] as const).map((tab) =>
-        Math.ceil(CATALOGUE.skins.filter((s) => s.slot === tab).length / (tab === 'hair' ? 5 : 6)),
+        Math.ceil(
+          CATALOGUE.skins.filter((s) => s.slot === tab && !['bun', 'dungarees', 'miner-helmet'].includes(s.id)).length /
+            (tab === 'hair' ? 5 : 6),
+        ),
       ),
     );
   });

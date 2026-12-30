@@ -18,6 +18,8 @@ import {
 import { CATALOGUE, HAIR_COLOURS, SKINS } from './skins';
 import { WORLDS } from './worlds';
 
+const NOT_GIVEN = ['bun', 'dungarees', 'miner-helmet'];
+
 const rewards = WORLDS.flatMap((w) => w.levels.flatMap((l) => (l.reward?.kind === 'skin' ? [l.reward] : [])));
 
 // the save as 1.0.0 writes it: two worlds played, rewards earned, no look
@@ -69,8 +71,9 @@ describe('skins.json', () => {
     expect(SKINS.find((s) => s.id === 'none')).toMatchObject({ slot: 'head', free: true });
   });
 
-  it('shows every thing once the four worlds give theirs', () => {
-    expect(visibleSkins(CATALOGUE, WORLDS).map((s) => s.id)).toEqual(SKINS.map((s) => s.id));
+  it('shows every thing a loaded world gives and hides the ones no world gives yet', () => {
+    const visible = visibleSkins(CATALOGUE, WORLDS).map((s) => s.id);
+    expect(visible).toEqual(SKINS.filter((s) => !NOT_GIVEN.includes(s.id)).map((s) => s.id));
   });
 
   it('hides a thing no level of the loaded worlds gives', () => {

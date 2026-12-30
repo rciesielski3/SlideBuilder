@@ -112,6 +112,21 @@ export const syntheticCatalogue = (counts: Partial<Record<LookSlot, number>>): S
   hairColours: HAIR_COLOURS.map((c) => c.id),
 });
 
+/** The rider things that are drawn but that no level of the game gives yet. */
+export const MINE_THINGS = ['bun', 'dungarees', 'miner-helmet'] as const;
+
+/** A world that does not exist yet, to see the mine things as a player will. */
+export const MINE_GRANT: WorldDef = {
+  ...TEST_WORLD,
+  id: 'mine-grant',
+  order: 9,
+  name: 'Kopalnia',
+  levels: MINE_THINGS.map((id) => ({
+    ...level(`mine-grant-${id}`, MAX_PIECES),
+    reward: { kind: 'skin', id, when: id === 'miner-helmet' ? 'threeStars' : 'complete' },
+  })),
+};
+
 /** The first test level ridden with half the gravity, from a gentle start with a push. */
 export const lowGravityContext = (): LevelContext => {
   const { level } = testSession();
