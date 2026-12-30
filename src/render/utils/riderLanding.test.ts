@@ -77,6 +77,37 @@ const FLOATING: readonly DraftRun[] = (
   return run;
 });
 
+// the physics and slow start of the mine, whose flights drop more steeply past the end of a rail
+const HEAVY: readonly DraftRun[] = ((): DraftRun[] => {
+  const [world] = WORLDS;
+  const level = world?.levels.at(-1);
+  if (!world || !level) throw new Error('no level');
+  const context = levelContext(world, {
+    ...level,
+    physics: { gravityScale: 1.5, frictionScale: 2, dragScale: 0.5 },
+    start: { startHeadingDeg: -20, startSpeed: 0.5 },
+  });
+  const rng = createRng(31);
+  const tracks = [
+    'curve-up,curve-up,curve-up',
+    'bump,curve-up,bump,curve-up,bump,curve-up',
+    'bump,straight,curve-up,bump,straight,straight,bump,curve-up,bump,bump,curve-up',
+  ].map((track) => track.split(',') as PieceKind[]);
+  const kinds: readonly PieceKind[] = ['straight', 'curve-down', 'curve-up', 'bump'];
+  for (let i = 0; i < 200; i++) {
+    tracks.push(
+      Array.from(
+        { length: 1 + Math.floor(rng() * MAX_PIECES) },
+        () => kinds[Math.floor(rng() * kinds.length)] ?? 'straight',
+      ),
+    );
+  }
+  return tracks.flatMap((pieces) => {
+    const run = prepareRide({ pieces }, { ...context, pieces: kinds, budget: MAX_PIECES });
+    return run?.ride.dismount?.result === 'landed' ? [run] : [];
+  });
+})();
+
 // every sweep below runs once on a slide and once in a cart
 let inCart = false;
 
@@ -293,6 +324,7 @@ describe.each([
   describe.each([
     ['normal gravity', RUNS],
     ['low gravity', FLOATING],
+    ['the gravity of the mine', HEAVY],
   ])('landing on the feet in %s', (_gravity, runs) => {
     it('shows the standing pose at the instant of touchdown', () => {
       for (const [i, run] of runs.entries()) {
@@ -383,7 +415,11 @@ describe.each([
             }
           }
         }
-        for (const [name, limit] of Object.entries(LIMITS[rate]) as [keyof typeof worst, number][]) {
+        // the mine's steeper drop swings the legs faster, out of a cart or on a slide alike
+        const steeper =
+          rate === 60 ? { nearShoe: 17.6, farShoe: 17, legAngle: 0.52 } : { nearShoe: 9, farShoe: 8.6, legAngle: 0.27 };
+        const limits = runs === HEAVY ? { ...LIMITS[rate], ...steeper } : LIMITS[rate];
+        for (const [name, limit] of Object.entries(limits) as [keyof typeof worst, number][]) {
           expect(worst[name], `${name} at ${String(rate)} fps`).toBeLessThanOrEqual(limit);
         }
       }

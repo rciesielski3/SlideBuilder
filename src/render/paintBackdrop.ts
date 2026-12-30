@@ -324,8 +324,8 @@ const trackContext = (ctx: CanvasRenderingContext2D, box: TrackBox, scale: numbe
 
 // the buffer at the end of a rail, dp from its last node along the rail and down
 const BUFFER = {
-  post: { x: -4, y: -13, width: 9, height: 22, radius: 3 },
-  mark: { x: -3, y: -7, width: 7, height: 5 },
+  post: { x: -10, y: -13, width: 9, height: 22, radius: 3 },
+  mark: { x: -9, y: -7, width: 7, height: 5 },
 };
 
 // behind the rider, who therefore never looks as if passing through it

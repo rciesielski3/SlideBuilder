@@ -31,6 +31,9 @@ const LEG_TUCK = 0.12;
 /** The empty cart stops this far short of the end of the track, so that its lamp clears the buffer. */
 export const CART_STOP = 0.75;
 const RISE_FADE_S = 0.45;
+// a slow exit comes down beside the end of the rail: they push off early to where they are clear of it
+const CLEAR_AHEAD = 0.25;
+const PUSH_OFF_S = 0.15;
 // the pose must be the plain one before touchdown, as the landing is
 const SETTLE_S = 1 / 60;
 // the last moments of a hop, in which the cart turns to the slope it lands on
@@ -152,11 +155,14 @@ export interface CartRun {
 const past = (at: Point, stop: RiderPosition): boolean =>
   (at.x - stop.x) * Math.cos(stop.heading) + (at.y - stop.y) * Math.sin(stop.heading) >= 0;
 
+/** When the rider of a ride that leaves the rail does so: at the takeoff of a landing, else as the ride ends. */
+export const leftAt = ({ time, dismount }: RideResult): number =>
+  time - (dismount?.result === 'landed' ? dismount.airtime : 0);
+
 const findRun = (ride: RideResult, nodes: readonly TrackNode[], reach: number): CartRun => {
   const stop = stopPoint(nodes, reach);
   const leaves = ride.dismount !== undefined || ride.outcome === 'flew-off';
-  const landed = ride.dismount?.result === 'landed' ? ride.dismount.airtime : 0;
-  const leaveT = leaves ? ride.time - landed : Number.POSITIVE_INFINITY;
+  const leaveT = leaves ? leftAt(ride) : Number.POSITIVE_INFINITY;
   const end = nodes.at(-1) ?? stop;
   // the samples of a landed ride go on through the flight
   let i = ride.samples.length - 1;
@@ -214,15 +220,23 @@ const cartAt = (ride: RideResult, run: CartRun, elapsed: number): RiderPosition 
   return sitting && Math.hypot(on.x - stop.x, on.y - stop.y) <= reach ? stop : on;
 };
 
-const raised = (figure: Figure, by: number): Figure => {
-  if (figure.kind !== 'seated' || by === 0) return figure;
-  const up = (pose: Pose): Pose => ({ ...pose, y: pose.y + by });
+const moved = (figure: Figure, dx: number, dy: number): Figure => {
+  if (figure.kind !== 'seated' || (dx === 0 && dy === 0)) return figure;
+  const move = (pose: Pose): Pose => ({ ...pose, x: pose.x + dx, y: pose.y + dy });
   const { landing } = figure;
   return {
     ...figure,
-    parts: mapParts(figure.parts, up),
-    ...(landing && { landing: { ...landing, farLeg: up(landing.farLeg) } }),
+    parts: mapParts(figure.parts, move),
+    ...(landing && { landing: { ...landing, farLeg: move(landing.farLeg) } }),
   };
+};
+
+/** How far ahead of the flight a landing rider is drawn; never past where they touch down. */
+const pushOff = (ride: RideResult, nodes: readonly TrackNode[], x: number, since: number, f: number): number => {
+  const end = nodes.at(-1);
+  const down = ride.samples.at(-1);
+  if (!end || !down) return 0;
+  return Math.max(0, Math.min(end.x + CLEAR_AHEAD * f, down.x) - x) * share(since / PUSH_OFF_S);
 };
 
 /** How far out of the cart the rider is at `t`, from 0 to 1. */
@@ -271,9 +285,11 @@ export const cartFigureAt = (
   const seat: Seat = (at, springs) => climbingParts(at, springs, scale, out);
   if (playback.phase !== 'ride')
     return withCart(figureAt({ ...input, seat }, playback, elapsed, held, scale), cart, scale);
-  // a landing goes as from a slide, and the height the climb added dies out in the flight
+  // a landing goes as from a slide: the height the climb added dies out in the flight, and so does the push off
   const figure = figureAt(input, playback, elapsed, held, scale);
   const fade = Math.min(RISE_FADE_S, (ride.dismount?.airtime ?? 0) - SETTLE_S);
   const left = 1 - share((elapsed - run.leaveT) / fade);
-  return withCart(raised(figure, (EXIT_LIFT * left * riderRadius(scale)) / scale), cart, scale);
+  const f = riderRadius(scale) / scale;
+  const ahead = 'rider' in playback ? pushOff(ride, nodes, playback.rider.x, elapsed - run.leaveT, f) : 0;
+  return withCart(moved(figure, ahead, EXIT_LIFT * left * f), cart, scale);
 };

@@ -65,7 +65,7 @@ import {
 } from '../utils/layout';
 import { prepareRide } from '../utils/prepareRide';
 import { rewardView } from '../utils/rewardView';
-import { cartFigureAt, deckOf } from '../utils/cart';
+import { cartFigureAt, deckOf, leftAt } from '../utils/cart';
 import { figureAt, rideMotion, type Motion } from '../utils/riderPose';
 import { flowSound } from '../utils/soundFor';
 import { isTap } from '../utils/tap';
@@ -400,7 +400,7 @@ export class RideScene extends Phaser.Scene {
     }
     if (nextApp.progress !== this.app.progress) void this.deps.save(nextApp.progress);
     this.app = nextApp;
-    this.sounds.update(nextApp, skipped);
+    this.sounds.update(nextApp, skipped, this.rollEnd(nextApp.flow));
     if (next.screen === 'score') this.rider?.setLook(resolveLook(nextApp.progress, CATALOGUE, this.deps.worlds));
     if (next.screen === 'playing' && previous.screen !== 'playing') this.rides += 1;
     if (runToken !== undefined && preparedRun && needsRagdoll(preparedRun.ride) && next.screen === 'playing') {
@@ -499,6 +499,11 @@ export class RideScene extends Phaser.Scene {
       this.themed = { session, theme };
     }
     return this.themed.theme;
+  }
+
+  private rollEnd(flow: FlowState): number | undefined {
+    if (flow.screen !== 'playing' || !themeOf(this.themeOf(flow.session)).cart) return undefined;
+    return leftAt(flow.run.ride);
   }
 
   private render(): void {

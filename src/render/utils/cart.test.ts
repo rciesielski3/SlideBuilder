@@ -52,7 +52,13 @@ const SCALES = [MIN_PLAYBACK_SCALE, MAX_BUILD_SCALE];
 const WHEEL_GAP_DP = 3.5;
 const WHEEL_AT = 0.25;
 // the buffer of paintBackdrop, dp from the end of the rail: back to front along it, and its top above it
-const BUFFER = { from: -4, to: 5, top: 13 };
+const BUFFER = { from: -10, to: -1, top: 13, bottom: -9 };
+// half the ink edge of the buffer
+const BUFFER_INK_DP = 1.25;
+// the rounded end of the rail: its radius, the middle of it that far under the ride line
+const RAIL_END_DP = 5;
+// how deep the edge of the body may brush the rounded end of the rail on the slowest exits
+const RAIL_BRUSH_DP = 3;
 // how deep the ink edge of the climbing rider may brush the tip of the buffer
 const BRUSH_DP = 1;
 const SHORT_FLIGHT_S = 0.22;
@@ -380,6 +386,71 @@ describe('the end of the track', () => {
       const last = run.ride.samples.at(-1);
       expect(cartOf(draw(endOf(run)))).toMatchObject({ x: last?.x, y: last?.y });
       expect(cartOf(draw(run.ride.time))).toEqual(cartOf(draw(endOf(run))));
+    }
+  });
+});
+
+describe('a rider leaving a mine rail slowly', () => {
+  // the slow exits of the mine levels that came down through the end of the rail
+  const SLOW = [
+    { heading: -25, track: 'curve-up,curve-up,curve-up' },
+    { heading: -20, track: 'bump,curve-up,bump,curve-up,bump,curve-up' },
+    { heading: -20, track: 'bump,straight,curve-up,bump,straight,straight,bump,curve-up,bump,bump,curve-up' },
+  ];
+  const mineRun = ({ heading, track }: (typeof SLOW)[number]): DraftRun => {
+    const [context] = lastLevelContext(0, true);
+    const run =
+      context &&
+      prepareRide(
+        { pieces: track.split(',') as PieceKind[] },
+        { ...context, start: { ...context.start, startHeadingDeg: heading } },
+      );
+    if (run?.ride.dismount?.result !== 'landed') throw new Error(`${track} does not land`);
+    return run;
+  };
+
+  const depths = (run: DraftRun, scale: number): { buffer: number; rail: number } => {
+    const end = run.nodes.at(-1);
+    if (!end) throw new Error('no end');
+    const [cos, sin] = [Math.cos(end.heading), Math.sin(end.heading)];
+    const unit = (STANDING_UNIT * riderRadius(scale)) / scale;
+    const { stopT, leaveT } = cartRun(run.ride, run.nodes, scale);
+    const draw = drawer(run, scale);
+    const worst = { buffer: 0, rail: 0 };
+    for (let t = stopT ?? leaveT; t < run.ride.time; t += 1 / 120) {
+      const figure = draw(t);
+      if (figure.kind !== 'seated') throw new Error('not seated');
+      for (const { x, y, r } of partSpots.torso) {
+        const at = place(figure.parts.torso, x, y, unit);
+        const u = ((at.x - end.x) * cos + (at.y - end.y) * sin) * scale;
+        const v = ((at.y - end.y) * cos - (at.x - end.x) * sin) * scale;
+        const reach = r * unit * scale;
+        const box = Math.hypot(
+          Math.max(BUFFER.from - BUFFER_INK_DP - u, 0, u - BUFFER.to - BUFFER_INK_DP),
+          Math.max(BUFFER.bottom - BUFFER_INK_DP - v, 0, v - BUFFER.top - BUFFER_INK_DP),
+        );
+        worst.buffer = Math.max(worst.buffer, reach - box);
+        worst.rail = Math.max(worst.rail, reach + RAIL_END_DP - Math.hypot(Math.max(0, u), v + RAIL_END_DP));
+      }
+    }
+    return worst;
+  };
+
+  it.each(SCALES)('comes down in front of the end without passing through it, at %f dp a metre', (scale) => {
+    for (const slow of SLOW) {
+      const { buffer, rail } = depths(mineRun(slow), scale);
+      expect(buffer, `buffer, ${slow.track}`).toBe(0);
+      expect(rail, `rail, ${slow.track}`).toBeLessThanOrEqual(RAIL_BRUSH_DP);
+    }
+  });
+
+  it.each(SCALES)('lands where and when a rider without the move would, at %f dp a metre', (scale) => {
+    for (const slow of SLOW) {
+      const run = mineRun(slow);
+      const figure = drawer(run, scale)(run.ride.time - 1e-9);
+      const at = playbackAt(run.ride, undefined, run.ride.time - 1e-9, run.params.gravity);
+      if (at.phase !== 'ride' || figure.kind !== 'seated') throw new Error('not in the air');
+      expect(figure.parts.torso.x).toBeCloseTo(at.rider.x, 1);
     }
   });
 });

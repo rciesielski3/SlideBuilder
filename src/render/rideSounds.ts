@@ -32,15 +32,18 @@ export class RideSounds {
     private readonly loop: RideLoop | undefined,
   ) {}
 
-  /** `skipped`: the tap that ended the ride, so the cues it never reached are dropped. */
-  update(game: GameState, skipped = false): void {
+  /**
+   * `skipped`: the tap that ended the ride, so the cues it never reached are dropped. `rollEnd` cuts the loop off
+   * before the ride ends, for a cart that has no rider left to carry.
+   */
+  update(game: GameState, skipped = false, rollEnd = Number.POSITIVE_INFINITY): void {
     const { flow } = game;
     if (flow.screen === 'build') {
       this.stop();
       return;
     }
     if (this.run?.ride !== flow.run.ride) this.begin(flow);
-    if (flow.screen === 'playing') this.riding(flow);
+    if (flow.screen === 'playing') this.riding(flow, rollEnd);
     else this.result(flow, skipped, game);
   }
 
@@ -60,9 +63,9 @@ export class RideSounds {
     this.announced.clear();
   }
 
-  private riding({ run, elapsed }: Extract<FlowState, { screen: 'playing' }>): void {
+  private riding({ run, elapsed }: Extract<FlowState, { screen: 'playing' }>, rollEnd: number): void {
     const { ride } = run;
-    if (elapsed < ride.time) this.steer(run, elapsed);
+    if (elapsed < Math.min(ride.time, rollEnd)) this.steer(run, elapsed);
     else this.stopLoop();
     this.playDue(run, elapsed);
     if (this.closed && outcomeSound(ride) === 'feet') this.lightStars(starsLit(elapsed - ride.time, this.earned));

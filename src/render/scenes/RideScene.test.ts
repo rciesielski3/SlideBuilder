@@ -15,6 +15,7 @@ import { WORLDS } from '../../content/worlds';
 import { RECORDED, recordedRun } from '../recordedRides';
 import { STRINGS } from '../strings';
 import { TEST_WORLD, testSession } from '../testFixtures';
+import { prepareRide } from '../utils/prepareRide';
 import { firstTouchOf } from '../utils/firstTouch';
 import { hudLayout, rewardLayout, type Button, type Rect } from '../utils/layout';
 import { DRAW_ORDER, HELMET_TOP, riderRadius, type Figure, type Parts } from '../utils/riderPose';
@@ -146,7 +147,6 @@ const backdrops = vi.hoisted(() => [] as { draw: ReturnType<typeof vi.fn> }[]);
 vi.mock('../backdrop', () => ({
   Backdrop: class {
     draw = vi.fn();
-    setCart = vi.fn();
     destroy = vi.fn();
     constructor() {
       backdrops.push(this);
@@ -1480,41 +1480,62 @@ describe('RideScene sounds', () => {
   });
 
   it.each([
-    ['lands on the feet', ['straight'], 'feet'],
-    ['falls', FELL_PIECES, 'fall'],
-    ['flies off the rail', CRASH_PIECES, 'fall'],
-  ])('sounds a ride in a cart that %s at the same frames as one on a slide', async (_name, pieces, outcome) => {
-    const heard = async (theme: string): Promise<string[]> => {
-      const log: string[] = [];
-      let frames = 0;
-      const note = (what: string): void => {
-        log.push(`${String(frames)} ${what}`);
+    ['lands on the feet', ['straight'], 'feet', true],
+    ['falls', FELL_PIECES, 'fall', false],
+    ['flies off the rail', CRASH_PIECES, 'fall', false],
+  ])(
+    'sounds a ride in a cart that %s as on a slide, rolling only with a rider',
+    async (_name, pieces, outcome, jumps) => {
+      const heard = async (theme: string): Promise<string[]> => {
+        const log: string[] = [];
+        let frames = 0;
+        const note = (what: string): void => {
+          log.push(`${String(frames)} ${what}`);
+        };
+        const scene = start({
+          play: note,
+          worlds: [{ ...TEST_WORLD, theme }],
+          rideLoop: {
+            startRide: () => {
+              note('loop:start');
+            },
+            setRideSpeed: (level: number) => {
+              note(`speed ${String(level)}`);
+            },
+            stopRide: () => {
+              note('loop:stop');
+            },
+          },
+        });
+        tap(scene, ...pieces, 'ride');
+        for (let i = 0; i < 3; i += 1) await Promise.resolve();
+        for (frames = 1; frames <= 600; frames += 1) scene.update(0, 16);
+        return log;
       };
-      const scene = start({
-        play: note,
-        worlds: [{ ...TEST_WORLD, theme }],
-        rideLoop: {
-          startRide: () => {
-            note('loop:start');
-          },
-          setRideSpeed: (level: number) => {
-            note(`speed ${String(level)}`);
-          },
-          stopRide: () => {
-            note('loop:stop');
-          },
-        },
-      });
-      tap(scene, ...pieces, 'ride');
-      for (let i = 0; i < 3; i += 1) await Promise.resolve();
-      for (frames = 1; frames <= 600; frames += 1) scene.update(0, 16);
-      return log;
-    };
-    const onSlide = await heard('playground');
-    const count = (what: string): number => onSlide.filter((entry) => entry.endsWith(` ${what}`)).length;
-    expect([count('start'), count(outcome), count('loop:start'), count('loop:stop')]).toEqual([1, 1, 1, 1]);
-    expect(await heard('mine')).toEqual(onSlide);
-  });
+      const onSlide = await heard('playground');
+      const count = (what: string): number => onSlide.filter((entry) => entry.endsWith(` ${what}`)).length;
+      expect([count('start'), count(outcome), count('loop:start'), count('loop:stop')]).toEqual([1, 1, 1, 1]);
+      const inCart = await heard('mine');
+      const cues = (log: readonly string[]): string[] => log.filter((entry) => !/speed|loop:stop/.test(entry));
+      // the loop is steered until it stops, so only the speeds up to there are the slide's
+      const stopped = (log: readonly string[]): number =>
+        Number(log.find((entry) => entry.endsWith(' loop:stop'))?.split(' ')[0]);
+      expect(cues(inCart)).toEqual(cues(onSlide));
+      expect(inCart.filter((entry) => entry.endsWith(' loop:stop'))).toHaveLength(1);
+      expect(inCart.filter((entry) => entry.includes('speed'))).toEqual(
+        onSlide.filter((entry) => entry.includes('speed') && Number(entry.split(' ')[0]) < stopped(inCart)),
+      );
+      if (!jumps) {
+        expect(inCart).toEqual(onSlide);
+        return;
+      }
+      // the cart is empty from the takeoff of the landing, a flight before the feet
+      const run = prepareRide({ pieces: ['straight'] }, levelContext(TEST_WORLD, testSession().level));
+      const airtime = run?.ride.dismount?.airtime ?? 0;
+      expect(airtime).toBeGreaterThan(0.05);
+      expect(Math.abs(stopped(onSlide) - stopped(inCart) - airtime / 0.016)).toBeLessThanOrEqual(1);
+    },
+  );
 
   it('plays the one fall of a rider thrown from a cart mid-rail at the first hit of the rail, not of the ground', async () => {
     const { crash, ride, nodes } = recordedRun('flewOffMidSlide');
