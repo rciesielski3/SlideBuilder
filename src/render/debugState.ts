@@ -99,9 +99,9 @@ export const withRideLog = (port: SoundPort): Pick<SoundPort, 'startRide' | 'set
         setRideSpeed: (speed): void => {
           port.setRideSpeed(speed);
         },
-        stopRide: (): void => {
+        stopRide: (fadeS): void => {
           rideRunning = false;
-          port.stopRide();
+          port.stopRide(fadeS);
         },
       }
     : port;

@@ -1485,6 +1485,11 @@ describe('RideScene sounds', () => {
     ['lands on the feet', ['straight'] as const, 'feet', true],
     ['falls', FELL_PIECES, 'fall', true],
     ['flies off the rail', CRASH_PIECES, 'fall', false],
+    ['is thrown off mid-rail', ['curve-down', 'bump'] as const, 'fall', false],
+    ['flies off the end', ['curve-down', 'curve-down', 'curve-down'] as const, 'fall', true],
+    ['stalls', ['curve-up', 'curve-up', 'curve-up', 'bump'] as const, undefined, false],
+    ['hops over the stop', ['straight', 'bump'] as const, 'feet', true],
+    ['falls after a hop over the stop', ['bump', 'straight', 'bump', 'straight'] as const, 'fall', true],
   ])(
     'sounds a ride in a cart that %s as on a slide, rolling only while the cart does',
     async (_name, pieces, outcome, stands) => {
@@ -1518,7 +1523,9 @@ describe('RideScene sounds', () => {
       };
       const onSlide = await heard('playground');
       const count = (what: string): number => onSlide.filter((entry) => entry.endsWith(` ${what}`)).length;
-      expect([count('start'), count(outcome), count('loop:start'), count('loop:stop')]).toEqual([1, 1, 1, 1]);
+      expect([count('start'), count('loop:start'), count('loop:stop')]).toEqual([1, 1, 1]);
+      const outcomes = onSlide.map((entry) => entry.split(' ')[1]).filter((what) => what === 'feet' || what === 'fall');
+      expect(outcomes).toEqual(outcome === undefined ? [] : [outcome]);
       const inCart = await heard('mine');
       const cues = (log: readonly string[]): string[] => log.filter((entry) => !/speed|loop:stop/.test(entry));
       // the loop is steered until it stops, so only the speeds up to there are the slide's
@@ -1536,9 +1543,48 @@ describe('RideScene sounds', () => {
       const rest = cartRestsAt(run.ride, run.nodes, MIN_PLAYBACK_SCALE);
       expect(Math.abs(early - (run.ride.time - rest) / 0.016)).toBeLessThanOrEqual(1);
       expect(early > 1).toBe(stands);
-      expect(fades).toEqual([undefined, ROLL_FADE_S]);
+      expect(fades).toEqual([undefined, 0.15]);
     },
   );
+
+  it.each([
+    [
+      'a tap that skips the ride',
+      (scene: FakeScene): void => {
+        skip(scene);
+        scene.update(0, 100);
+      },
+      ROLL_FADE_S,
+    ],
+    [
+      'leaving the level',
+      (scene: FakeScene): void => {
+        scene.handleBack();
+        scene.update(0, 100);
+      },
+      undefined,
+    ],
+    // a scene that has shut down gets no more frames
+    [
+      'the scene shutting down',
+      (scene: FakeScene): void => {
+        scene.events.emit('shutdown');
+      },
+      undefined,
+    ],
+  ])('stops the rolling noise of a cart once on %s', (_name, end, fade) => {
+    const stopRide = vi.fn();
+    const startRide = vi.fn();
+    const scene = start({
+      worlds: [{ ...TEST_WORLD, theme: 'mine' }],
+      rideLoop: { startRide, setRideSpeed: vi.fn(), stopRide },
+    });
+    tap(scene, 'straight', 'ride');
+    scene.update(0, 100);
+    end(scene);
+    expect(startRide).toHaveBeenCalledOnce();
+    expect(stopRide.mock.calls).toEqual([[fade]]);
+  });
 
   it('plays the one fall of a rider thrown from a cart mid-rail at the first hit of the rail, not of the ground', async () => {
     const { crash, ride, nodes } = recordedRun('flewOffMidSlide');

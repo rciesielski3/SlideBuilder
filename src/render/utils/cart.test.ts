@@ -368,6 +368,16 @@ describe('when a cart comes to stand', () => {
     }
   });
 
+  it('is when the cart comes to the stop, for a ride that stalls on there afterwards', () => {
+    const early = ofKind('stalled').filter((run) => cartRestsAt(run.ride, run.nodes, scale) < run.ride.time);
+    expect(early.length).toBeGreaterThan(0);
+    for (const run of early) {
+      const rest = cartRestsAt(run.ride, run.nodes, scale);
+      const draw = drawer(run, scale);
+      expect(cartOf(draw(rest - 0.02))).not.toEqual(cartOf(draw(rest)));
+    }
+  });
+
   it('waits for the landing of a hop that passes the stop', () => {
     const [context] = lastLevelContext(0, false);
     const run = context && prepareRide({ pieces: ['curve-up', 'curve-down', 'bump'] }, context);
