@@ -1,11 +1,18 @@
 import { expect, test, type Page } from '@playwright/test';
-import type { AudioDebug } from '../src/render/debugState';
 
-interface AudioWindow {
-  slideBuilderAudio?: AudioDebug;
+interface AudioStatus {
+  state: string;
+  loaded: number;
+  failed: number;
+  enabled: boolean;
+  active: boolean;
 }
 
-const status = (page: Page): Promise<ReturnType<AudioDebug['status']> | undefined> =>
+interface AudioWindow {
+  slideBuilderAudio?: { status: () => AudioStatus };
+}
+
+const status = (page: Page): Promise<AudioStatus | undefined> =>
   page.evaluate(() => (window as AudioWindow).slideBuilderAudio?.status());
 
 test('stays silent in the e2e build and reports it', async ({ page }) => {
