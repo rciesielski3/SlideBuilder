@@ -2,13 +2,16 @@
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { SOUND_EVENTS, SOUND_MANIFEST, SOUND_URLS } from './sounds';
+import { SOUND_EVENTS, SOUND_MANIFEST, SOUND_URLS, type SoundEntry } from './sounds';
 
 const AUDIO_DIR = new URL('../render/assets/audio/', import.meta.url);
 const MAX_TOTAL_BYTES = 1024 * 1024;
 // Own work and public-domain dedications only; anything else needs a deliberate addition here.
 const ALLOWED_LICENCES = ['CC0 1.0', 'own work'];
 const isAllowed = (licence: string): boolean => ALLOWED_LICENCES.includes(licence) && !licence.includes('NC');
+const isThirdParty = (entry: SoundEntry): boolean => entry.retrieved !== undefined;
+const isCredited = (entry: SoundEntry): boolean =>
+  isAllowed(entry.licence) && (!isThirdParty(entry) || /^https?:\/\/\S+$/.test(entry.source));
 const filesOnDisk = (): string[] => readdirSync(AUDIO_DIR);
 const bytesOf = (name: string): Buffer => readFileSync(new URL(name, AUDIO_DIR));
 
@@ -55,10 +58,27 @@ describe('sound manifest', () => {
   });
 
   it('allows only licences on the allow-list and rejects non-commercial or unknown ones', () => {
-    for (const entry of SOUND_MANIFEST) expect(isAllowed(entry.licence)).toBe(true);
+    for (const entry of SOUND_MANIFEST) expect(isCredited(entry)).toBe(true);
     expect(isAllowed('CC BY-NC 4.0')).toBe(false);
     expect(isAllowed('CC0 1.0 NC')).toBe(false);
     expect(isAllowed('All rights reserved')).toBe(false);
+  });
+
+  it('accepts a third-party file that names its source address, author, licence and retrieval date', () => {
+    const kenney: SoundEntry = {
+      event: 'tap',
+      file: 'tap.mp3',
+      gainDb: -3,
+      jitter: 0,
+      loop: false,
+      source: 'https://kenney.nl/assets/interface-sounds',
+      author: 'Kenney (kenney.nl)',
+      licence: 'CC0 1.0',
+      retrieved: '2026-12-30',
+    };
+    expect(isCredited(kenney)).toBe(true);
+    expect(isCredited({ ...kenney, licence: 'CC BY-NC 4.0' })).toBe(false);
+    expect(isCredited({ ...kenney, source: 'kenney pack' })).toBe(false);
   });
 
   it('keeps loudness and pitch randomisation in sane ranges', () => {
