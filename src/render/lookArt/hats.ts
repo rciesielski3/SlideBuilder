@@ -129,6 +129,24 @@ const topHat: Hat = {
   },
 };
 
+const minerHelmet: Hat = {
+  extent: { right: 134, top: -122 },
+  outline: [
+    [-96, -14, 17],
+    [0, -96, 24],
+    [110, -14, 17],
+    [98, -59, 34],
+  ],
+  paint: (ctx) => {
+    shape(ctx, 'M-99 -12 A100 100 0 0 1 99 -12 Z', outlined(GOLD));
+    shape(ctx, 'M-22 -104 Q0 -116 22 -104 L20 -24 H-20 Z', outlined(0xf09a1a, 8));
+    shape(ctx, 'M-74 -46 A82 82 0 0 1 -42 -76', { stroke: 0xfff0b8, width: 12 });
+    paintShape(ctx, pill(-108, -26, 230, 24), outlined(0xf09a1a, 11));
+    paintShape(ctx, rounded(56, -88, 34, 58, 8), outlined(0x4a5068, 10));
+    oval(ctx, 98, -59, 27, 31, outlined(0xfffbe0, 11));
+  },
+};
+
 export const HATS: Readonly<Record<string, Hat>> = {
   none: { open: true, paint: () => undefined },
   helmet,
@@ -138,4 +156,5 @@ export const HATS: Readonly<Record<string, Hat>> = {
   'pompom-hat': pompomHat,
   'propeller-cap': propellerCap,
   'top-hat': topHat,
+  'miner-helmet': minerHelmet,
 };

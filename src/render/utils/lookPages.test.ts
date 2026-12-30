@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { freshProgress, type Progress } from '../../core';
 import { CATALOGUE } from '../../content/skins';
 import { WORLDS } from '../../content/worlds';
-import { TEST_WORLD, syntheticCatalogue } from '../testFixtures';
+import { MINE_THINGS, TEST_WORLD, syntheticCatalogue } from '../testFixtures';
 import { clampLookPage, lookPageCount, shownSkins, wornPage } from './lookPages';
 
 const worlds = [TEST_WORLD];
@@ -36,7 +36,10 @@ describe('the pages of the look screen', () => {
     );
     expect(pages).toEqual(
       (['head', 'top', 'hair'] as const).map((tab) =>
-        Math.ceil(CATALOGUE.skins.filter((s) => s.slot === tab).length / (tab === 'hair' ? 5 : 6)),
+        Math.ceil(
+          CATALOGUE.skins.filter((s) => s.slot === tab && !MINE_THINGS.some((id) => id === s.id)).length /
+            (tab === 'hair' ? 5 : 6),
+        ),
       ),
     );
   });

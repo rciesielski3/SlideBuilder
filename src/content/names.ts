@@ -67,4 +67,7 @@ export const REWARD_NAMES: Readonly<Record<string, LocalizedName>> = {
   'propeller-cap': { pl: 'Czapka ze śmigiełkiem', en: 'Propeller Cap' },
   'hawaiian-shirt': { pl: 'Koszulka hawajska', en: 'Hawaiian Shirt' },
   'top-hat': { pl: 'Cylinder', en: 'Top Hat' },
+  bun: { pl: 'Kok', en: 'Bun' },
+  dungarees: { pl: 'Ogrodniczki górnika', en: 'Miner Dungarees' },
+  'miner-helmet': { pl: 'Kask z lampką', en: 'Miner Helmet' },
 };

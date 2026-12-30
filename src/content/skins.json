@@ -167,6 +167,32 @@
         "en": "Bald"
       },
       "key": true
+    },
+    {
+      "id": "bun",
+      "slot": "hair",
+      "name": {
+        "pl": "Kok",
+        "en": "Bun"
+      },
+      "key": true
+    },
+    {
+      "id": "dungarees",
+      "slot": "top",
+      "name": {
+        "pl": "Ogrodniczki górnika",
+        "en": "Miner Dungarees"
+      },
+      "key": true
+    },
+    {
+      "id": "miner-helmet",
+      "slot": "head",
+      "name": {
+        "pl": "Kask z lampką",
+        "en": "Miner Helmet"
+      }
     }
   ],
   "hairColors": [
