@@ -498,7 +498,7 @@ const shortFlights = (): readonly DraftRun[] => {
           pieces.push(kind);
           const run = prepareRide({ pieces: [...pieces] }, context);
           if (run?.ride.dismount?.result === 'landed' && airtimeOf(run) < 0.6) {
-            found.set(JSON.stringify([run.params, pieces]), run);
+            found.set(JSON.stringify([run.params, context.start, pieces]), run);
           }
           if (pieces.length < Math.min(level.budget, 4)) visit();
           pieces.pop();
@@ -529,4 +529,19 @@ describe('the far shoe after a short flight', () => {
     expect(worst.get('farShoe')?.back).toBeLessThanOrEqual(LIMITS.farShoe.back);
     expect(soleRise).toBeLessThanOrEqual(0.5);
   }, 60_000);
+});
+
+describe('the soles after a long flight', () => {
+  it('hang where they used to, not sunk as after a short one', () => {
+    const [world] = WORLDS.filter(({ id }) => id === 'w4');
+    const level = world?.levels.find(({ id }) => id === 'w4-l03');
+    if (!world || !level) throw new Error('no w4-l03');
+    const pieces: PieceKind[] = ['curve-up', 'bump', 'bump', 'bump', 'bump', 'straight'];
+    const run = prepareRide({ pieces }, levelContext(world, level));
+    if (run?.ride.dismount?.result !== 'landed') throw new Error('does not land');
+    expect(airtimeOf(run)).toBeGreaterThan(0.6);
+    const figure = drawer(run, MAX_BUILD_SCALE)(run.ride.time - 0.1);
+    const height = (lowestSole(figure, MAX_BUILD_SCALE) - groundYOf(run.nodes)) * MAX_BUILD_SCALE;
+    expect(height).toBeCloseTo(12.3, 0);
+  });
 });
