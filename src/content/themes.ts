@@ -89,7 +89,7 @@ export interface Theme {
   readonly skyArch?: SkyArch;
   /** A roof across the top of the screen; no sun shines under it. */
   readonly ceiling?: CeilingKind;
-  /** Bright finds set in the ground just under the horizon, where no goal pill or finish flag can stand before them. */
+  /** Muted finds set in the ground just under the horizon, where no goal pill or finish flag can stand before them. */
   readonly lode?: LodeKind;
   /** Peak opacity of a warm light in the colour of `sun`, behind the middle of the track. */
   readonly glow?: number;
