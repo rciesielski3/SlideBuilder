@@ -12,6 +12,7 @@ import {
 } from '../core';
 import type { BuyOutcome, PricesOutcome, Purchases, SyncOutcome } from '../platform/purchases';
 import type { Gfx } from './draw';
+import type { Paint } from './paintBackdrop';
 import { startFlow, type FlowState, type LevelSession } from './utils/flow';
 
 const ALL = Object.keys(PIECES) as PieceKind[];
@@ -118,4 +119,31 @@ export const lowGravityContext = (): LevelContext => {
     { ...TEST_WORLD, physics: { gravityScale: 0.5 } },
     { ...level, start: { startHeadingDeg: -10, startSpeed: 4 } },
   );
+};
+
+export interface PaintCall {
+  readonly name: string;
+  readonly args: readonly number[];
+  readonly fill: unknown;
+  readonly stroke: unknown;
+  readonly width: number;
+  readonly cap: string;
+  readonly alpha: number;
+}
+
+// every call a painter makes on a canvas context, with the style in force at that moment
+export const paintCalls = (paint: Paint): PaintCall[] => {
+  const out: PaintCall[] = [];
+  const state = { fillStyle: '', strokeStyle: '', lineWidth: 1, lineCap: 'butt', globalAlpha: 1 };
+  const ctx = new Proxy(state, {
+    get:
+      (_t, name: string) =>
+      (...args: number[]): { addColorStop: () => void } => {
+        const { fillStyle: fill, strokeStyle: stroke, lineWidth: width, lineCap: cap, globalAlpha: alpha } = state;
+        out.push({ name, args, fill, stroke, width, cap, alpha });
+        return { addColorStop: (): void => undefined };
+      },
+  });
+  paint(ctx as unknown as CanvasRenderingContext2D);
+  return out;
 };

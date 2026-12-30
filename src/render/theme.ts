@@ -44,6 +44,17 @@ export const PALETTE = {
   tagline: 0x1658a8,
 } as const;
 
+// what lies in the rock of a cave
+export const CAVE = {
+  crystal: 0x4fc3ff,
+  crystalShine: 0xe4f7ff,
+  glowAlpha: 0.16,
+  ore: 0xe8943a,
+  oreShine: 0xffe0a3,
+  coal: 0x15131f,
+  coalShine: 0x57536f,
+} as const;
+
 // sizes shared by the drawn UI; dp, like the layout
 export const UI = {
   radius: 16,

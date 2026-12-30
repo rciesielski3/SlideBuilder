@@ -5,7 +5,7 @@ import themesJson from '../content/themes.json';
 import { WORLDS } from '../content/worlds';
 import { Backdrop, DEPTH } from './backdrop';
 import { HORIZONS } from './paintScenery';
-import { archFrame, PLANES, sunCentre, texelRatio, textureSize } from './utils/planes';
+import { archFrame, CEILING, PLANES, sunCentre, texelRatio, textureSize } from './utils/planes';
 import { buildView, easeIntoPlayback, INTRO_S } from './utils/view';
 
 const paints = vi.hoisted(() => {
@@ -19,6 +19,8 @@ const paints = vi.hoisted(() => {
     paintTrackBack: factory(),
     paintTrackFront: factory(),
     paintSkyArch: factory(),
+    paintCeiling: factory(),
+    paintLode: factory(),
   };
 });
 
@@ -570,5 +572,49 @@ describe('Backdrop sky arch', () => {
     ]);
     drawOn(backdrop, arched, nodes);
     expect(added.filter((k) => k === key)).toHaveLength(2);
+  });
+});
+
+describe('Backdrop under a roof', () => {
+  const roofed = 'mine';
+  const key = 'ride:backdrop:ceiling';
+
+  it('hangs the roof above the planes and behind the tower, and builds no sun', () => {
+    const { backdrop, tiles, added } = setup();
+    backdrop.drawPlanes(roofed, SCREEN, 320);
+    const roof = tiles.find((tile) => tile.key === key);
+    expect(roof?.depth).toBeGreaterThan(DEPTH.ground);
+    expect(roof?.depth).toBeLessThan(DEPTH.tower);
+    expect(roof?.y).toBe(-CEILING.tuckDp);
+    expect(added).not.toContain('ride:backdrop:sun');
+    expect(paints.paintSun).not.toHaveBeenCalled();
+  });
+
+  it('sets the finds in the ground, over the stage band and behind the tower, moving with the horizon', () => {
+    const { backdrop, tiles } = setup();
+    for (const horizon of [240, 320]) {
+      backdrop.drawPlanes(roofed, SCREEN, horizon);
+      const lode = tiles.find((tile) => tile.key === 'ride:backdrop:lode');
+      const stage = tiles.find((tile) => tile.key === 'ride:backdrop:stage');
+      expect(lode?.depth).toBeGreaterThan(stage?.depth ?? Number.NaN);
+      expect(lode?.depth).toBeLessThan(DEPTH.tower);
+      expect(lode?.y).toBeGreaterThan(horizon);
+    }
+  });
+
+  it('keeps the sun and builds no roof for a theme without one', () => {
+    const { backdrop, tiles, added } = setup();
+    backdrop.drawPlanes(themeOfWorld(0), SCREEN, 320);
+    expect(added).toContain('ride:backdrop:sun');
+    expect(tiles.map((tile) => tile.key)).not.toContain(key);
+    expect(paints.paintCeiling).not.toHaveBeenCalled();
+  });
+
+  it('is freed with the planes', () => {
+    const { backdrop, tiles, removed } = setup();
+    backdrop.drawPlanes(roofed, SCREEN, 320);
+    backdrop.destroy();
+    expect(tiles.find((tile) => tile.key === key)?.destroyed).toBe(true);
+    expect(removed).toContain(key);
   });
 });

@@ -2,6 +2,8 @@ import * as Phaser from 'phaser';
 import { groundYOf, type PieceKind, type TrackNode } from '../core';
 import { themeOf, type SkyArch, type SunAt, type Theme } from '../content/themes';
 import {
+  paintCeiling,
+  paintLode,
   paintPlane,
   paintProps,
   paintSkyArch,
@@ -17,6 +19,8 @@ import { addCanvasTexture, sceneKey } from './canvasTexture';
 import { ratioOf } from './utils/density';
 import {
   archFrame,
+  CEILING,
+  LODE,
   PLANES,
   planeTop,
   skyTop,
@@ -42,6 +46,9 @@ export const DEPTH = {
   // on the water of the near plane and behind the fence plane
   reflection: -9.4,
   ground: -9.3,
+  // over the stage band, which is the last of the planes
+  lode: -9.1,
+  ceiling: -9,
   tower: -4,
   props: -3.5,
   trackBack: -3,
@@ -51,17 +58,22 @@ const MAX_TRACK_PIXELS = 3_000_000;
 // the ground band sits under the stage band, overlapping it so no seam shows between them
 const GROUND_OVERLAP_DP = 4;
 
+// a tile repeated across the screen
+interface Band {
+  readonly sprite: Phaser.GameObjects.TileSprite;
+  readonly scale: { readonly x: number; readonly y: number };
+  readonly texture: Size;
+}
+
 interface Planes {
   readonly themeId: string;
   readonly ratio: number;
   readonly keys: readonly string[];
-  readonly planes: readonly {
-    readonly sprite: Phaser.GameObjects.TileSprite;
-    readonly scale: { readonly x: number; readonly y: number };
-    readonly texture: Size;
-  }[];
+  readonly planes: readonly Band[];
+  readonly ceiling: Band | undefined;
+  readonly lode: Band | undefined;
   readonly ground: Phaser.GameObjects.Rectangle;
-  readonly sun: Phaser.GameObjects.Image;
+  readonly sun: Phaser.GameObjects.Image | undefined;
   readonly sunAt: SunAt;
   readonly reflection: { readonly image: Phaser.GameObjects.Image; readonly aboveDp: number } | undefined;
   // `drop` is how far the middle of the image lies below the sun's centre
@@ -189,8 +201,15 @@ export class Backdrop {
     if (stage) {
       layers.ground.setPosition(0, snap(planeTop(stage, anchor.y) + stage.heightDp - GROUND_OVERLAP_DP, ratio));
     }
+    const { lode } = layers;
+    if (lode) {
+      lode.sprite.setPosition(0, snap(anchor.y + LODE.dropDp, ratio));
+      lode.sprite.tilePositionX = tileOffset(anchor.x, LODE.factor, lode.scale.x, lode.texture);
+    }
     const sun = sunCentre(layers.sunAt, this.screen, snap(anchor.y, ratio));
-    layers.sun.setPosition(sun.x, sun.y);
+    layers.sun?.setPosition(sun.x, sun.y);
+    const { ceiling } = layers;
+    if (ceiling) ceiling.sprite.tilePositionX = tileOffset(anchor.x, CEILING.factor, ceiling.scale.x, ceiling.texture);
     layers.skyArch?.image.setPosition(sun.x, sun.y + layers.skyArch.drop);
     const { reflection } = layers;
     reflection?.image.setPosition(sun.x, snap(anchor.y - reflection.aboveDp, ratio));
@@ -234,7 +253,9 @@ export class Backdrop {
 
   private resize(layers: Planes, screen: Size): void {
     this.screen = screen;
-    for (const { sprite } of layers.planes) sprite.setSize(screen.width, sprite.height);
+    for (const band of [...layers.planes, layers.ceiling, layers.lode]) {
+      band?.sprite.setSize(screen.width, band.sprite.height);
+    }
     layers.ground.setSize(screen.width, screen.height);
   }
 
@@ -254,7 +275,10 @@ export class Backdrop {
     this.track = undefined;
     const layers = this.layers;
     if (!layers) return;
-    for (const object of [...layers.planes.map((p) => p.sprite), layers.ground, layers.sun]) object.destroy();
+    for (const object of [...layers.planes.map((p) => p.sprite), layers.ground]) object.destroy();
+    layers.sun?.destroy();
+    layers.ceiling?.sprite.destroy();
+    layers.lode?.sprite.destroy();
     layers.reflection?.image.destroy();
     layers.skyArch?.image.destroy();
     for (const key of layers.keys) this.scene.textures.remove(key);
@@ -278,19 +302,31 @@ export class Backdrop {
     };
     scene.cameras.main.setBackgroundColor(theme.sky);
 
-    const planes = PLANES.map((spec, i) => {
-      const size = { width: spec.periodDp, height: spec.heightDp };
-      const texture = textureSize(size, texelRatio(ratio, spec.quality, size));
+    const band = (name: string, size: Size, quality: number, depth: number, paint: Paint): Band => {
+      const texture = textureSize(size, texelRatio(ratio, quality, size));
       const scale = tileScale(size, texture);
-      const key = keyed(spec.id);
-      this.texture(key, texture, { x: 1 / scale.x, y: 1 / scale.y }, paintPlane(theme, spec));
+      const key = keyed(name);
+      this.texture(key, texture, { x: 1 / scale.x, y: 1 / scale.y }, paint);
       const sprite = scene.add
-        .tileSprite(0, 0, 1, spec.heightDp, key)
+        .tileSprite(0, 0, 1, size.height, key)
         .setOrigin(0, 0)
         .setTileScale(scale.x, scale.y)
-        .setDepth(DEPTH.planes + i / PLANES.length);
+        .setDepth(depth);
       return { sprite, scale, texture };
+    };
+    const planes = PLANES.map((spec, i) => {
+      const size = { width: spec.periodDp, height: spec.heightDp };
+      return band(spec.id, size, spec.quality, DEPTH.planes + i / PLANES.length, paintPlane(theme, spec));
     });
+    const roof = { width: CEILING.periodDp, height: CEILING.heightDp };
+    const ceiling = theme.ceiling
+      ? band('ceiling', roof, CEILING.quality, DEPTH.ceiling, paintCeiling(theme, roof.width, roof.height))
+      : undefined;
+    ceiling?.sprite.setPosition(0, -CEILING.tuckDp);
+    const strip = { width: LODE.periodDp, height: LODE.heightDp };
+    const lode = theme.lode
+      ? band('lode', strip, LODE.quality, DEPTH.lode, paintLode(theme, strip.width, strip.height))
+      : undefined;
 
     const ground = scene.add.rectangle(0, 0, 1, 1, theme.ground).setOrigin(0, 0).setDepth(DEPTH.ground);
 
@@ -301,9 +337,9 @@ export class Backdrop {
     };
     const { sunAt } = theme;
     const sunSize = { width: sunAt.size, height: sunAt.size };
-    const sun = picture('sun', sunSize, paintSun(theme, sunAt.size)).setDepth(
-      theme.skyArch ? DEPTH.archedSun : DEPTH.sun,
-    );
+    const sun = theme.ceiling
+      ? undefined
+      : picture('sun', sunSize, paintSun(theme, sunAt.size)).setDepth(theme.skyArch ? DEPTH.archedSun : DEPTH.sun);
     const spot = HORIZONS[theme.horizon].reflection;
     const reflection = spot && {
       image: picture('reflection', spot, paintReflection(theme, spot)).setDepth(DEPTH.reflection),
@@ -311,7 +347,7 @@ export class Backdrop {
     };
 
     const skyArch = theme.skyArch && this.buildSkyArch(theme, theme.skyArch, picture);
-    this.layers = { themeId, ratio, keys, planes, ground, sun, sunAt, reflection, skyArch };
+    this.layers = { themeId, ratio, keys, planes, ceiling, lode, ground, sun, sunAt, reflection, skyArch };
     return this.layers;
   }
 

@@ -91,5 +91,27 @@
     "handrail": "loops",
     "floor": "clouds",
     "skyArch": { "radius": 112, "band": 7, "alpha": 0.28, "below": 48 }
+  },
+  "mine": {
+    "sky": "#544d7f",
+    "hills": "#494272",
+    "ground": "#3a3260",
+    "slide": "#e9eefb",
+    "post": "#a8693d",
+    "sun": "#ffe7b0",
+    "pit": "#f2d28b",
+    "clouds": "none",
+    "horizon": "cavern",
+    "barrier": "boulders",
+    "trees": [],
+    "props": [],
+    "sunAt": { "anchor": "top", "offset": 100, "size": 80 },
+    "snow": false,
+    "rung": "#c98a4b",
+    "deck": "#b97a45",
+    "floor": "rock",
+    "ceiling": "rock",
+    "lode": "crystals",
+    "rail": { "sleeper": "#c98a4b", "buffer": "#e0392f" }
   }
 }
