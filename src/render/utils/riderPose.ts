@@ -115,6 +115,8 @@ const STANDING = {
   // puts the outline of the shoe on the ground
   legPivot: 94,
 } as const;
+/** From hanging down to where the arms of the standing rider point. */
+export const RAISED_ARM_ANGLE = STANDING.armAngle;
 const HAND_REACH = 56 * STANDING_UNIT;
 /** How much bigger the standing head is than the seated one. */
 export const STANDING_HEAD_SCALE = (100 * STANDING_UNIT) / HEAD_RADIUS;
@@ -144,6 +146,8 @@ const NEAR_LEG_OUTLINE: readonly Circle[] = [...trouser(0, 0), ...shoeAt(0, 89)]
 const ARM_OUTLINE: readonly Circle[] = [
   [0, -48, 29],
   [0, 34, 29],
+  // round the thumb, on either side
+  [0, 48, 29],
   [0, 56, 24.5],
 ];
 
@@ -622,6 +626,15 @@ export const ragdollParts = (
     arm2: clearOfGround(resting.arm2, resting.torso, arms.arm2.side, crash.groundY, f),
     arm: clearOfGround(resting.arm, resting.torso, arms.arm.side, crash.groundY, f),
   };
+};
+
+/**
+ * Whether the far arm is drawn mirrored: behind the body its thumb would otherwise point down. It changes over where
+ * no arm reaches, or where the hand is behind the torso.
+ */
+export const farArmMirrored = ({ torso, arm2 }: Parts): boolean => {
+  const middle = Math.PI / 6;
+  return wrapAngle(arm2.angle - torso.angle - middle) + middle < 0;
 };
 
 /** dp from the track start up to the top of the helmet, or of a taller hat (`headTop`, in rider radii), of the rider on the deck. */

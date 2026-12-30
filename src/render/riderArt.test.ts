@@ -381,10 +381,9 @@ describe('the rider on the slide', () => {
     expect([skin('arm'), skin('arm2'), skin('standing')]).toEqual(short ? [1, 1, 2] : [0, 0, 0]);
   });
 
-  it.each(tops)('has a hand at the end of both arms in %s, the far arm like the near one', (top) => {
+  it.each(tops)('draws the far arm like the near one in %s', (top) => {
     const look = wearing({ top });
     expect(drawn(look, 'arm2')).toEqual(drawn(look, 'arm'));
-    expect(drawn(look, 'arm').some(([, path]) => path.startsWith('E0,56,20,20'))).toBe(true);
   });
 });
 

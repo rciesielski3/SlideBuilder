@@ -19,7 +19,15 @@ import { paintedSpots, recordPaint } from '../lookArt/recordingContext';
 import { riderArt, RIDER_ART, type Art } from '../riderArt';
 import { lowGravityContext } from '../testFixtures';
 import { prepareRide } from './prepareRide';
-import { DRAW_ORDER, figureAt, rideMotion, riderRadius, STANDING_UNIT, type Figure } from './riderPose';
+import {
+  DRAW_ORDER,
+  figureAt,
+  RAISED_ARM_ANGLE,
+  rideMotion,
+  riderRadius,
+  STANDING_UNIT,
+  type Figure,
+} from './riderPose';
 import { MAX_BUILD_SCALE, MIN_PLAYBACK_SCALE } from './view';
 
 // the sweeps over whole flights take several seconds, and much longer beside the other suites on a busy machine
@@ -104,7 +112,6 @@ const numbers = (art: Art, pattern: RegExp): number[][] =>
 
 const unique = (rows: number[][]): number[][] => [...new Map(rows.map((row) => [row.join(), row])).values()];
 
-const HANDS = /^E(-?\d+),(\d+),20,20,/;
 const SHOES = /^M(-?\d+) (\d+) q0 -30/;
 const HEADS = /^E(0),(0),100,100,/;
 // a shoe's path starts at its heel, 74 units before its toe
@@ -115,11 +122,42 @@ type Points = Readonly<Record<Name, Point>>;
 
 const NAMES: readonly Name[] = ['torso', 'head', 'nearHand', 'farHand', 'nearShoe', 'farShoe'];
 
+/** The mean of the points of every mitten in a drawing, which turns and mirrors with the hand. */
+const mittens = (art: Art): number[][] =>
+  unique(
+    recordPaint(art.paint).flatMap(([, path]) => {
+      if (!/^M .* Z$/.test(path)) return [];
+      const values = (path.match(/-?[\d.]+/g) ?? []).map(Number);
+      const mean = (from: number): number =>
+        values.filter((_, i) => i % 2 === from).reduce((sum, v) => sum + v, 0) / (values.length / 2);
+      return [[mean(0), mean(1)]];
+    }),
+  );
+
+// where the hanging arm of the ride holds the middle of its hand
+const HAND_DOWN = 56;
+
+/** The middles of the standing hands: each mean, less what the thumb and the turn of the hand add to it. */
+const standingHands = (look: Look): number[][] => {
+  const [hanging] = mittens(riderArt(look).arm);
+  if (!hanging) throw new Error('the arm art has changed');
+  const [out = 0, down = 0] = hanging;
+  return mittens(riderArt(look).standing).map(([x = 0, y = 0]) => {
+    const side = x < 0 ? -1 : 1;
+    const turn = -side * RAISED_ARM_ANGLE;
+    const [across, below] = [side * out, down - HAND_DOWN];
+    return [
+      x - (across * Math.cos(turn) - below * Math.sin(turn)),
+      y - (across * Math.sin(turn) + below * Math.cos(turn)),
+    ];
+  });
+};
+
 /** The same spots of the standing drawing of a look, as offsets from the feet in art units, y up. */
 const standingArt = (look: Look): Points => {
   const art = riderArt(look).standing;
   const up = (x: number, y: number): Point => ({ x, y: art.pivotY - y });
-  const hands = unique(numbers(art, HANDS)).sort(([a = 0], [b = 0]) => b - a);
+  const hands = standingHands(look).sort(([a = 0], [b = 0]) => b - a);
   const shoes = unique(numbers(art, SHOES)).sort(([a = 0], [b = 0]) => a - b);
   const [head] = numbers(art, HEADS);
   const [near, far] = hands;
@@ -146,16 +184,14 @@ const pointsOf = (figure: Figure, scale: number, look: Look = DEFAULT_LOOK): Poi
   }
   const { parts } = figure;
   const farLeg = figure.kind === 'seated' ? figure.landing?.farLeg : undefined;
-  const [hand] = numbers(riderArt(look).arm, HANDS);
   const [shoe] = numbers(riderArt(look).leg, /^M(-32) (89) q0 -30/);
-  if (!hand || !shoe) throw new Error('the part art has changed');
-  const [, handDown = 0] = hand;
+  if (!shoe) throw new Error('the part art has changed');
   const [shoeX = 0, sole = 0] = shoe;
   return {
     torso: parts.torso,
     head: parts.head,
-    nearHand: onPart(parts.arm, 0, handDown, unit),
-    farHand: onPart(parts.arm2, 0, handDown, unit),
+    nearHand: onPart(parts.arm, 0, HAND_DOWN, unit),
+    farHand: onPart(parts.arm2, 0, HAND_DOWN, unit),
     nearShoe: onPart(parts.leg, shoeX + TO_SHOE_MIDDLE, sole, unit),
     farShoe: farLeg ? onPart(farLeg, shoeX + TO_SHOE_MIDDLE, sole, unit) : onPart(parts.leg, 25, 76, unit),
   };

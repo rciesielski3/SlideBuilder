@@ -1,4 +1,5 @@
 import { PALETTE } from '../theme';
+import { handInk, handSkin, type HandAt } from './hand';
 import { oval, outlined, paintShape, rounded, shape } from './paint';
 
 export interface Top {
@@ -143,17 +144,26 @@ export const TOPS: Readonly<Record<string, Top>> = {
 
 const SLEEVE_END = { short: 172, long: 212 } as const;
 
+/** The bare end of an arm: the forearm, if the sleeve leaves it out, and the hand, under one outline. */
+export const bareEnd = (ctx: CanvasRenderingContext2D, forearm: string | undefined, hand: HandAt): void => {
+  if (forearm !== undefined) shape(ctx, forearm, { stroke: PALETTE.ink, width: 42 });
+  handInk(ctx, hand);
+  if (forearm !== undefined) shape(ctx, forearm, { stroke: PALETTE.head, width: 22 });
+  handSkin(ctx, hand);
+};
+
 /** An arm hanging at the side, as the Look screen shows the rider; the rides raise the arms instead. */
 export const relaxedArm = (ctx: CanvasRenderingContext2D, side: number, { short, sleeve }: Top): void => {
   const end = short === true ? SLEEVE_END.short : SLEEVE_END.long;
   const limb = `M${String(54 * side)} 124 L${String(98 * side)} ${String(end)}`;
   shape(ctx, limb, { stroke: PALETTE.ink, width: 58 });
+  // turned along the forearm or the sleeve, thumbs towards the body
+  const inward = side < 0 ? 1 : -1;
   if (short === true) {
     const forearm = `M${String(98 * side)} ${String(end)} L${String(108 * side)} 214`;
-    shape(ctx, forearm, { stroke: PALETTE.ink, width: 42 });
-    shape(ctx, forearm, { stroke: PALETTE.head, width: 22 });
+    bareEnd(ctx, forearm, { x: 112 * side, y: 231, turn: inward * Math.atan(10 / 42), thumb: inward });
   } else {
-    oval(ctx, 106 * side, 232, 20, 20, outlined(PALETTE.head, 9));
+    bareEnd(ctx, undefined, { x: 106 * side, y: 232, turn: inward * Math.atan(1 / 2), thumb: inward });
   }
   shape(ctx, limb, { stroke: sleeve, width: 37 });
 };

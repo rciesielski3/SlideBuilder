@@ -18,6 +18,7 @@ interface FakeImage {
   scale: number;
   destroyed: boolean;
   depthCalls: number;
+  flipX: boolean;
 }
 
 interface Setup {
@@ -40,6 +41,7 @@ const setup = (): Setup => {
       scale: 1,
       destroyed: false,
       depthCalls: 0,
+      flipX: false,
     };
     images.push(fake);
     const self: object = new Proxy(fake, {
@@ -68,6 +70,11 @@ const setup = (): Setup => {
         if (prop === 'setScale')
           return (factor: number): object => {
             target.scale = factor;
+            return self;
+          };
+        if (prop === 'setFlipX')
+          return (flip: boolean): object => {
+            target.flipX = flip;
             return self;
           };
         if (prop === 'setTexture')
@@ -314,5 +321,23 @@ describe('Rider', () => {
     expect(spare?.visible).toBe(false);
     expect([head?.scale, hair?.scale]).toEqual([base, base]);
     expect([hair, spare, head, leg].map((i) => i?.depth)).toEqual(Array(4).fill(RIDER_DEPTH.seated));
+  });
+
+  it('mirrors the far arm while it reaches behind the body, and no other part', () => {
+    const { rider, images } = setup();
+    if (seated.kind !== 'seated') throw new Error('the deck rider sits');
+    const reaching = (angle: number): Figure => ({
+      kind: 'seated',
+      parts: { ...seated.parts, arm2: { ...seated.parts.arm2, angle } },
+    });
+    // both arm images have the same texture, the far one is made first
+    const flips = (): boolean[] => images.filter((i) => i.key === 'ride:rider:arm2').map((i) => i.flipX);
+
+    rider.draw(reaching(-1.4), view);
+    expect(flips()).toEqual([true]);
+    expect(images.filter((i) => i.flipX)).toHaveLength(1);
+
+    rider.draw(reaching(1.1), view);
+    expect(flips()).toEqual([false]);
   });
 });
