@@ -1,9 +1,27 @@
 import { describe, expect, it, vi } from 'vitest';
 import { themeOf } from '../content/themes';
-import { buildTrack, groundYOf, MAX_PIECES, PIECES, TRACK_START, type PieceKind, type TrackNode } from '../core';
+import {
+  addPiece,
+  buildTrack,
+  emptyDraft,
+  groundYOf,
+  MAX_PIECES,
+  PIECES,
+  TRACK_START,
+  type PieceKind,
+  type TrackNode,
+} from '../core';
 import { DEPTH } from './backdrop';
 import { drawButtons, drawCountPill } from './drawHud';
-import { paintCeiling, paintLode, paintPlane, paintTrackBack, paintTrackFront } from './paintBackdrop';
+import {
+  paintCeiling,
+  paintLode,
+  paintPlane,
+  paintProps,
+  paintTower,
+  paintTrackBack,
+  paintTrackFront,
+} from './paintBackdrop';
 import { paintPreview } from './paintPreview';
 import { RIDER_DEPTH } from './rider';
 import { paintCalls, recordCalls, testSession, type PaintCall } from './testFixtures';
@@ -15,6 +33,7 @@ import { CEILING, LODE, PLANES, type PlaneId } from './utils/planes';
 import { prepareRide } from './utils/prepareRide';
 import { RAIL, SLEEPER_GAP, sleeperDistance, sleepersOf, type Sleeper } from './utils/rail';
 import { FLAG_HEIGHT_M, supportOf } from './utils/stageProps';
+import { towerBox } from './utils/tower';
 import { trackBox } from './utils/trackLayer';
 import { buildView, MAX_BUILD_SCALE, playbackCamera, type ViewTransform } from './utils/view';
 
@@ -158,10 +177,12 @@ describe('the rail track', () => {
     },
   );
 
-  // a track that turns back on itself has no up and down for a post to keep to
-  const FORWARD = TRACKS.filter((pieces) => nodesOf(pieces).every((n) => Math.cos(n.heading) > 0));
+  // the builder refuses a piece that would turn the track back
+  const BUILDABLE = TRACKS.filter(
+    (pieces) => pieces.reduce((draft, kind) => addPiece(draft, kind), emptyDraft).pieces.length === pieces.length,
+  );
 
-  it.each(FORWARD.map((pieces) => [pieces.join(' '), pieces] as const))(
+  it.each(BUILDABLE.map((pieces) => [pieces.join(' '), pieces] as const))(
     'keeps the post under the lowest node below the ride line: %s',
     (_name, pieces) => {
       const nodes = nodesOf(pieces);
@@ -172,7 +193,9 @@ describe('the rail track', () => {
         const line = rideLine(nodes, scale);
         for (const corner of [x - outline, x + width + outline]) {
           const point = { x: corner, y: y - outline };
-          if (!pastTheEnd(line, point)) expect(depthUnder(line, point)).toBeGreaterThanOrEqual(-0.1);
+          // past the end there is no rail to stay under, only the node the post stands under
+          if (pastTheEnd(line, point)) expect(point.y).toBeGreaterThanOrEqual(line.at(-1)?.y ?? Number.NaN);
+          else expect(depthUnder(line, point)).toBeGreaterThanOrEqual(-0.1);
         }
       }
     },
@@ -270,6 +293,32 @@ describe('the buffer', () => {
     for (const depth of Object.values(RIDER_DEPTH)) expect(depth).toBeGreaterThan(DEPTH.trackBack);
   });
 
+  it.each(SCALES)('is painted whole inside the track image at scale %s', (scale) => {
+    const outline = 1.25;
+    for (const pieces of TRACKS) {
+      const track = nodesOf(pieces);
+      const box = boxOf(track, scale);
+      const calls = back(track, scale);
+      const argsOf = (name: string): readonly number[] => calls.find((c) => c.name === name)?.args ?? [];
+      const [atX = 0, atY = 0] = argsOf('translate');
+      const [turn = 0] = argsOf('rotate');
+      const [x = 0, y = 0, width = 0, height = 0] = argsOf('roundRect');
+      expect(width).toBeGreaterThan(0);
+      for (const [px, py] of [
+        [x, y],
+        [x + width, y],
+        [x, y + height],
+        [x + width, y + height],
+      ] as const) {
+        const screenX = atX + px * Math.cos(turn) - py * Math.sin(turn);
+        const screenY = atY + px * Math.sin(turn) + py * Math.cos(turn);
+        expect(Math.min(screenX, screenY) - outline).toBeGreaterThanOrEqual(0);
+        expect(screenX + outline).toBeLessThanOrEqual(box.width);
+        expect(screenY + outline).toBeLessThanOrEqual(box.height);
+      }
+    }
+  });
+
   it('is not there before the first piece is laid', () => {
     expect(back(nodesOf([]), 40).filter((c) => c.name === 'roundRect')).toEqual([]);
   });
@@ -337,6 +386,16 @@ describe('the cave', () => {
         .map((c) => String(c.fill)),
     ];
     for (const colour of fills) expect(luminance(colour)).toBeLessThan(0.15);
+  });
+
+  it('has no light colour, filled or stroked, on the rock and roof above the horizon', () => {
+    const calls = [...HORIZON_PLANES.flatMap((id) => plane(id).painted), ...roof()];
+    const used = calls.flatMap(({ name, fill, stroke }) => {
+      if (name === 'fill' || name === 'fillRect') return [String(fill)];
+      return name === 'stroke' ? [String(stroke)] : [];
+    });
+    expect(used.length).toBeGreaterThan(3);
+    for (const colour of used.filter((c) => c !== css(PALETTE.ink))) expect(luminance(colour)).toBeLessThan(0.3);
   });
 
   it('has its crystals and ore in the strip in the ground, under the horizon', () => {
@@ -439,6 +498,13 @@ describe('the finish flag against the cave', () => {
     return pixel[0] ?? 0;
   };
 
+  it('is painted in the colour measured here', () => {
+    const fills = paintCalls(paintProps(theme))
+      .filter((c) => c.name === 'fill')
+      .map((c) => c.fill);
+    expect(fills.at(-1)).toBe(flag);
+  });
+
   it('has a contrast of at least 3 to 1 with everything behind it, which greyscale keeps', () => {
     expect(behind.length).toBeGreaterThan(3);
     for (const colour of behind) {
@@ -500,10 +566,23 @@ describe('rail piece icons', () => {
   });
 });
 
+describe('the tower of the cave', () => {
+  it('has its post, rungs and deck in the colours of the theme', () => {
+    const fills = paintCalls(paintTower(theme, towerBox(2))).map((c) => c.fill);
+    for (const colour of [theme.post, theme.rung ?? 0, theme.deck ?? 0]) expect(fills).toContain(css(colour));
+  });
+});
+
 describe('the world card of the cave', () => {
   const card = { width: 330, height: 180 };
   const painted = paintCalls(paintPreview(theme, card, { muted: false, rider: false }));
   const fills = painted.filter((c) => c.name === 'fill').map((c) => c.fill);
+
+  it('shows the slide as the rail with its buffer', () => {
+    const rail = painted.filter((c) => c.name === 'stroke' && c.width === RAIL.core);
+    expect(rail.map((c) => c.stroke)).toEqual([css(theme.slide)]);
+    expect(fills).toContain(css(theme.rail?.buffer ?? 0));
+  });
 
   it('shows its roof and finds, and no sun', () => {
     expect(fills).toContain(css(CAVE.crystal));
