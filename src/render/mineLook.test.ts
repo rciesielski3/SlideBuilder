@@ -583,6 +583,28 @@ describe('the glow behind the track', () => {
     return { stops, fills };
   };
 
+  // a canvas gradient runs straight from stop to stop, so too few stops turn the soft fade into a cone with a rim
+  it('follows its fade between the stops too', () => {
+    const stops = painted().stops.map(([at, colour]) => [at, Number.parseInt(colour.slice(7), 16) / 255] as const);
+    for (let i = 0; i <= 100; i += 1) {
+      const r = i / 100;
+      const next = Math.max(
+        1,
+        stops.findIndex(([at]) => at >= r),
+      );
+      const [from = 0, low = 0] = stops[next - 1] ?? [];
+      const [to = 1, high = 0] = stops[next] ?? [];
+      const alpha = low + ((high - low) * (r - from)) / (to - from);
+      expect(Math.abs(alpha - (theme.glow ?? 0) * glowStrength(r))).toBeLessThan(0.01);
+    }
+  });
+
+  it('leaves the rail standing out even at its brightest', () => {
+    for (const colour of [theme.sky, theme.hills]) {
+      expect(contrast(css(theme.slide), css(mix(colour, theme.sun, theme.glow ?? 0)))).toBeGreaterThanOrEqual(3);
+    }
+  });
+
   it('is warm, fades from its peak to nothing and fills its texture once', () => {
     const { stops, fills } = painted();
     expect(fills).toEqual([[0, 0, 256, 256]]);
