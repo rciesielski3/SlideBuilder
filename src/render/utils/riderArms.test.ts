@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   buildTrack,
+  DEFAULT_LOOK,
   levelContext,
   playbackAt,
   RIDER_JOINTS,
@@ -27,6 +28,8 @@ import {
   type RideFigure,
 } from './riderPose';
 import { MIN_PLAYBACK_SCALE } from './view';
+import { HATS } from '../lookArt/hats';
+import { headOutline } from '../riderArt';
 
 // the sweeps over every crash take much longer beside the other suites on a busy machine
 vi.setConfig({ testTimeout: 60_000 });
@@ -309,11 +312,56 @@ describe('the arms and the ground', () => {
         });
       }
       expect(longest, `frames under at ${String(scale)}`).toBeLessThanOrEqual(4);
-      // in rider radii: 7.1 dp on the smallest rider
-      expect(deepest, `depth at ${String(scale)}`).toBeLessThanOrEqual(0.17);
-      expect(dips, `dips at ${String(scale)}`).toBeLessThanOrEqual(19);
+      // in rider radii
+      expect(deepest, `depth at ${String(scale)}`).toBeLessThanOrEqual(0.09);
+      // a rider drawn smaller than a ride is ever played at has longer arms for the ground, and dips more often
+      expect(dips, `dips at ${String(scale)}`).toBeLessThanOrEqual(scale < 26 ? 28 : 19);
       // the smallest rider a ride is played at, where the arm is already clearer of the ground
       if (scale === MIN_PLAYBACK_SCALE) expect(deepest * riderRadius(scale)).toBeLessThanOrEqual(6.8);
+    }
+  });
+});
+
+describe('the arms of a rider in a hat', () => {
+  // the hat keeps the head, and with it the shoulders, further from the ground than the bare head the other tests use
+  it.each(Object.keys(HATS))('turn without jumping under the %s', (head) => {
+    let largest = 0;
+    for (const found of sample) {
+      const dressed = { ...found, input: { ...found.input, headOutline: headOutline({ ...DEFAULT_LOOK, head }) } };
+      let before: Parts | undefined;
+      found.crash.frames.forEach((_, i) => {
+        const parts = partsAt(dressed, i, MIN_PLAYBACK_SCALE);
+        for (const name of ARMS) {
+          if (before) largest = Math.max(largest, Math.abs(wrap(parts[name].angle - before[name].angle)));
+        }
+        before = parts;
+      });
+    }
+    // what the arms do on these crashes; an arm switching sides unplanned turns 80 degrees and more
+    expect(largest / RAD).toBeLessThanOrEqual(52);
+  });
+
+  // the plan of a crash is kept between frames, so it has to be made again for whatever changes the drawing
+  it('are drawn as if never planned before, after another hat or another size of rider', () => {
+    const wearing = (found: Crashed, head: string): Crashed => ({
+      ...found,
+      input: { ...found.input, headOutline: headOutline({ ...DEFAULT_LOOK, head }) },
+    });
+    const unplanned = (found: Crashed): Crashed => {
+      const crash = { ...found.crash, frames: [...found.crash.frames] };
+      return { ...found, crash, input: { ...found.input, crash } };
+    };
+    const all = (crashed: Crashed, scale: number): Parts[] =>
+      crashed.crash.frames.map((_, i) => partsAt(crashed, i, scale));
+    for (const found of sample) {
+      for (const [head, scale] of [
+        ['none', MIN_PLAYBACK_SCALE],
+        ['crown', MIN_PLAYBACK_SCALE],
+        ['crown', 10],
+      ] as const) {
+        const worn = wearing(found, head);
+        expect(all(worn, scale), found.id).toEqual(all(unplanned(worn), scale));
+      }
     }
   });
 });
