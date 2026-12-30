@@ -1,7 +1,7 @@
 import { PIECES, type PieceKind, type Point } from '../../core';
 import type { Insets } from '../../platform/safeArea';
 import type { ButtonId, FlowState } from './flow';
-import type { ResultButtonId } from './game';
+import type { ResultButtonId, ResultWindow } from './game';
 import { UI } from '../theme';
 import { GAUGE } from './gauge';
 import { CARDS_PER_PAGE, mapPageCount } from './mapPages';
@@ -19,7 +19,6 @@ const PADDING = 8;
 const TOP_ROW_HEIGHT = 48;
 export const MENU_GAP = 8;
 const SKIP_CHIP = { width: 64, height: 44 } as const;
-const MAX_BANNERS = 2;
 
 export interface Rect extends Point, Size {}
 
@@ -64,14 +63,16 @@ export interface ConfirmLayout {
   readonly buttons: readonly (Button & { readonly id: ConfirmButtonId })[];
 }
 
-type RewardButtonId = Extract<ButtonId, 'later' | 'wear'>;
+type RewardButtonId = Extract<ButtonId, 'later' | 'wear' | 'go'>;
 
 export interface RewardLayout {
   readonly card: Rect;
   readonly title: Point;
-  /** The yellow disc the picture stands on. */
+  /** The yellow disc a reward's picture stands on. */
   readonly disc: Point & { readonly radius: number };
   readonly picture: Rect;
+  /** Where the slide of a new world stands instead. */
+  readonly preview: Rect;
   readonly name: Point;
   readonly buttons: readonly (Button & { readonly id: RewardButtonId })[];
 }
@@ -97,7 +98,6 @@ export interface CardLayout {
   readonly score: Point;
   readonly scoreSize: number;
   readonly rows: readonly ResultRowLayout[];
-  readonly banners: readonly Rect[];
   readonly buttons: readonly Button[];
   /** The main action, drawn green: the last button. */
   readonly main: ButtonId | undefined;
@@ -108,11 +108,10 @@ export const RESULT_BUTTONS: readonly ResultButtonId[] = ['levels', 'build', 'ne
 
 export interface ButtonSet {
   readonly confirming?: boolean;
-  /** The "New reward!" window is up and takes every tap. */
-  readonly reward?: boolean;
+  /** The kind of the window up over the result; it takes every tap. */
+  readonly window?: ResultWindow['kind'];
   readonly pieces?: readonly PieceKind[];
   readonly result?: readonly ResultButtonId[];
-  readonly banners?: number;
 }
 
 export const floored = ({ top, right, bottom, left }: Insets): Insets => ({
@@ -251,18 +250,15 @@ const RESULT = {
     barTextRight: 8,
   },
   bar: { height: 9, at: 0.66, text: 0.33 },
-  banner: { height: 20, pitch: 22 },
   // mockup positions in a content area this tall and a column this wide; smaller cards scale them down
   content: { height: 220, width: 252, title: 30, stars: [90, 82, 90], dx: 68, radii: [27, 35, 27], score: 158 },
   scoreSize: 50,
 } as const;
 
-// a reward or a new world each take a line across the card above the buttons
 export const cardLayout = (
   screen: Size,
   safeArea: Insets,
   result: readonly ResultButtonId[] = RESULT_BUTTONS,
-  bannerCount = 0,
 ): CardLayout => {
   const safe = floored(safeArea);
   const width = Math.min(RESULT.width, screen.width - safe.left - safe.right);
@@ -277,9 +273,7 @@ export const cardLayout = (
   const compact = height < RESULT.button.compactBelow;
   const buttonHeight = compact ? RESULT.button.compactHeight : RESULT.button.height;
   const buttonY = card.y + height - (compact ? RESULT.button.compactBottom : RESULT.button.bottom) - buttonHeight;
-  const banners = Math.min(bannerCount, MAX_BANNERS);
-  const bannersTop = buttonY - RESULT.gap - banners * RESULT.banner.pitch;
-  const contentBottom = banners > 0 ? bannersTop : buttonY - RESULT.gap;
+  const contentBottom = buttonY - RESULT.gap;
 
   const leftWidth = width * RESULT.left;
   const middle = card.x + leftWidth / 2 + padding / 2;
@@ -332,12 +326,6 @@ export const cardLayout = (
         },
       };
     }),
-    banners: Array.from({ length: banners }, (_, i) => ({
-      x: card.x + padding,
-      y: bannersTop + i * RESULT.banner.pitch,
-      width: width - 2 * padding,
-      height: RESULT.banner.height,
-    })),
     buttons,
     main: result.at(-1),
   };
@@ -376,13 +364,15 @@ const REWARD = {
   height: 280,
   title: 32,
   disc: { y: 112, radius: 54, pictureShare: 1.16 },
+  // a world's slide stands where the disc would, as tall as it and wider
+  previewRatio: 1.6,
   name: 184,
   button: 60,
   padding: 16,
   bottom: 20,
 } as const;
 
-export const rewardLayout = (screen: Size, safeArea: Insets): RewardLayout => {
+export const rewardLayout = (screen: Size, safeArea: Insets, kind: ResultWindow['kind'] = 'reward'): RewardLayout => {
   const safe = floored(safeArea);
   const usable = { width: screen.width - safe.left - safe.right, height: screen.height - safe.top - safe.bottom };
   const k = Math.min(1, usable.height / REWARD.height);
@@ -402,10 +392,16 @@ export const rewardLayout = (screen: Size, safeArea: Insets): RewardLayout => {
     title: { x: centre, y: card.y + REWARD.title * k },
     disc,
     picture: { x: disc.x - side / 2, y: disc.y - side / 2, width: side, height: side },
+    preview: {
+      x: centre - radius * REWARD.previewRatio,
+      y: disc.y - radius,
+      width: 2 * radius * REWARD.previewRatio,
+      height: 2 * radius,
+    },
     name: { x: centre, y: card.y + REWARD.name * k },
     buttons: [
       { id: 'later', x: at(0), y, width: buttonWidth, height: buttonHeight },
-      { id: 'wear', x: at(1), y, width: buttonWidth, height: buttonHeight },
+      { id: kind === 'world' ? 'go' : 'wear', x: at(1), y, width: buttonWidth, height: buttonHeight },
     ],
   };
 };
@@ -432,11 +428,11 @@ export const buttonLayout = (
   screen: FlowState['screen'],
   size: Size,
   safeArea: Insets,
-  { confirming = false, reward = false, pieces = ALL_PIECES, result = RESULT_BUTTONS, banners = 0 }: ButtonSet = {},
+  { confirming = false, window, pieces = ALL_PIECES, result = RESULT_BUTTONS }: ButtonSet = {},
 ): readonly Button[] => {
   if (screen === 'playing') return [];
-  if (reward) return rewardLayout(size, safeArea).buttons;
-  if (screen === 'score') return cardLayout(size, safeArea, result, banners).buttons;
+  if (window) return rewardLayout(size, safeArea, window).buttons;
+  if (screen === 'score') return cardLayout(size, safeArea, result).buttons;
   if (confirming) return confirmLayout(size, safeArea).buttons;
   const hud = hudLayout(size, safeArea, pieces);
   return [...hud.barButtons, hud.back];

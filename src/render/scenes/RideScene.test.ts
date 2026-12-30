@@ -26,6 +26,7 @@ const publishState = vi.hoisted(() =>
       screen: string;
       scoreReady: boolean;
       rewardDialog?: { id: string; active: boolean };
+      worldDialog?: { id: string; active: boolean };
       outcome?: string;
       dismount?: { result: string; impactSpeed: number };
       rideMs?: number;
@@ -1658,5 +1659,150 @@ describe('RideScene reward window', () => {
     frames(scene, 80);
     expect(dialog()).toBeUndefined();
     expect(published().map((b) => b.id)).toEqual(['levels', 'build', 'next']);
+  });
+});
+
+describe('RideScene new world window', () => {
+  const cap = { kind: 'skin', id: 'cap', when: 'complete' } as const;
+  const rewarded = {
+    ...TEST_WORLD,
+    levels: TEST_WORLD.levels.map((level, i) => (i === 0 ? { ...level, reward: cap } : level)),
+  };
+  // already open, and the one after the level's own world
+  const open = { ...TEST_WORLD, id: 'open', order: 2 };
+  const third = { ...TEST_WORLD, id: 'third', order: 3, unlock: { minStars: 1 } };
+  const fourth = { ...third, id: 'fourth', order: 4 };
+  const frames = (scene: FakeScene, count: number): void => {
+    for (let i = 0; i < count; i += 1) frame(scene);
+  };
+  const last = (): Parameters<typeof publishState>[0] | undefined => publishState.mock.lastCall?.[0];
+  const view = (): { name: string } | undefined => rewardWindows.at(-1)?.view;
+  const ids = (): string[] => published().map((b) => b.id);
+  const ridden = (deps: Partial<SceneDeps> = {}): FakeScene => {
+    const scene = start({ worlds: [TEST_WORLD, open, third], ...deps });
+    tap(scene, 'straight', 'ride');
+    skip(scene);
+    return scene;
+  };
+  // the result is ready after 0.5 s and its window answers 0.5 s after that
+  const answerable = (deps: Partial<SceneDeps> = {}): FakeScene => {
+    const scene = ridden(deps);
+    frames(scene, 80);
+    return scene;
+  };
+  const answer = (scene: FakeScene, id: string): void => {
+    scene.input.emit('pointerdown', pointer(id));
+    scene.input.emit('pointerup', pointer(id));
+  };
+
+  it('asks for the unlocked world on Go, not for the one after the current level', () => {
+    const onOpenWorld = vi.fn<(worldId: string) => void>();
+    const onNextWorld = vi.fn();
+    const play = vi.fn();
+    const scene = answerable({ onOpenWorld, onNextWorld, play });
+    play.mockClear();
+    answer(scene, 'go');
+    expect(onOpenWorld.mock.calls).toEqual([['third']]);
+    expect(onNextWorld).not.toHaveBeenCalled();
+    // the menu plays the tap for this step
+    expect(play).not.toHaveBeenCalled();
+  });
+
+  it('closes every window on Go when nothing takes over the navigation', () => {
+    const scene = answerable({ worlds: [TEST_WORLD, open, third, fourth] });
+    answer(scene, 'go');
+    expect(last()?.worldDialog).toBeUndefined();
+    expect(view()).toBeUndefined();
+    expect(ids()).toContain('levels');
+  });
+
+  it('publishes and draws the window of the world', () => {
+    const scene = ridden();
+    expect(last()?.worldDialog).toBeUndefined();
+    frames(scene, 40);
+    expect(last()?.worldDialog).toEqual({ id: 'third', active: false });
+    expect(last()?.rewardDialog).toBeUndefined();
+    expect(published()).toEqual([]);
+    frames(scene, 40);
+    expect(last()?.worldDialog).toEqual({ id: 'third', active: true });
+    expect(ids()).toEqual(['later', 'go']);
+    expect(view()).toMatchObject({ title: 'Nowy świat!' });
+  });
+
+  it('redraws for the next window at once and locks it', () => {
+    const scene = answerable({ worlds: [TEST_WORLD, open, third, fourth] });
+    const before = rewardWindows.at(-1)?.updates ?? 0;
+    answer(scene, 'later');
+    expect(last()?.worldDialog).toEqual({ id: 'fourth', active: false });
+    expect(rewardWindows.at(-1)?.updates).toBeGreaterThan(before);
+    expect(view()).toMatchObject({ picture: { theme: fourth.theme } });
+    expect(published()).toEqual([]);
+  });
+
+  it('stops a fast second tap after Wear it at the lock of the world window', () => {
+    const onOpenWorld = vi.fn();
+    const scene = answerable({ worlds: [rewarded, open, third], onOpenWorld });
+    const at = pointer('wear');
+    answer(scene, 'wear');
+    frame(scene);
+    scene.input.emit('pointerdown', at);
+    scene.input.emit('pointerup', at);
+    frames(scene, 40);
+    expect(onOpenWorld).not.toHaveBeenCalled();
+    expect(last()?.worldDialog).toEqual({ id: 'third', active: true });
+  });
+
+  it('lets no finger held across the change of window answer the next one', () => {
+    const scene = answerable({ worlds: [rewarded, open, third] });
+    const later = pointer('later');
+    scene.input.emit('pointerdown', later);
+    scene.handleBack();
+    frames(scene, 40);
+    scene.input.emit('pointerup', later);
+    expect(last()?.worldDialog).toEqual({ id: 'third', active: true });
+  });
+
+  it('lets no finger held on the last window act on the result under it', () => {
+    const onExitLevel = vi.fn();
+    const scene = answerable({ onExitLevel });
+    const { buttons } = rewardLayout({ width: 844, height: 390 }, insets, 'world');
+    const later = buttons[0];
+    if (!later) throw new Error('no Later button');
+    // low on the button, where a button of the result lies under it
+    const at = { x: later.x + 4, y: later.y + later.height - 4, wasCanceled: false, getDistance: (): number => 0 };
+    scene.input.emit('pointerdown', at);
+    scene.handleBack();
+    const under = published().find((b) => at.x >= b.x && at.x < b.x + b.width && at.y >= b.y && at.y < b.y + b.height);
+    expect(under).toBeDefined();
+    const rides = publishState.mock.calls.length;
+    scene.input.emit('pointerup', at);
+    expect(publishState.mock.calls.length).toBe(rides);
+    expect(onExitLevel).not.toHaveBeenCalled();
+    // the next tap is an ordinary one again
+    tap(scene, 'levels');
+    expect(onExitLevel).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['later', 'back'] as const)('returns to the result on %s without leaving the level', (way) => {
+    const onExitLevel = vi.fn();
+    const onOpenWorld = vi.fn();
+    const scene = answerable({ onExitLevel, onOpenWorld });
+    if (way === 'back') expect(scene.handleBack()).toBe(true);
+    else answer(scene, 'later');
+    expect(last()?.worldDialog).toBeUndefined();
+    expect(view()).toBeUndefined();
+    expect(ids()).toContain('levels');
+    expect(onExitLevel).not.toHaveBeenCalled();
+    expect(onOpenWorld).not.toHaveBeenCalled();
+  });
+
+  it('keeps Android back from leaving while the window is up or about to be', () => {
+    const onExitLevel = vi.fn();
+    const scene = ridden({ onExitLevel });
+    expect(scene.handleBack()).toBe(true);
+    frames(scene, 40);
+    expect(scene.handleBack()).toBe(true);
+    expect(last()?.worldDialog).toEqual({ id: 'third', active: false });
+    expect(onExitLevel).not.toHaveBeenCalled();
   });
 });

@@ -3,8 +3,7 @@ import { setLocale } from '../locale';
 import { playbackAt, type PieceKind } from '../../core';
 import { initialFlow, testSession } from '../testFixtures';
 import { reduceFlow, startFlow, type ButtonId, type FlowState } from './flow';
-import { TEST_WORLD } from '../testFixtures';
-import { hudText, resultBanners, type GoalMemo, STAR_STAGGER_S, starsLit } from './hud';
+import { hudText, type GoalMemo, STAR_STAGGER_S, starsLit } from './hud';
 import { toKmh } from '../../core/utils/speed';
 
 const tap = (state: FlowState, button?: ButtonId): FlowState => reduceFlow(state, { type: 'tap', button });
@@ -103,7 +102,7 @@ describe('hudText', () => {
     const start = hudText(flown);
     expect(start.goals.map((g) => g.chip)).toEqual(['', '×1', '300']);
     expect(start.goals.map((g) => g.earned)).toEqual([false, false, false]);
-    expect(hudText(flown, [], 3, 2).goals.map((g) => g.earned)).toEqual([true, true, false]);
+    expect(hudText(flown, 3, 2).goals.map((g) => g.earned)).toEqual([true, true, false]);
   });
 
   it('never gives away the score while riding, nor draws the live speed with the result', () => {
@@ -178,9 +177,9 @@ describe('result rows', () => {
 
 describe('goal pills', () => {
   it('lights the pills of the best result on the build screen and of this ride on the result', () => {
-    expect(hudText(startFlow(testSession(1)), [], 2).goals.map((g) => g.earned)).toEqual([true, true, false]);
+    expect(hudText(startFlow(testSession(1)), 2).goals.map((g) => g.earned)).toEqual([true, true, false]);
     expect(hudText(startFlow(testSession(1))).goals.map((g) => g.earned)).toEqual([false, false, false]);
-    expect(hudText(tap(riding('straight')), [], 3).goals.map((g) => g.earned)).toEqual([true, false, false]);
+    expect(hudText(tap(riding('straight')), 3).goals.map((g) => g.earned)).toEqual([true, false, false]);
   });
 
   it('fills the counter once the budget is used up', () => {
@@ -191,37 +190,12 @@ describe('goal pills', () => {
   });
 });
 
-describe('resultBanners', () => {
-  const other = { ...TEST_WORLD, id: 'tw2', name: 'Park' };
-
-  it('is empty without a new world', () => {
-    expect(resultBanners({ unlockedWorlds: [] })).toEqual([]);
-  });
-
-  it('names the unlocked world and leaves the reward to its own window', () => {
-    expect(resultBanners({ unlockedWorlds: [other] })).toEqual(['Odblokowano świat: Park']);
-  });
-
-  it('puts several unlocked worlds on one line', () => {
-    expect(resultBanners({ unlockedWorlds: [other, TEST_WORLD, TEST_WORLD] })).toEqual([`Odblokowano świat: Park +2`]);
-  });
-
-  it('carries the banners on the result and none while building', () => {
-    expect(hudText(initialFlow, ['x']).result).toBeUndefined();
-    const done = tap(tap(riding('straight')));
-    expect(hudText(done, ['x']).result?.banners).toEqual(['x']);
-  });
-});
-
 describe('English hud', () => {
-  it('words the goals, the outcome and the banners in English', () => {
+  it('words the goals in English', () => {
     setLocale('en');
     const hud = hudText(startFlow(testSession(1)));
     expect(hud.goals.map((g) => g.chip)).toEqual(['', '×1', '300']);
     expect(hud.goals.map((g) => g.sentence)).toEqual(['Reach the finish', 'Hop once', 'Score 300 points']);
-    expect(resultBanners({ unlockedWorlds: [{ ...TEST_WORLD, id: 'w2', name: 'Parkowy' }] })).toEqual([
-      'World unlocked: Park',
-    ]);
   });
 });
 
@@ -250,10 +224,10 @@ describe('goal views while riding', () => {
 
   it('reuses the views of a memo until a star lights up, and shares nothing between memos', () => {
     const memo: GoalMemo = {};
-    const first = hudText(flown, [], 0, 0, memo).goals;
-    expect(hudText({ ...flown, elapsed: 0.5 }, [], 0, 0, memo).goals).toBe(first);
-    expect(hudText(flown, [], 0, 1, memo).goals).not.toBe(first);
-    expect(hudText(flown, [], 0, 0, {}).goals).not.toBe(first);
+    const first = hudText(flown, 0, 0, memo).goals;
+    expect(hudText({ ...flown, elapsed: 0.5 }, 0, 0, memo).goals).toBe(first);
+    expect(hudText(flown, 0, 1, memo).goals).not.toBe(first);
+    expect(hudText(flown, 0, 0, {}).goals).not.toBe(first);
     expect(hudText(flown).goals).not.toBe(hudText(flown).goals);
   });
 });

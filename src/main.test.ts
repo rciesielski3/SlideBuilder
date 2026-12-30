@@ -281,6 +281,7 @@ interface Wired {
     launch: () => { ref: unknown; progress: Progress } | undefined;
     onExitLevel: () => void;
     onNextWorld: () => void;
+    onOpenWorld: (worldId: string) => void;
     save: (progress: Progress) => Promise<void>;
   };
 }
@@ -320,6 +321,21 @@ describe('app navigation wiring', () => {
     startFirstLevel(nav);
     ride.onNextWorld();
     expect(nav.state()).toEqual({ screen: 'worldMap', page: 0 });
+  });
+
+  it('opens the world a result unlocked from the ride scene, by the progress saved just before', async () => {
+    const { nav, ride } = wired();
+    startFirstLevel(nav);
+    const { WORLDS } = await import('./content/worlds');
+    const levels = Object.fromEntries(
+      WORLDS.slice(0, 2)
+        .flatMap((world) => world.levels)
+        .map((level) => [level.id, { stars: 3 as const, bestScore: 1, attempts: 1 }]),
+    );
+    await ride.save({ ...stored, levels });
+    ride.onOpenWorld('w3');
+    expect(nav.state()).toEqual({ screen: 'levelSelect', worldId: 'w3' });
+    expect(mocks.start).toHaveBeenLastCalledWith('menu');
   });
 
   it('can turn to the second page of the world map, which holds the new-world card', () => {

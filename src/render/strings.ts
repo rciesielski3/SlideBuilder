@@ -117,9 +117,11 @@ export const STRINGS = {
   get wear(): string {
     return t('reward.wear');
   },
-  unlockBanner: (names: readonly string[]): string => {
-    const [first = '', ...rest] = names;
-    return `${t('banner.unlock', { name: first })}${rest.length > 0 ? ` +${String(rest.length)}` : ''}`;
+  get worldTitle(): string {
+    return t('world.title');
+  },
+  get go(): string {
+    return t('world.go');
   },
   outcome: (outcome: Outcome): string => t(`outcome.${outcome}`),
 } as const;

@@ -46,7 +46,7 @@ const goal = (chip: string, type = 'minHeight'): GoalView =>
   ({ goal: { type }, chip, sentence: '', met: false, earned: false }) as unknown as GoalView;
 
 const CHIPS = ['12', '3', ''];
-const result = { outcomeLabel: 'done', score: '99', rows: [], banners: [] } as unknown as Result;
+const result = { outcomeLabel: 'done', score: '99', rows: [] } as unknown as Result;
 const hudOf = (withResult = false): Hud => ({
   speed: undefined,
   count: '',

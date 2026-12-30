@@ -16,6 +16,12 @@ describe('reward names', () => {
     expect(STRINGS.rewardName(reward)).not.toContain(reward.id);
   });
 
+  it('words the new world window in Polish and in English', () => {
+    expect([STRINGS.worldTitle, STRINGS.later, STRINGS.go]).toEqual(['Nowy świat!', 'Później', 'Jedziemy!']);
+    setLocale('en');
+    expect([STRINGS.worldTitle, STRINGS.later, STRINGS.go]).toEqual(['New world!', 'Later', "Let's go!"]);
+  });
+
   it('names the rewards of the park and of winter', () => {
     const of = (prefix: string): string[] =>
       rewards.filter(({ levelId }) => levelId.startsWith(prefix)).map(({ reward }) => STRINGS.rewardName(reward));
@@ -31,8 +37,5 @@ describe('reward names', () => {
     expect(of('w3-')).toEqual(['Pom-Pom Hat', 'Side Bangs', 'Bald', 'Ski Jacket']);
     const [playground] = WORLDS;
     expect(STRINGS.worldName(playground ?? { id: '', name: '' })).toBe('Playground');
-    expect(STRINGS.unlockBanner([STRINGS.worldName({ id: 'w1', name: 'Plac zabaw' })])).toBe(
-      'World unlocked: Playground',
-    );
   });
 });

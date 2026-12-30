@@ -5,10 +5,11 @@ import type { ButtonId, FlowEvent } from './flow';
 import {
   exitsLevel,
   leavesWorld,
+  opensWorld,
   REWARD_LOCK,
   reduceGame,
   resultButtons,
-  rewardDialog,
+  resultDialog,
   startLevel,
   type GameState,
 } from './game';
@@ -43,7 +44,7 @@ describe('startLevel', () => {
     expect(game.flow.session.level.id).toBe('t2');
     expect(game.progress).toBe(progress);
     expect(game.newRewards).toEqual([]);
-    expect(game.unlockedWorlds).toEqual([]);
+    expect(game.windows).toEqual([]);
   });
 
   it('refuses a level that does not exist', () => {
@@ -124,34 +125,6 @@ describe('recording results', () => {
     const answered = tap(send(game, { type: 'tick', dt: 1 }), 'later');
     expect(tap(answered, 'build').newRewards).toEqual([]);
   });
-
-  describe('world unlocks', () => {
-    const second: WorldDef = { ...TEST_WORLD, id: 'tw2', order: 2, unlock: { minStars: 1 }, levels: [] };
-    const both = [TEST_WORLD, second];
-    const rode = (progress: Progress, ...pieces: PieceKind[]): GameState => {
-      const built = pieces.reduce<GameState>((g, piece) => tap(g, piece, both), begin(0, progress, both));
-      return send(tap(tap(built, 'ride', both), undefined, both), { type: 'tick', dt: 1 }, both);
-    };
-
-    it('names the worlds this result opened, until the result is left', () => {
-      const game = rode(freshProgress(), 'straight');
-      expect(game.unlockedWorlds).toEqual([second]);
-      expect(send(game, { type: 'tick', dt: 1 }, both).unlockedWorlds).toEqual([second]);
-      expect(tap(game, 'build', both).unlockedWorlds).toEqual([]);
-    });
-
-    it('does not announce a world again on a replay', () => {
-      const first = rode(freshProgress(), 'straight');
-      const replay = rode(first.progress, 'straight');
-      expect(replay.unlockedWorlds).toEqual([]);
-    });
-
-    it('announces nothing for a result without stars', () => {
-      const game = rode(freshProgress(), ...CRASH);
-      expect(game.flow.screen === 'score' && game.flow.evaluation.stars).toBe(0);
-      expect(game.unlockedWorlds).toEqual([]);
-    });
-  });
 });
 
 describe('result buttons', () => {
@@ -226,7 +199,7 @@ describe('Next', () => {
     expect(next.flow.session.level.id).toBe('t2');
     expect(next.progress).toBe(result.progress);
     expect(next.newRewards).toEqual([]);
-    expect(next.unlockedWorlds).toEqual([]);
+    expect(next.windows).toEqual([]);
   });
 
   it('does nothing while the next level is locked, or before the result is ready', () => {
@@ -248,7 +221,11 @@ describe('Next after the last level of a world', () => {
   const nextTap: FlowEvent = { type: 'tap', button: 'next' };
   const lastResult = (...pieces: PieceKind[]): GameState => {
     const built = pieces.reduce<GameState>((g, piece) => tap(g, piece, both), begin(2, freshProgress(), both));
-    return send(tap(tap(built, 'ride', both), undefined, both), { type: 'tick', dt: 1 }, both);
+    const result = send(tap(tap(built, 'ride', both), undefined, both), { type: 'tick', dt: 1 }, both);
+    // the window of the opened world is answered first
+    return result.windows.length === 0
+      ? result
+      : send(send(result, { type: 'tick', dt: 1 }, both), { type: 'back' }, both);
   };
 
   it('offers Next once the last level is passed and a later world exists', () => {
@@ -275,6 +252,11 @@ describe('Next after the last level of a world', () => {
   });
 });
 
+const windowOf = (game: GameState): string | undefined => {
+  const window = resultDialog(game)?.window;
+  return window?.kind === 'reward' ? window.reward.id : window?.world.id;
+};
+
 describe('the new reward window', () => {
   const cap = { kind: 'skin', id: 'cap', when: 'complete' } as const;
   const rewarded: WorldDef = {
@@ -293,8 +275,8 @@ describe('the new reward window', () => {
   it('saves the reward at once but opens the window only when the result is ready', () => {
     const early = result();
     expect(early.progress.rewards).toEqual(['skin:cap']);
-    expect(rewardDialog(early)).toBeUndefined();
-    expect(rewardDialog(shown())).toEqual({ reward: cap, active: false });
+    expect(resultDialog(early)).toBeUndefined();
+    expect(resultDialog(shown())).toEqual({ window: { kind: 'reward', reward: cap }, active: false });
   });
 
   it('answers only after the lock, so quick taps after the ride do nothing', () => {
@@ -303,9 +285,9 @@ describe('the new reward window', () => {
     expect(press(game, 'later')).toBe(game);
     expect(send(game, { type: 'back' }, only)).toBe(game);
     const half = tick(game, REWARD_LOCK / 2);
-    expect(rewardDialog(half)?.active).toBe(false);
+    expect(resultDialog(half)?.active).toBe(false);
     expect(press(half, 'wear')).toBe(half);
-    expect(rewardDialog(tick(half, REWARD_LOCK))?.active).toBe(true);
+    expect(resultDialog(tick(half, REWARD_LOCK))?.active).toBe(true);
   });
 
   it('keeps the result from acting until the window is answered, back included', () => {
@@ -332,7 +314,7 @@ describe('the new reward window', () => {
     for (const close of closers) {
       const game = live();
       const closed = close(game);
-      expect(rewardDialog(closed)).toBeUndefined();
+      expect(resultDialog(closed)).toBeUndefined();
       expect(closed.progress).toBe(game.progress);
       expect(closed.progress.look).toEqual({});
       expect(exitsLevel(closed, { type: 'back' })).toBe(true);
@@ -343,7 +325,7 @@ describe('the new reward window', () => {
   it('wears the thing on Wear it, on top of the stars and the reward of this ride', () => {
     const game = live();
     const worn = press(game, 'wear');
-    expect(rewardDialog(worn)).toBeUndefined();
+    expect(resultDialog(worn)).toBeUndefined();
     expect(worn.progress.look).toEqual({ head: 'cap' });
     expect(worn.progress.rewards).toEqual(['skin:cap']);
     expect(levelStars(worn.progress, 't1')).toBe(levelStars(game.progress, 't1'));
@@ -382,19 +364,19 @@ describe('the new reward window', () => {
     const earned: Progress = { ...freshProgress(), rewards: ['skin:cap'] };
     const game = shown(earned);
     expect(game.newRewards).toEqual([]);
-    expect(rewardDialog(game)).toBeUndefined();
+    expect(resultDialog(game)).toBeUndefined();
     expect(press(game, 'build').flow.screen).toBe('build');
     const again = tick(
       tap(tap(build(begin(0, press(live(), 'later').progress, only), 'straight'), 'ride', only), undefined, only),
       1,
     );
-    expect(rewardDialog(again)).toBeUndefined();
+    expect(resultDialog(again)).toBeUndefined();
   });
 
   it('opens no window for a result without the reward or for a thing the game does not know', () => {
     const noStars = tick(tap(tap(build(begin(0, freshProgress(), only), ...CRASH), 'ride', only), undefined, only), 1);
     expect(noStars.newRewards).toEqual([]);
-    expect(rewardDialog(noStars)).toBeUndefined();
+    expect(resultDialog(noStars)).toBeUndefined();
     const unknown: WorldDef = {
       ...TEST_WORLD,
       levels: TEST_WORLD.levels.map((l, i) => (i === 0 ? { ...l, reward: { ...cap, id: 'nothing' } } : l)),
@@ -404,18 +386,123 @@ describe('the new reward window', () => {
       1,
     );
     expect(game.newRewards).toHaveLength(1);
-    expect(rewardDialog(game)).toBeUndefined();
+    expect(resultDialog(game)).toBeUndefined();
   });
 
-  it('leaves a world unlock to the result behind the window', () => {
-    const second: WorldDef = { ...TEST_WORLD, id: 'tw2', order: 2, unlock: { minStars: 1 }, levels: [] };
-    const both = [rewarded, second];
-    const built = tap(build(begin(0, freshProgress(), both), 'straight'), 'ride', both);
-    const game = send(tap(built, undefined, both), { type: 'tick', dt: 1 }, both);
-    expect(game.unlockedWorlds).toEqual([second]);
-    expect(rewardDialog(game)?.reward).toEqual(cap);
-    const closed = send(send(game, { type: 'tick', dt: REWARD_LOCK }, both), { type: 'back' }, both);
-    expect(rewardDialog(closed)).toBeUndefined();
-    expect(closed.unlockedWorlds).toEqual([second]);
+  it('ignores Go, which is not one of its buttons', () => {
+    const game = live();
+    expect(press(game, 'go')).toBe(game);
+    expect(opensWorld(game, { type: 'tap', button: 'go' })).toBeUndefined();
+  });
+});
+
+describe('the new world window', () => {
+  const cap = { kind: 'skin', id: 'cap', when: 'complete' } as const;
+  const rewarded: WorldDef = {
+    ...TEST_WORLD,
+    levels: TEST_WORLD.levels.map((l, i) => (i === 0 ? { ...l, reward: cap } : l)),
+  };
+  // open from the start, so it is never announced, and it is the one after the level's own world
+  const open: WorldDef = { ...TEST_WORLD, id: 'open', order: 2, unlock: { minStars: 0 }, levels: [] };
+  const third: WorldDef = { ...TEST_WORLD, id: 'third', order: 3, unlock: { minStars: 1 }, levels: [] };
+  const fourth: WorldDef = { ...third, id: 'fourth', order: 4 };
+
+  const result = (world: readonly WorldDef[], ...pieces: PieceKind[]): GameState => {
+    const built = pieces.reduce<GameState>((g, p) => tap(g, p, world), begin(0, freshProgress(), world));
+    return tap(tap(built, 'ride', world), undefined, world);
+  };
+  const tick = (game: GameState, world: readonly WorldDef[], dt = 1): GameState =>
+    send(game, { type: 'tick', dt }, world);
+  // the result is ready, then the buttons of the window on screen come alive
+  const live = (game: GameState, world: readonly WorldDef[]): GameState => tick(tick(game, world), world);
+  const shownFirst = (world: readonly WorldDef[]): GameState => live(result(world, 'straight'), world);
+  const only = [TEST_WORLD, open, third];
+  const both = [rewarded, open, third];
+  const two = [TEST_WORLD, open, third, fourth];
+
+  it('comes up alone when the result opens a world and grants nothing', () => {
+    const early = result(only, 'straight');
+    expect(resultDialog(early)).toBeUndefined();
+    expect(resultDialog(tick(early, only))).toEqual({ window: { kind: 'world', world: third }, active: false });
+    expect(resultDialog(live(early, only))?.active).toBe(true);
+  });
+
+  it('keeps the same window object while it is up', () => {
+    const shown = tick(result(only, 'straight'), only);
+    expect(resultDialog(tick(shown, only))?.window).toBe(resultDialog(shown)?.window);
+  });
+
+  it('opens no window for a result without stars, or for a world already open', () => {
+    const none = live(result(both, ...CRASH), both);
+    expect(none.windows).toEqual([]);
+    const first = shownFirst(only);
+    const again = live(
+      tap(tap(build(begin(0, first.progress, only), 'straight'), 'ride', only), undefined, only),
+      only,
+    );
+    expect(resultDialog(again)).toBeUndefined();
+  });
+
+  it('keeps the result from acting while a window is queued, Back included', () => {
+    for (const game of [result(only, 'straight'), tick(result(only, 'straight'), only), shownFirst(only)]) {
+      for (const button of ['next', 'levels', 'build'] as const) expect(tap(game, button, only)).toBe(game);
+      expect(exitsLevel(game, { type: 'back' })).toBe(false);
+      expect(exitsLevel(game, { type: 'tap', button: 'levels' })).toBe(false);
+      expect(leavesWorld(only, game, { type: 'tap', button: 'next' })).toBe(false);
+    }
+  });
+
+  it.each(['wear', 'later'] as const)('follows the reward window answered with %s', (button) => {
+    const first = shownFirst(both);
+    expect(windowOf(first)).toBe('cap');
+    const next = tap(first, button, both);
+    expect(windowOf(next)).toBe('third');
+    expect(next.progress.look).toEqual(button === 'wear' ? { head: 'cap' } : {});
+  });
+
+  it('takes no tap for its own lock after the reward window, so a double tap stops at it', () => {
+    const next = tap(shownFirst(both), 'wear', both);
+    expect(resultDialog(next)?.active).toBe(false);
+    for (const button of ['later', 'go'] as const) expect(tap(next, button, both)).toBe(next);
+    expect(send(next, { type: 'back' }, both)).toBe(next);
+    expect(opensWorld(next, { type: 'tap', button: 'go' })).toBeUndefined();
+    const half = tick(next, both, REWARD_LOCK / 2);
+    expect(resultDialog(half)?.active).toBe(false);
+    expect(resultDialog(tick(half, both, REWARD_LOCK / 2))?.active).toBe(true);
+  });
+
+  it('does not answer Wear it, which is not one of its buttons', () => {
+    const game = shownFirst(only);
+    expect(tap(game, 'wear', only)).toBe(game);
+  });
+
+  it.each([
+    ['Later', { type: 'tap', button: 'later' }],
+    ['Back', { type: 'back' }],
+  ] as const)('gives the result its buttons back on %s', (_name, event) => {
+    const game = shownFirst(only);
+    const closed = send(game, event, only);
+    expect(closed.windows).toEqual([]);
+    expect(closed.progress).toBe(game.progress);
+    expect(closed.flow).toBe(game.flow);
+    expect(exitsLevel(closed, { type: 'back' })).toBe(true);
+  });
+
+  it.each([
+    ['Later', { type: 'tap', button: 'later' }],
+    ['Back', { type: 'back' }],
+  ] as const)('shows one window for each of two worlds opened at once, in data order, on %s', (_name, event) => {
+    const game = shownFirst(two);
+    expect(windowOf(game)).toBe('third');
+    const next = live(send(game, event, two), two);
+    expect(windowOf(next)).toBe('fourth');
+    expect(send(next, event, two).windows).toEqual([]);
+  });
+
+  it('asks for its own world on Go, not the one after the current world, and closes every window', () => {
+    const game = shownFirst(two);
+    const go: FlowEvent = { type: 'tap', button: 'go' };
+    expect(opensWorld(game, go)).toBe('third');
+    expect(send(game, go, two).windows).toEqual([]);
   });
 });

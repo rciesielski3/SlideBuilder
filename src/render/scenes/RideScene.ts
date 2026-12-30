@@ -36,16 +36,16 @@ import { ReplayBars } from '../replayBars';
 import { RideEffects } from '../rideEffects';
 import { Sheet } from '../sheet';
 import { SkipChip } from '../skipChip';
-import type { DebugBanner } from '../debugTypes';
-import { hudText, resultBanners, starsLit, type GoalMemo, type Hud } from '../utils/hud';
+import { hudText, starsLit, type GoalMemo, type Hud } from '../utils/hud';
 import { createRagdollWorker, type RagdollWorkerClient } from '../utils/ragdollWorker';
 import { buttonEvent, isEnabled, isScoreReady, type ButtonId, type FlowEvent, type FlowState } from '../utils/flow';
 import {
   exitsLevel,
   leavesWorld,
+  opensWorld,
   reduceGame,
   resultButtons,
-  rewardDialog,
+  resultDialog,
   startLevel,
   type GameState,
 } from '../utils/game';
@@ -99,6 +99,8 @@ export interface SceneDeps {
   /** Without it the scene is silent. */
   readonly play?: (event: SoundEvent) => void;
   readonly onNextWorld?: () => void;
+  /** Leaves the level for the level list of a world this result unlocked. */
+  readonly onOpenWorld?: (worldId: string) => void;
   readonly reducedMotion?: () => boolean;
 }
 
@@ -118,6 +120,8 @@ export class RideScene extends Phaser.Scene {
   private activeRagdollRequestId: number | undefined;
   private ragdollWorker: RagdollWorkerClient | undefined;
   private pressed: ButtonId | undefined;
+  // a press that outlived the window it started on; its release does nothing
+  private dropped = false;
   private rideTappedAt: number | undefined;
   private safeArea: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
   private readonly camera = playbackCamera();
@@ -192,6 +196,7 @@ export class RideScene extends Phaser.Scene {
     this.holdSeconds = 0;
     this.runToken += 1;
     this.pressed = undefined;
+    this.dropped = false;
     this.rideTappedAt = undefined;
     this.backdrop = new Backdrop(this);
     this.rider = new Rider(this, resolveLook(this.app.progress, CATALOGUE, this.deps.worlds));
@@ -329,6 +334,11 @@ export class RideScene extends Phaser.Scene {
       this.deps.onNextWorld();
       return true;
     }
+    const worldId = opensWorld(this.app, event);
+    if (worldId !== undefined && this.deps.onOpenWorld) {
+      this.deps.onOpenWorld(worldId);
+      return true;
+    }
     if (exitsLevel(this.app, event) && this.deps.onExitLevel) {
       this.deps.onExitLevel();
       return true;
@@ -338,11 +348,16 @@ export class RideScene extends Phaser.Scene {
     const preparedRun = startsRide === undefined ? undefined : prepareRide(previous.draft, previous.session.context);
     const nextApp = reduceGame(this.app, event, this.deps.worlds, preparedRun);
     const next = nextApp.flow;
-    // Back must not leave the level or the app while the reward window is up or about to be
-    if (nextApp === this.app) return event.type === 'back' && this.app.prompt !== undefined;
-    const before = rewardDialog(this.app);
-    const after = rewardDialog(nextApp);
-    const dialogChanged = before?.reward !== after?.reward || before?.active !== after?.active;
+    // Back must not leave the level or the app while a window is up or about to be
+    if (nextApp === this.app) return event.type === 'back' && this.app.windows.length > 0;
+    const before = resultDialog(this.app);
+    const after = resultDialog(nextApp);
+    const headChanged = before?.window !== after?.window;
+    const dialogChanged = headChanged || before?.active !== after?.active;
+    if (headChanged) {
+      this.dropped ||= this.pressed !== undefined;
+      this.pressed = undefined;
+    }
     if (next === previous && nextApp.progress === this.app.progress && !dialogChanged) {
       this.app = nextApp;
       return false;
@@ -440,31 +455,15 @@ export class RideScene extends Phaser.Scene {
   }
 
   private get buttons(): readonly Button[] {
-    const dialog = rewardDialog(this.app);
+    const dialog = resultDialog(this.app);
     // until its buttons are live a tap must start no press, or its release could answer the window
     if (dialog && !dialog.active) return [];
     return buttonLayout(this.state.screen, this.screenSize, this.safeArea, {
       confirming: this.confirming,
-      reward: dialog !== undefined,
+      ...(dialog && { window: dialog.window.kind }),
       pieces: this.state.session.context.pieces,
       result: resultButtons(this.deps.worlds, this.app),
-      banners: this.banners.length,
     });
-  }
-
-  private get banners(): readonly string[] {
-    return this.state.screen === 'score' ? resultBanners(this.app) : [];
-  }
-
-  private get bannerViews(): readonly DebugBanner[] {
-    const texts = this.banners;
-    const { banners } = cardLayout(
-      this.screenSize,
-      this.safeArea,
-      resultButtons(this.deps.worlds, this.app),
-      texts.length,
-    );
-    return banners.map((rect, i) => ({ ...rect, text: texts[i] ?? '' }));
   }
 
   private draftNodes(draft: TrackDraft, context: LevelContext): readonly TrackNode[] {
@@ -535,7 +534,7 @@ export class RideScene extends Phaser.Scene {
     this.replaying = state.screen === 'playing' && replaying;
     this.bars?.update(this.replaying, screen, this.safeArea);
     const lit = state.screen === 'playing' ? this.litStars(state) : 0;
-    const hud = hudText(state, this.banners, levelStars(this.app.progress, state.session.level.id), lit, this.goalMemo);
+    const hud = hudText(state, levelStars(this.app.progress, state.session.level.id), lit, this.goalMemo);
     this.gauge?.update(hud.speed, layout.gauge);
     this.skip?.update(state.screen === 'playing', layout.skip);
     const key = [
@@ -550,10 +549,9 @@ export class RideScene extends Phaser.Scene {
       this.replaying,
       this.app.progress,
       state.screen === 'score' ? state.evaluation : undefined,
-      hud.result?.banners.length,
       lit,
-      rewardDialog(this.app)?.reward,
-      rewardDialog(this.app)?.active,
+      resultDialog(this.app)?.window,
+      resultDialog(this.app)?.active,
     ];
     if (sameKey(key, this.hudKey)) return;
     this.hudKey = key;
@@ -576,7 +574,7 @@ export class RideScene extends Phaser.Scene {
     gfx.clear();
     modal.clear();
     drawStrips(gfx, hudStrips(state.screen, layout));
-    const card = cardLayout(screen, safeArea, resultButtons(this.deps.worlds, this.app), hud.result?.banners.length);
+    const card = cardLayout(screen, safeArea, resultButtons(this.deps.worlds, this.app));
     const pills =
       state.screen === 'score' || this.replaying
         ? []
@@ -611,15 +609,15 @@ export class RideScene extends Phaser.Scene {
   }
 
   private drawReward(screen: Size): void {
-    const dialog = rewardDialog(this.app);
-    const view = dialog && rewardView(dialog.reward, this.app.progress, this.deps.worlds, screen, this.safeArea);
+    const dialog = resultDialog(this.app);
+    const view = dialog && rewardView(dialog.window, this.app.progress, this.deps.worlds, screen, this.safeArea);
     this.reward?.update(view, screen, this.pressed);
   }
 
   private publish(): void {
     const { state } = this;
     const run = state.screen === 'build' ? undefined : state.run;
-    const dialog = rewardDialog(this.app);
+    const dialog = resultDialog(this.app);
     publishState({
       scene: 'ride',
       screen: state.screen,
@@ -632,9 +630,11 @@ export class RideScene extends Phaser.Scene {
       pieces: state.draft.pieces,
       rides: this.rides,
       scoreReady: isScoreReady(state),
-      ...(dialog && { rewardDialog: { id: dialog.reward.id, active: dialog.active } }),
+      ...(dialog?.window.kind === 'reward' && {
+        rewardDialog: { id: dialog.window.reward.id, active: dialog.active },
+      }),
+      ...(dialog?.window.kind === 'world' && { worldDialog: { id: dialog.window.world.id, active: dialog.active } }),
       buttons: this.buttons,
-      ...(state.screen === 'score' && { banners: this.bannerViews }),
       ...(run && { outcome: run.ride.outcome, score: run.score, ragdollFrames: run.crash?.frames.length ?? 0 }),
       ...(run?.ride.dismount && {
         dismount: { result: run.ride.dismount.result, impactSpeed: run.ride.dismount.impactSpeed },
@@ -650,6 +650,7 @@ export class RideScene extends Phaser.Scene {
 
   private readonly handlePress = (pointer: Phaser.Input.Pointer): void => {
     if (this.rideTappedAt !== undefined) return;
+    this.dropped = false;
     this.pressed = hitButton(this.buttons, toDp(pointer, this.scale));
     if (this.pressed !== undefined && isEnabled(this.pressed, this.state.draft, this.state.session.context))
       this.render();
@@ -664,8 +665,12 @@ export class RideScene extends Phaser.Scene {
   private readonly handleTap = (pointer: Phaser.Input.Pointer): void => {
     if (this.rideTappedAt !== undefined) return;
     const startedOn = this.pressed;
-    const answering = rewardDialog(this.app) !== undefined;
+    const answering = resultDialog(this.app) !== undefined;
     this.release();
+    if (this.dropped) {
+      this.dropped = false;
+      return;
+    }
     // Phaser reports a touch taken over by a system gesture as a pointerup too
     if (!isTap(pointer, this.scale.zoom)) return;
     const button = hitButton(this.buttons, toDp(pointer, this.scale));

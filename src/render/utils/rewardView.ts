@@ -1,8 +1,9 @@
 import { CATALOGUE } from '../../content/skins';
-import { resolveLook, type Progress, type Reward, type WorldDef } from '../../core';
+import { resolveLook, type Progress, type WorldDef } from '../../core';
 import type { Insets } from '../../platform/safeArea';
 import { STRINGS } from '../strings';
-import type { PictureSpec } from '../ui/types';
+import type { PictureSpec, PreviewSpec } from '../ui/types';
+import type { ResultWindow } from './game';
 import { rewardLayout, type RewardLayout } from './layout';
 import { pictureLook } from './lookView';
 import type { Size } from './view';
@@ -12,27 +13,39 @@ export interface RewardView {
   readonly title: string;
   readonly name: string;
   readonly later: string;
-  readonly wear: string;
-  /** The thing alone, as its card on the Look screen draws it. */
-  readonly picture: PictureSpec;
+  /** The label of the main button. */
+  readonly action: string;
+  /** The thing alone, as its card on the Look screen draws it, or the world, as its card on the map does. */
+  readonly picture: PictureSpec | PreviewSpec;
 }
 
 export const rewardView = (
-  reward: Reward,
+  window: ResultWindow,
   progress: Progress,
   worlds: readonly WorldDef[],
   screen: Size,
   safe: Insets,
 ): RewardView | undefined => {
+  const layout = rewardLayout(screen, safe, window.kind);
+  const common = { layout, later: STRINGS.later };
+  if (window.kind === 'world') {
+    const { world } = window;
+    return {
+      ...common,
+      title: STRINGS.worldTitle,
+      name: STRINGS.worldName(world),
+      action: STRINGS.go,
+      picture: { rect: layout.preview, theme: world.theme, muted: false, rider: true },
+    };
+  }
+  const { reward } = window;
   const slot = CATALOGUE.skins.find((s) => s.id === reward.id)?.slot;
   if (!slot) return undefined;
-  const layout = rewardLayout(screen, safe);
   return {
-    layout,
+    ...common,
     title: STRINGS.rewardTitle,
     name: STRINGS.rewardName(reward),
-    later: STRINGS.later,
-    wear: STRINGS.wear,
+    action: STRINGS.wear,
     picture: {
       rect: layout.picture,
       kind: slot,
