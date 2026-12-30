@@ -186,6 +186,19 @@ describe('RideSounds skip', () => {
   });
 });
 
+describe('RideSounds late ragdoll', () => {
+  it('plays the fall once when the result already showed before the ragdoll came', () => {
+    const { sounds, count } = rig();
+    const run = ride('fellOneStar');
+    const pending = { ...run, crash: undefined };
+    sounds.update(playing(pending, run.ride.time));
+    sounds.update(scored(pending, 0.1));
+    sounds.update(scored(run, 0.2));
+    sounds.update(scored(run, 0.3));
+    expect(count('fall')).toBe(1);
+  });
+});
+
 describe('RideSounds loop exits', () => {
   const exits: [string, (sounds: RideSounds, run: DraftRun) => void][] = [
     [
