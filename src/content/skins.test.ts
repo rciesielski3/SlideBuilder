@@ -15,10 +15,11 @@ import {
   visibleSkins,
   type Progress,
 } from '../core';
+import { MINE_THINGS } from '../render/testFixtures';
 import { CATALOGUE, HAIR_COLOURS, SKINS } from './skins';
 import { WORLDS } from './worlds';
 
-const NOT_GIVEN = ['bun', 'dungarees', 'miner-helmet'];
+const NOT_GIVEN: readonly string[] = MINE_THINGS;
 
 const rewards = WORLDS.flatMap((w) => w.levels.flatMap((l) => (l.reward?.kind === 'skin' ? [l.reward] : [])));
 

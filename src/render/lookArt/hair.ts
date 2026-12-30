@@ -19,6 +19,15 @@ export interface Hairdo {
 
 const hairOutline = (colour: number): ReturnType<typeof outlined> => outlined(colour, 12);
 
+// the top of the hair that is tied back
+const sweptTop: Paint = (ctx, colour) => {
+  shape(
+    ctx,
+    'M-102 10 Q-116 -106 0 -112 Q104 -108 102 -18 Q56 -26 34 -66 Q-10 -20 -72 -22 Q-84 -8 -86 20 Z',
+    hairOutline(colour),
+  );
+};
+
 const short: Hairdo = {
   back: (ctx, c) => {
     shape(ctx, 'M-60 -78 Q-122 -30 -104 48 L-70 40 Z', hairOutline(c));
@@ -68,11 +77,7 @@ const ponytail: Hairdo = {
     shape(ctx, 'M-84 -4 Q-164 -14 -168 56 Q-166 112 -124 122 Q-142 80 -116 54 Q-100 40 -88 42 Z', hairOutline(c));
   },
   top: (ctx, c) => {
-    shape(
-      ctx,
-      'M-102 10 Q-116 -106 0 -112 Q104 -108 102 -18 Q56 -26 34 -66 Q-10 -20 -72 -22 Q-84 -8 -86 20 Z',
-      hairOutline(c),
-    );
+    sweptTop(ctx, c);
     oval(ctx, -100, -18, 13, 13, outlined(PALETTE.helmet, 8));
   },
 };
@@ -109,17 +114,12 @@ const knot = (ctx: CanvasRenderingContext2D, colour: number): void => {
 
 const bun: Hairdo = {
   extent: { left: -166 },
-  back: knot,
   // under a hat that covers the crown the bun sits low, at the nape
   tucked: (ctx, c) => {
     oval(ctx, -112, 26, 42, 42, hairOutline(c));
   },
   top: (ctx, c) => {
-    shape(
-      ctx,
-      'M-102 10 Q-116 -106 0 -112 Q104 -108 102 -18 Q56 -26 34 -66 Q-10 -20 -72 -22 Q-84 -8 -86 20 Z',
-      hairOutline(c),
-    );
+    sweptTop(ctx, c);
     knot(ctx, c);
     shape(ctx, 'M-128 -78 Q-100 -92 -90 -66 Q-92 -46 -112 -46', { stroke: PALETTE.ink, width: 8 });
     shape(ctx, 'M-90 -38 L-70 -62', { stroke: PALETTE.helmet, width: 15 });

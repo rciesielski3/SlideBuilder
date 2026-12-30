@@ -410,6 +410,11 @@ describe('the rider on the slide', () => {
     expect(ops.slice(clip + 1, end).filter(([op]) => op === 'fill' || op === 'stroke').length).toBeGreaterThan(0);
   });
 
+  it('puts denim on the side of the seated rider in dungarees', () => {
+    const fills = drawn(wearing({ top: 'dungarees' }), 'torso').filter(([, , style]) => style === 'fill #4f8fd6 a1');
+    expect(fills.map(([, path]) => path)).toEqual([expect.stringMatching(/^M70 -62 H2/)]);
+  });
+
   it.each(tops)('keeps every part of %s inside its picture and inside the bounds the ground test uses', (top) => {
     for (const name of ['arm2', 'leg', 'torso', 'arm'] as const) {
       const art = riderArt(wearing({ top }))[name];
