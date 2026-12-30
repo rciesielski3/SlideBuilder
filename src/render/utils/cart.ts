@@ -14,6 +14,8 @@ import {
   figureAt,
   riderRadius,
   seatedParts,
+  smooth,
+  wrapAngle,
   type Figure,
   type Parts,
   type RideFigure,
@@ -46,9 +48,7 @@ const CART_BOX = { back: -0.45, front: 0.61, top: 0.47 };
 // how far a part reaches from its middle
 const REACH = { torso: 0.24, head: 0.2, leg: 0.27 } as const;
 
-const smooth = (k: number): number => k * k * (3 - 2 * k);
 const share = (k: number): number => smooth(Math.min(1, Math.max(0, k)));
-const wrap = (angle: number): number => Math.atan2(Math.sin(angle), Math.cos(angle));
 
 const mapParts = (parts: Parts, move: (pose: Pose) => Pose): Parts => ({
   arm2: move(parts.arm2),
@@ -84,7 +84,7 @@ const climbingParts = (at: RiderPosition, springs: Springs, scale: number, out: 
     return {
       x: from.x + (to.x - from.x) * k,
       y: from.y + (to.y + rise - from.y) * k,
-      angle: from.angle + wrap(to.angle - from.angle) * k,
+      angle: from.angle + wrapAngle(to.angle - from.angle) * k,
     };
   };
   return { arm2: mix('arm2'), leg: mix('leg'), torso: mix('torso'), arm: mix('arm'), head: mix('head') };
@@ -196,13 +196,13 @@ const levelled = (ride: RideResult, rider: RiderPosition, t: number): RiderPosit
   const k = share((t - (hop.landingT - window)) / window);
   if (k === 0) return rider;
   const landing = riderAt(ride, hop.landingT);
-  return { x: rider.x, y: rider.y, heading: rider.heading + wrap(landing.heading - rider.heading) * k };
+  return { x: rider.x, y: rider.y, heading: rider.heading + wrapAngle(landing.heading - rider.heading) * k };
 };
 
 const blend = (from: RiderPosition, to: RiderPosition, k: number): RiderPosition => ({
   x: from.x + (to.x - from.x) * k,
   y: from.y + (to.y - from.y) * k,
-  heading: from.heading + wrap(to.heading - from.heading) * k,
+  heading: from.heading + wrapAngle(to.heading - from.heading) * k,
 });
 
 /** Where the cart is `elapsed` seconds into the ride. */

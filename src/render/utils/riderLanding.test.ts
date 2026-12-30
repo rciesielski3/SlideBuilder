@@ -415,9 +415,17 @@ describe.each([
             }
           }
         }
-        // the mine's steeper drop swings the legs faster, out of a cart or on a slide alike
-        const steeper =
-          rate === 60 ? { nearShoe: 17.6, farShoe: 17, legAngle: 0.52 } : { nearShoe: 9, farShoe: 8.6, legAngle: 0.27 };
+        // the mine's steeper drop swings the legs faster, on a slide too; each limit is that one's measured worst
+        const steeper = {
+          slide: {
+            60: { nearShoe: 17.1, farShoe: 16.4, legAngle: 0.52 },
+            120: { nearShoe: 8.7, farShoe: 8.3, legAngle: 0.27 },
+          },
+          cart: {
+            60: { nearShoe: 17.6, farShoe: 17, legAngle: 0.52 },
+            120: { nearShoe: 8.9, farShoe: 8.6, legAngle: 0.27 },
+          },
+        }[inCart ? 'cart' : 'slide'][rate];
         const limits = runs === HEAVY ? { ...LIMITS[rate], ...steeper } : LIMITS[rate];
         for (const [name, limit] of Object.entries(limits) as [keyof typeof worst, number][]) {
           expect(worst[name], `${name} at ${String(rate)} fps`).toBeLessThanOrEqual(limit);

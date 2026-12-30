@@ -22,7 +22,6 @@ vi.mock('../debugState', () => ({ publishState: vi.fn() }));
 vi.mock('../backdrop', () => ({
   Backdrop: class {
     draw = vi.fn();
-    setCart = vi.fn();
     drawPlanes = vi.fn();
     destroy = vi.fn();
   },

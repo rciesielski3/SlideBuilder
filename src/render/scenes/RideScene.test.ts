@@ -14,7 +14,7 @@ import { themeOf } from '../../content/themes';
 import { WORLDS } from '../../content/worlds';
 import { RECORDED, recordedRun } from '../recordedRides';
 import { STRINGS } from '../strings';
-import { TEST_WORLD, testSession } from '../testFixtures';
+import { cartSpots, riderSpots, TEST_WORLD, testSession } from '../testFixtures';
 import { prepareRide } from '../utils/prepareRide';
 import { firstTouchOf } from '../utils/firstTouch';
 import { hudLayout, rewardLayout, type Button, type Rect } from '../utils/layout';
@@ -1588,6 +1588,39 @@ describe('RideScene sounds', () => {
     const top = view.toScreen(head).y - HELMET_TOP * riderRadius(view.scale);
     const { topBar } = hudLayout(screen, insets, TEST_WORLD.pieces);
     expect(top).toBeGreaterThanOrEqual(topBar.height);
+  });
+
+  // the camera trails a rider thrown upwards, who leaves the top of the screen for a moment on a slide just the same
+  const THROWN_ABOVE_DP = 45;
+
+  it.each([
+    ['lands', ['straight']],
+    ['hops and lands', ['curve-down', 'curve-up', 'bump']],
+    ['falls', FELL_PIECES],
+    ['flies off the rail', CRASH_PIECES],
+  ])('cuts nothing off a rider in a cart that %s on a small phone', async (_name, pieces) => {
+    const screen = { width: 568, height: 320 };
+    const scene = start({ worlds: [{ ...TEST_WORLD, theme: 'mine' }] }, screen);
+    const { cart } = themeOf('mine');
+    if (!cart) throw new Error('the mine has no cart');
+    tap(scene, ...pieces, 'ride');
+    for (let i = 0; i < 3; i += 1) await Promise.resolve();
+    for (let i = 0; i < 600; i += 1) {
+      scene.update(0, 16);
+      const [figure, view] = riders.at(-1)?.draw.mock.lastCall as [Figure, ViewTransform];
+      // an empty cart may be left behind as the camera follows the rider
+      const spots = [
+        ...riderSpots(figure, view.scale),
+        ...(figure.inCart && figure.cart ? cartSpots(cart, figure.cart, view.scale) : []),
+      ].map((spot) => ({ ...view.toScreen(spot), r: spot.r * view.scale }));
+      const edges = [
+        Math.min(...spots.map(({ x, r }) => x - r)),
+        Math.min(...spots.map(({ y, r }) => y - r)) + (figure.kind === 'ragdoll' ? THROWN_ABOVE_DP : 0),
+        screen.width - Math.max(...spots.map(({ x, r }) => x + r)),
+        screen.height - Math.max(...spots.map(({ y, r }) => y + r)),
+      ];
+      expect(Math.min(...edges), `frame ${String(i)}`).toBeGreaterThanOrEqual(0);
+    }
   });
 
   it('plays nothing for buttons that are dimmed and for a tap on nothing', () => {

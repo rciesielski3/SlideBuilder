@@ -6,6 +6,7 @@ import {
   needsRagdoll,
   PIECES,
   playbackAt,
+  riderAt,
   simulateRagdoll,
   TRACK_START,
   type DraftRun,
@@ -23,10 +24,12 @@ import { themeOf } from '../../content/themes';
 import { WORLDS } from '../../content/worlds';
 import { cartArt } from '../lookArt/cart';
 import { paintedSpots } from '../lookArt/recordingContext';
+import { BUFFER as PAINTED_BUFFER } from '../paintBackdrop';
 import { headOutline, deckHeadTop, RIDER_ART } from '../riderArt';
 import { aboardParts, CART_STOP, cartDeckFigure, cartFigureAt, cartRun, deckOf, EXIT_LIFT } from './cart';
 import { hudLayout, worldInsets } from './layout';
 import { prepareRide } from './prepareRide';
+import { RAIL } from './rail';
 import {
   deckFigure,
   DRAW_ORDER,
@@ -51,12 +54,17 @@ const SCALES = [MIN_PLAYBACK_SCALE, MAX_BUILD_SCALE];
 // the furthest a rail may show between a wheel and the ride line, or a wheel may sink into it; the rail is 10 dp thick
 const WHEEL_GAP_DP = 3.5;
 const WHEEL_AT = 0.25;
-// the buffer of paintBackdrop, dp from the end of the rail: back to front along it, and its top above it
-const BUFFER = { from: -10, to: -1, top: 13, bottom: -9 };
+// the buffer, dp from the end of the rail: back to front along it, and its top and bottom above it
+const BUFFER = {
+  from: PAINTED_BUFFER.post.x,
+  to: PAINTED_BUFFER.post.x + PAINTED_BUFFER.post.width,
+  top: -PAINTED_BUFFER.post.y,
+  bottom: -(PAINTED_BUFFER.post.y + PAINTED_BUFFER.post.height),
+};
 // half the ink edge of the buffer
-const BUFFER_INK_DP = 1.25;
+const BUFFER_INK_DP = PAINTED_BUFFER.ink / 2;
 // the rounded end of the rail: its radius, the middle of it that far under the ride line
-const RAIL_END_DP = 5;
+const RAIL_END_DP = RAIL.width / 2;
 // how deep the ink edge of the climbing rider may brush the tip of the buffer
 const BRUSH_DP = 1;
 const SHORT_FLIGHT_S = 0.22;
@@ -158,6 +166,34 @@ const partSpots = Object.fromEntries(DRAW_ORDER.map((name) => [name, paintedSpot
   ReturnType<typeof paintedSpots>
 >;
 
+/** How deep, at worst, the torso of a landing rider reaches into the buffer and into the rounded end of the rail, in dp. */
+const depths = (run: DraftRun, scale: number): { buffer: number; rail: number } => {
+  const end = run.nodes.at(-1);
+  if (!end) throw new Error('no end');
+  const [cos, sin] = [Math.cos(end.heading), Math.sin(end.heading)];
+  const unit = (STANDING_UNIT * riderRadius(scale)) / scale;
+  const { stopT, leaveT } = cartRun(run.ride, run.nodes, scale);
+  const draw = drawer(run, scale);
+  const worst = { buffer: 0, rail: 0 };
+  for (let t = stopT ?? leaveT; t < run.ride.time; t += 1 / 120) {
+    const figure = draw(t);
+    if (figure.kind !== 'seated') throw new Error('not seated');
+    for (const { x, y, r } of partSpots.torso) {
+      const at = place(figure.parts.torso, x, y, unit);
+      const u = ((at.x - end.x) * cos + (at.y - end.y) * sin) * scale;
+      const v = ((at.y - end.y) * cos - (at.x - end.x) * sin) * scale;
+      const reach = r * unit * scale;
+      const box = Math.hypot(
+        Math.max(BUFFER.from - BUFFER_INK_DP - u, 0, u - BUFFER.to - BUFFER_INK_DP),
+        Math.max(BUFFER.bottom - BUFFER_INK_DP - v, 0, v - BUFFER.top - BUFFER_INK_DP),
+      );
+      worst.buffer = Math.max(worst.buffer, reach - box);
+      worst.rail = Math.max(worst.rail, reach + RAIL_END_DP - Math.hypot(Math.max(0, u), v + RAIL_END_DP));
+    }
+  }
+  return worst;
+};
+
 describe('the rides tried', () => {
   it('cover landings, falls, throws off the rail and stalls', () => {
     for (const kind of ['landed', 'fell', 'flew-off', 'stalled'] as const) {
@@ -226,28 +262,36 @@ describe('the cart on the rail', () => {
   });
 
   it.each(SCALES)('never jumps, at take-off, landing, the stop or the end, at %f dp a metre', (scale) => {
-    // dp in a thousandth of a second: the fastest ride is 1 dp in it, and the sim's own steps are a few dp
+    // dp in a thousandth of a second, on top of what the ride itself moves in it; the measured worst, rounded up.
+    // Where two pieces join, the cart turns at once and takes the head, high above the rail, the furthest
     const step = 1 / 1000;
-    const limit = 10;
+    const limits = { torso: 4, head: 7, leg: 4 } as const;
+    const cartLimit = 0.5;
     const turn = 0.12;
     for (const run of SOME.filter((_, i) => i % 3 === 0)) {
       const draw = drawer(run, scale);
       let before: Figure | undefined;
+      let was = riderAt(run.ride, 0);
       for (let t = 0; t < endOf(run); t += step) {
         const figure = draw(t);
-        if (before && before.kind !== 'standing' && figure.kind !== 'standing') {
-          // the fall itself is the simulation's, which moves in its own steps
-          for (const name of figure.kind === 'seated' ? (['torso', 'head', 'leg'] as const) : []) {
+        const is = riderAt(run.ride, Math.min(t, run.ride.time));
+        const [dx, dy] = [is.x - was.x, is.y - was.y];
+        if (before?.kind === 'seated' && figure.kind === 'seated') {
+          for (const name of ['torso', 'head', 'leg'] as const) {
             const [a, b] = [before.parts[name], figure.parts[name]];
-            expect(Math.hypot(b.x - a.x, b.y - a.y) * scale, `${name} at ${String(t)}`).toBeLessThan(limit);
+            expect(Math.hypot(b.x - a.x - dx, b.y - a.y - dy) * scale, `${name} at ${String(t)}`).toBeLessThan(
+              limits[name],
+            );
           }
         }
         if (before) {
           const [a, b] = [cartOf(before), cartOf(figure)];
-          expect(Math.hypot(b.x - a.x, b.y - a.y) * scale, `cart at ${String(t)}`).toBeLessThan(limit);
+          const excess = (Math.hypot(b.x - a.x, b.y - a.y) - Math.hypot(dx, dy)) * scale;
+          expect(excess, `cart at ${String(t)}`).toBeLessThan(cartLimit);
           expect(Math.abs(Math.sin(b.angle - a.angle)), `cart turn at ${String(t)}`).toBeLessThan(turn);
         }
         before = figure;
+        was = is;
       }
     }
   });
@@ -264,7 +308,7 @@ describe('the end of the track', () => {
     });
   };
   const leaving = [...ofKind('landed'), ...ofKind('fell').slice(0, 12)];
-  // with the mine's physics a long flight can come down across the buffer, always drawn in front of it
+  // flights with the physics of a slide, which carry the rider over; the mine's steeper ones are swept below
   const overBuffer = [...ofKind('landed', slideRuns), ...ofKind('fell', slideRuns).slice(0, 12)];
 
   it.each(SCALES)('stops the empty cart, lamp and all, short of the buffer and keeps it there, at %f', (scale) => {
@@ -289,7 +333,20 @@ describe('the end of the track', () => {
     }
   });
 
-  it.each(SCALES)('takes the rider over the buffer without touching it, at %f dp a metre', (scale) => {
+  it.each(SCALES)('keeps the torso of a mine rider out of the buffer on the way down, at %f dp a metre', (scale) => {
+    const landed = ofKind('landed', runs.slice(slideRuns.length));
+    expect(landed.length).toBeGreaterThan(50);
+    for (const run of landed) {
+      const { buffer, rail } = depths(run, scale);
+      // the quickest drops come down before they are past the end, and may brush it by the ink edge of the buffer
+      const brush = (run.ride.dismount?.airtime ?? 0) < SHORT_FLIGHT_S ? 1.25 : 0;
+      const label = `${String(run.ride.dismount?.airtime)} ${String(run.ride.time)}`;
+      expect(buffer, `buffer, ${label}`).toBeLessThanOrEqual(brush);
+      expect(rail, `rail, ${label}`).toBeLessThanOrEqual(0);
+    }
+  });
+
+  it.each(SCALES)('takes the rider of a slide ride over the buffer without touching it, at %f dp a metre', (scale) => {
     for (const run of overBuffer) {
       const draw = drawer(run, scale);
       const along = endFrame(run, scale);
@@ -420,33 +477,6 @@ describe('a rider leaving a mine rail slowly', () => {
       );
     if (run?.ride.dismount?.result !== 'landed') throw new Error(`${track} does not land`);
     return run;
-  };
-
-  const depths = (run: DraftRun, scale: number): { buffer: number; rail: number } => {
-    const end = run.nodes.at(-1);
-    if (!end) throw new Error('no end');
-    const [cos, sin] = [Math.cos(end.heading), Math.sin(end.heading)];
-    const unit = (STANDING_UNIT * riderRadius(scale)) / scale;
-    const { stopT, leaveT } = cartRun(run.ride, run.nodes, scale);
-    const draw = drawer(run, scale);
-    const worst = { buffer: 0, rail: 0 };
-    for (let t = stopT ?? leaveT; t < run.ride.time; t += 1 / 120) {
-      const figure = draw(t);
-      if (figure.kind !== 'seated') throw new Error('not seated');
-      for (const { x, y, r } of partSpots.torso) {
-        const at = place(figure.parts.torso, x, y, unit);
-        const u = ((at.x - end.x) * cos + (at.y - end.y) * sin) * scale;
-        const v = ((at.y - end.y) * cos - (at.x - end.x) * sin) * scale;
-        const reach = r * unit * scale;
-        const box = Math.hypot(
-          Math.max(BUFFER.from - BUFFER_INK_DP - u, 0, u - BUFFER.to - BUFFER_INK_DP),
-          Math.max(BUFFER.bottom - BUFFER_INK_DP - v, 0, v - BUFFER.top - BUFFER_INK_DP),
-        );
-        worst.buffer = Math.max(worst.buffer, reach - box);
-        worst.rail = Math.max(worst.rail, reach + RAIL_END_DP - Math.hypot(Math.max(0, u), v + RAIL_END_DP));
-      }
-    }
-    return worst;
   };
 
   it.each(SCALES)('comes down in front of the end without passing through it, at %f dp a metre', (scale) => {

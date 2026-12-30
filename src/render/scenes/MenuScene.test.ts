@@ -1,10 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { freshProgress, type Progress, type WorldDef } from '../../core';
 import { publishState } from '../debugState';
-import { fakePurchases, TEST_WORLD } from '../testFixtures';
+import { cartSpots, fakePurchases, riderSpots, TEST_WORLD } from '../testFixtures';
+import { themeOf } from '../../content/themes';
 import { menuView } from '../utils/menuView';
 import { createNavigator, type Navigator } from '../utils/navigator';
+import type { Figure } from '../utils/riderPose';
 import { TAP_SLOP_PX } from '../utils/tap';
+import type { ViewTransform } from '../utils/view';
 import { MenuScene } from './MenuScene';
 
 vi.mock('phaser', () => ({
@@ -41,7 +44,6 @@ const scenery = vi.hoisted(() => ({
 vi.mock('../backdrop', () => ({
   Backdrop: class {
     draw = vi.fn();
-    setCart = vi.fn();
     drawPlanes = vi.fn();
     destroy = vi.fn();
     constructor() {
@@ -327,6 +329,33 @@ describe('menu scene density', () => {
       expect(backdrop?.draw.mock.lastCall?.[0]).toBe(TEST_WORLD.theme);
       expect(backdrop?.drawPlanes).not.toHaveBeenCalled();
       expect(scenery.riders.at(-1)?.draw.mock.lastCall?.[0]).toMatchObject({ kind: 'seated' });
+    });
+
+    it('cuts nothing off the rider and the cart of the showcase on a small phone', () => {
+      const screen = { width: 568, height: 320 };
+      const worlds: readonly WorldDef[] = [{ ...TEST_WORLD, theme: 'mine' }];
+      const nav = createNavigator({
+        worlds,
+        progress: freshProgress(),
+        show: vi.fn(),
+        pickLanguage: vi.fn(),
+        saveProgress: vi.fn(),
+        openLink: vi.fn(),
+        year: () => 2026,
+        purchases: fakePurchases().purchases,
+      });
+      const scene = new MenuScene({ worlds, nav });
+      create(1, scene);
+      Object.assign((scene as unknown as { scale: object }).scale, screen);
+      render(scene);
+      const [figure, view] = scenery.riders.at(-1)?.draw.mock.lastCall as [Figure, ViewTransform];
+      const { cart } = themeOf('mine');
+      if (!cart || !figure.cart) throw new Error('no cart');
+      for (const spot of [...riderSpots(figure, view.scale), ...cartSpots(cart, figure.cart, view.scale)]) {
+        const { x, y } = view.toScreen(spot);
+        const r = spot.r * view.scale;
+        expect(Math.min(x - r, y - r, screen.width - x - r, screen.height - y - r)).toBeGreaterThanOrEqual(0);
+      }
     });
 
     it('shows only the planes on the world map and in the level select, in the colours of the open world', () => {

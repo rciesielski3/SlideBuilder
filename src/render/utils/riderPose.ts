@@ -157,7 +157,7 @@ const PART_OUTLINES: Readonly<Record<Exclude<PartName, 'head'>, readonly Circle[
 /** dp per metre the rider is drawn at: bigger than the world, so that it reads on a phone. */
 export const riderRadius = (scale: number): number => Math.max(scale * RIDER_SCALE, MIN_RIDER_RADIUS_DP);
 
-const wrapAngle = (angle: number): number => Math.atan2(Math.sin(angle), Math.cos(angle));
+export const wrapAngle = (angle: number): number => Math.atan2(Math.sin(angle), Math.cos(angle));
 
 export const airAt = (ride: RideResult, t: number): boolean =>
   ride.hops.some(({ takeoffT, landingT }) => t >= takeoffT && t < landingT) ||
@@ -442,7 +442,7 @@ const groundedParts = (
   return lifted(parts, liftNeeded(parts, groundY, riderRadius(scale) / scale));
 };
 
-const smooth = (k: number): number => k * k * (3 - 2 * k);
+export const smooth = (k: number): number => k * k * (3 - 2 * k);
 
 /** The point `length` from `from` in the direction of a hanging limb turned by `angle`. */
 const along = ({ x, y }: Point, angle: number, length: number): Point => ({
