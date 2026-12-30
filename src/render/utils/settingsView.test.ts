@@ -21,6 +21,7 @@ const SCREENS = [
   { name: '844x390 notched', size: { width: 844, height: 390 }, safe: { top: 24, right: 0, bottom: 16, left: 48 } },
 ] as const;
 const OTHER_SIZES = [
+  { width: 320, height: 640 },
   { width: 390, height: 844 },
   { width: 412, height: 915 },
   { width: 863, height: 360 },

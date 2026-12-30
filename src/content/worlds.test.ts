@@ -12,6 +12,10 @@ describe('world content', () => {
     expect(rainbow?.unlock.minStars).toBe(54);
   });
 
+  it('offers the four finished worlds and no other', () => {
+    expect(WORLDS.map((w) => w.id)).toEqual(['w1', 'w2', 'w3', 'w4']);
+  });
+
   it('loads at least one world, sorted by order, with unique ids', () => {
     expect(WORLDS.length).toBeGreaterThan(0);
     expect(WORLDS.map((w) => w.order)).toEqual([...WORLDS.map((w) => w.order)].sort((a, b) => a - b));
