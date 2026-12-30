@@ -328,15 +328,19 @@ export const LODES: Readonly<Record<LodeKind, (width: number, height: number) =>
   },
 };
 
+// the lit edge and the shaded rock of a cave, the same on its roof and its floor
+const rimColour = (theme: Theme): number => mix(theme.hills, PALETTE.surface, 0.35);
+const shadeColour = (theme: Theme): number => mix(theme.ground, PALETTE.ink, 0.45);
+
 /** The roof of a cave: dull rock only, because the goals and buttons of the top row lie over it. */
 export const CEILINGS: Readonly<Record<CeilingKind, (theme: Theme, width: number, height: number) => Paint>> = {
   rock: (theme, width, height) => (ctx) => {
     const deep = [20, 40, 24, 34, 18, 42, 28, 36, 22].map((y) => (y * height) / 44);
-    fill(ctx, mix(theme.ground, PALETTE.ink, 0.45));
+    fill(ctx, shadeColour(theme));
     rock(ctx, width, deep, -4);
     ctx.fill();
     ctx.lineWidth = 3;
-    ctx.strokeStyle = css(mix(theme.hills, PALETTE.surface, 0.35));
+    ctx.strokeStyle = css(rimColour(theme));
     ctx.stroke();
   },
 };
@@ -421,9 +425,9 @@ export const FLOORS: Readonly<Record<FloorKind, Floor>> = {
   rock: (ctx, theme, width, height, horizon) => {
     fill(ctx, theme.ground);
     ctx.fillRect(0, horizon, width, height - horizon);
-    fill(ctx, mix(theme.hills, PALETTE.surface, 0.35));
+    fill(ctx, rimColour(theme));
     ctx.fillRect(0, horizon + 1.5, width, 2.5);
-    fill(ctx, mix(theme.ground, PALETTE.ink, 0.45));
+    fill(ctx, shadeColour(theme));
     for (const [x, drop, r] of STONES) {
       for (const dx of [-width, 0, width]) disc(ctx, x + dx, horizon + drop, r);
     }

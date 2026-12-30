@@ -11,7 +11,7 @@ const clamp = (value: number, low: number, high: number): number => Math.min(hig
 
 /** Share of the glow's peak left at `r` radii from its centre; flat at both ends, so no rim shows. */
 export const glowStrength = (r: number): number => {
-  const t = Math.min(1, Math.max(0, r));
+  const t = clamp(r, 0, 1);
   return 1 - t * t * (3 - 2 * t);
 };
 

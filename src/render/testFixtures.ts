@@ -147,3 +147,18 @@ export const paintCalls = (paint: Paint): PaintCall[] => {
   paint(ctx as unknown as CanvasRenderingContext2D);
   return out;
 };
+
+// relative luminance and contrast of WCAG 2, of 0xrrggbb or '#rrggbb'
+export const luminance = (colour: number | string): number => {
+  const value = typeof colour === 'number' ? colour : Number.parseInt(colour.slice(1), 16);
+  const channel = (shift: number): number => {
+    const share = ((value >> shift) & 255) / 255;
+    return share <= 0.04045 ? share / 12.92 : ((share + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0);
+};
+
+export const contrast = (a: number | string, b: number | string): number => {
+  const [high = 0, low = 0] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (high + 0.05) / (low + 0.05);
+};

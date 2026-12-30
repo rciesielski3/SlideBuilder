@@ -25,12 +25,12 @@ import {
 } from './paintBackdrop';
 import { paintPreview } from './paintPreview';
 import { RIDER_DEPTH } from './rider';
-import { paintCalls, recordCalls, testSession, type PaintCall } from './testFixtures';
+import { contrast, luminance, paintCalls, recordCalls, testSession, type PaintCall } from './testFixtures';
 import { CAVE, css, PALETTE, UI } from './theme';
 import { faded } from './ui/face';
 import { greyscale, mix } from './utils/colour';
 import { glowFrame, glowStrength } from './utils/glow';
-import { hudLayout, worldInsets } from './utils/layout';
+import { hudLayout, worldInsets, type Rect } from './utils/layout';
 import { CEILING, LODE, PLANES, type PlaneId } from './utils/planes';
 import { prepareRide } from './utils/prepareRide';
 import { RAIL, SLEEPER_GAP, sleeperDistance, sleepersOf, type Sleeper } from './utils/rail';
@@ -343,18 +343,6 @@ const plane = (id: PlaneId): { spec: (typeof PLANES)[number]; painted: PaintCall
 };
 
 const channels = (colour: string): number[] => [1, 3, 5].map((at) => Number.parseInt(colour.slice(at, at + 2), 16));
-// relative luminance of WCAG 2
-const luminance = (colour: string): number => {
-  const [r = 0, g = 0, b = 0] = channels(colour).map((c) =>
-    c / 255 <= 0.04045 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4,
-  );
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-};
-const contrast = (a: string, b: string): number => {
-  const [low = 0, high = 0] = [luminance(a), luminance(b)].sort((x, y) => x - y);
-  return (high + 0.05) / (low + 0.05);
-};
-
 /** dp above the horizon of everything a plane fills, by the fill colour. */
 const fillsOf = (id: PlaneId): { colour: string; low: number; high: number }[] => {
   const { spec, painted } = plane(id);
@@ -386,6 +374,10 @@ const reach = ({ name, args }: PaintCall): number[] => {
   if (name === 'ellipse') return [y - (args[3] ?? 0), y + (args[3] ?? 0)];
   return [];
 };
+
+/** A curve stays between its ends and its control point. */
+const curveReach = ({ name, args }: PaintCall): number[] =>
+  name === 'quadraticCurveTo' ? [args[1] ?? 0, args[3] ?? 0] : [];
 
 describe('the cave', () => {
   it('is dark all round: sky, rock and roof', () => {
@@ -505,6 +497,15 @@ const STARTS = [-10, -20, -25].map((startHeadingDeg) => ({ ...TRACK_START, start
 
 const horizonOf = ({ view, nodes }: Shot): number => view.toScreen({ x: 0, y: groundYOf(nodes) }).y;
 
+/** The strongest the glow of a frame gets anywhere in a rectangle of the screen. */
+const glowOn = ({ view, nodes }: Shot, screen: (typeof SCREENS)[number], { x, y, width, height }: Rect): number => {
+  const glow = glowFrame(nodes, view, screen);
+  // the point of the rectangle nearest to the middle of the glow
+  const nearX = Math.min(Math.max(glow.x, x), x + width);
+  const nearY = Math.min(Math.max(glow.y, y), y + height);
+  return (theme.glow ?? 0) * glowStrength(Math.hypot((nearX - glow.x) / glow.rx, (nearY - glow.y) / glow.ry));
+};
+
 describe('the top row over the cave', () => {
   it.each(CASES)('never has a bright thing under its goals or buttons, on %j with insets %j', (screen, safeArea) => {
     const layout = hudLayout(screen, safeArea);
@@ -512,6 +513,19 @@ describe('the top row over the cave', () => {
     const rowBottom = Math.max(...rows.map((r) => r.y + r.height));
     // the finds start under the horizon, so it is enough that the horizon stays under the top row
     for (const shot of shotsOf(screen, safeArea)) expect(horizonOf(shot)).toBeGreaterThanOrEqual(rowBottom);
+  });
+
+  it.each(CASES)('stays dark under its goals and buttons with the glow, on %j with insets %j', (screen, safeArea) => {
+    const layout = hudLayout(screen, safeArea);
+    const rects = [layout.back, layout.goals, layout.rideGoals, layout.count, layout.skip, ...layout.barButtons];
+    const strongest = Math.max(
+      ...shotsOf(screen, safeArea).flatMap((shot) => rects.map((rect) => glowOn(shot, screen, rect))),
+    );
+    // everything painted under the glow
+    const under = [css(theme.sky), ...(['farHills', 'nearHills'] as const).flatMap(fillsOf).map((f) => f.colour)];
+    for (const colour of under) {
+      expect(luminance(css(mix(Number.parseInt(colour.slice(1), 16), theme.sun, strongest)))).toBeLessThan(0.3);
+    }
   });
 });
 
@@ -650,24 +664,30 @@ describe('the finish flag against the cave', () => {
     }
   });
 
-  /** The strongest the glow gets anywhere on the flag of a frame. */
-  const glowOnFlag = ({ view, nodes }: Shot, screen: (typeof SCREENS)[number]): number => {
-    const { x, y, rx, ry } = glowFrame(nodes, view, screen);
+  const flagBox = ({ view, nodes }: Shot): Rect => {
     const pole = sandboxSpan(nodes).right + FLAG_OFFSET_M;
     const ground = groundYOf(nodes);
     // the pole is 4 dp wide at the scale its picture is painted at
     const left = view.toScreen({ x: pole, y: 0 }).x - (2 * view.scale) / TOWER_REF_SCALE;
-    const right = view.toScreen({ x: pole + FLAG_WIDTH_M, y: 0 }).x;
     const top = view.toScreen({ x: 0, y: ground + FLAG_HEIGHT_M }).y;
-    const bottom = view.toScreen({ x: 0, y: ground }).y;
-    // the point of the flag's box nearest to the middle of the glow
-    const nearX = Math.min(Math.max(x, left), right);
-    const nearY = Math.min(Math.max(y, top), bottom);
-    return (theme.glow ?? 0) * glowStrength(Math.hypot((nearX - x) / rx, (nearY - y) / ry));
+    return {
+      x: left,
+      y: top,
+      width: view.toScreen({ x: pole + FLAG_WIDTH_M, y: 0 }).x - left,
+      height: view.toScreen({ x: 0, y: ground }).y - top,
+    };
   };
 
+  // the roof and its light rim are not among the colours behind the flag, because it never reaches up to them
+  it.each(CASES)('stands clear below the roof, on %j with insets %j', (screen, safeArea) => {
+    const painted = roof();
+    const rim = Math.max(...painted.filter((c) => c.name === 'stroke').map((c) => c.width));
+    const roofBottom = Math.max(...painted.flatMap(reach), ...painted.flatMap(curveReach)) + rim / 2 - CEILING.tuckDp;
+    for (const shot of shotsOf(screen, safeArea)) expect(flagBox(shot).y).toBeGreaterThan(roofBottom);
+  });
+
   it.each(CASES)('keeps that contrast with the glow over it, on %j with insets %j', (screen, safeArea) => {
-    const strongest = Math.max(...shotsOf(screen, safeArea).map((shot) => glowOnFlag(shot, screen)));
+    const strongest = Math.max(...shotsOf(screen, safeArea).map((shot) => glowOn(shot, screen, flagBox(shot))));
     for (const colour of behind) {
       const lit = css(mix(Number.parseInt(colour.slice(1), 16), theme.sun, strongest));
       expect(contrast(flag, lit)).toBeGreaterThanOrEqual(3);

@@ -43,6 +43,7 @@ const OPTIONAL = [
   'ceiling',
   'lode',
   'rail',
+  'glow',
 ] as const;
 
 const PIECES_LAID: readonly PieceKind[] = ['curve-down', 'bump', 'curve-down', 'straight', 'curve-up'];
