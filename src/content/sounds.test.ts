@@ -1,5 +1,6 @@
 /// <reference types="node" />
-import { readdirSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { SOUND_EVENTS, SOUND_MANIFEST, SOUND_URLS } from './sounds';
 
@@ -9,6 +10,27 @@ const MAX_TOTAL_BYTES = 1024 * 1024;
 const ALLOWED_LICENCES = ['CC0 1.0', 'own work'];
 const isAllowed = (licence: string): boolean => ALLOWED_LICENCES.includes(licence) && !licence.includes('NC');
 const filesOnDisk = (): string[] => readdirSync(AUDIO_DIR);
+const bytesOf = (name: string): Buffer => readFileSync(new URL(name, AUDIO_DIR));
+
+const pcmSamples = (wav: Buffer): { samples: Int16Array; channels: number; bits: number } => {
+  let offset = 12;
+  let channels = 0;
+  let bits = 0;
+  while (offset + 8 <= wav.length) {
+    const id = wav.toString('ascii', offset, offset + 4);
+    const size = wav.readUInt32LE(offset + 4);
+    if (id === 'fmt ') {
+      channels = wav.readUInt16LE(offset + 10);
+      bits = wav.readUInt16LE(offset + 22);
+    }
+    if (id === 'data') {
+      const data = wav.subarray(offset + 8, offset + 8 + size);
+      return { samples: new Int16Array(data.buffer.slice(data.byteOffset, data.byteOffset + size)), channels, bits };
+    }
+    offset += 8 + size + (size % 2);
+  }
+  throw new Error('no data chunk');
+};
 
 describe('sound manifest', () => {
   it('has exactly one entry for every sound event', () => {
@@ -60,5 +82,41 @@ describe('sound manifest', () => {
   it('stays within one megabyte in total', () => {
     const total = filesOnDisk().reduce((sum, name) => sum + statSync(new URL(name, AUDIO_DIR)).size, 0);
     expect(total).toBeLessThanOrEqual(MAX_TOTAL_BYTES);
+  });
+
+  it('gives the three stars three different recordings', () => {
+    const hashes = ['star1', 'star2', 'star3'].map((event) => {
+      const file = SOUND_MANIFEST.find((entry) => entry.event === event)?.file ?? '';
+      return createHash('sha256').update(bytesOf(file)).digest('hex');
+    });
+    expect(new Set(hashes).size).toBe(3);
+  });
+
+  describe('ride loop file', () => {
+    const wav = (): ReturnType<typeof pcmSamples> => {
+      const file = SOUND_MANIFEST.find((entry) => entry.event === 'ride')?.file ?? '';
+      expect(file.endsWith('.wav')).toBe(true);
+      return pcmSamples(bytesOf(file));
+    };
+
+    it('is 16-bit mono PCM, which loops by sample with no encoder padding', () => {
+      const { channels, bits, samples } = wav();
+      expect({ channels, bits }).toEqual({ channels: 1, bits: 16 });
+      expect(samples.length).toBeGreaterThan(0);
+    });
+
+    it('has no silence at either end and no jump at the join', () => {
+      const { samples } = wav();
+      const edge = 20;
+      const peak = (part: Int16Array): number => part.reduce((max, v) => Math.max(max, Math.abs(v)), 0);
+      expect(peak(samples.subarray(0, edge))).toBeGreaterThan(100);
+      expect(peak(samples.subarray(samples.length - edge))).toBeGreaterThan(100);
+      let largestStep = 0;
+      for (let i = 1; i < samples.length; i += 1) {
+        largestStep = Math.max(largestStep, Math.abs((samples[i] ?? 0) - (samples[i - 1] ?? 0)));
+      }
+      const join = Math.abs((samples[0] ?? 0) - (samples[samples.length - 1] ?? 0));
+      expect(join).toBeLessThanOrEqual(largestStep);
+    });
   });
 });

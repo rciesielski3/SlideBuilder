@@ -365,6 +365,13 @@ describe('background', () => {
     expect(port.status().active).toBe(false);
   });
 
+  it('silences one-shot sounds that are still playing when the app goes inactive', async () => {
+    const { ctx, port } = await unlocked();
+    port.play('place');
+    port.setActive(false);
+    expect(ctx.sources[0]?.stopped).toHaveLength(1);
+  });
+
   it('resumes on return without restarting the ride', async () => {
     const { ctx, port } = await unlocked();
     port.startRide();
