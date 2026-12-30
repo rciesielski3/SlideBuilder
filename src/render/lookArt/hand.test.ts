@@ -68,6 +68,20 @@ describe.each(tops)('the hands in %s', (top) => {
     }
   });
 
+  it('have both thumbs towards the body in every picture of the whole rider', () => {
+    const across = ([, path]: Op): number => middle(span(spotsOf(['fill', path, '']), 'x'));
+    for (const art of [standing, pictures.top, pictures.relaxed]) {
+      const skin = hands(art).filter(([, path]) => !path.startsWith('E'));
+      const creases = recordPaint(art.paint).filter(([, path]) => /^M -?[\d.]+ -?[\d.]+ Q(?: -?[\d.]+){4}$/.test(path));
+      expect(creases).toHaveLength(2);
+      skin.forEach((hand, i) => {
+        const crease = creases[i];
+        if (!crease) throw new Error('a hand without a thumb');
+        expect(Math.abs(across(crease))).toBeLessThan(Math.abs(across(hand)) - 3);
+      });
+    }
+  });
+
   it('keep their shape and turn when the raised side arm becomes the standing figure', () => {
     const [side] = hands(arm);
     const raised = hands(standing).filter(([, path]) => !path.startsWith('E'));
