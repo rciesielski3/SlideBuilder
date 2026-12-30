@@ -443,6 +443,10 @@ export const hudStrips = (screen: FlowState['screen'], { bottomBar }: HudLayout)
   screen === 'build' ? [bottomBar] : [];
 
 const PILLS_OUTLINE = 2;
+const CUE_CLEARANCE = 4;
+
+/** The highest an effect word may reach: under the row of goal pills, in every phase of a ride. */
+export const cueTop = (goals: Rect): number => goals.y + goals.height + PILLS_OUTLINE + CUE_CLEARANCE;
 
 /** The rectangle around a row of pills, outlines included; undefined with no pills. */
 export const pillsBounds = (pills: readonly GoalPill[]): Rect | undefined => {

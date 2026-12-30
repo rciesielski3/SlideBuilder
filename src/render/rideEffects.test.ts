@@ -26,11 +26,16 @@ import {
 } from './utils/rideEffects';
 
 vi.mock('phaser', () => ({}));
-const baked = vi.hoisted(() => ({ keys: [] as string[] }));
+const baked = vi.hoisted(() => ({
+  keys: [] as string[],
+  sizes: new Map<string, { width: number; height: number }>(),
+  textWidth: 120,
+}));
 vi.mock('./canvasTexture', () => ({
   sceneKey: (_scene: unknown, name: string): string => `ride:${name}`,
-  addCanvasTexture: (_scene: unknown, key: string): void => {
+  addCanvasTexture: (_scene: unknown, key: string, size: { width: number; height: number }): void => {
     baked.keys.push(key);
+    baked.sizes.set(key, size);
   },
 }));
 
@@ -149,9 +154,10 @@ const STREAKS = { from: CUES + 3, count: SPEED_LINE_COUNT };
 
 beforeEach(() => {
   baked.keys.length = 0;
+  baked.textWidth = 120;
   vi.stubGlobal('document', {
     createElement: (): object => ({
-      getContext: (): object => ({ measureText: (): object => ({ width: 120 }), font: '' }),
+      getContext: (): object => ({ measureText: (): object => ({ width: baked.textWidth }), font: '' }),
     }),
   });
 });
@@ -308,6 +314,43 @@ describe('RideEffects', () => {
     expect(at(638, 400)?.x).toBeLessThanOrEqual(safe.right - half);
     expect(at(320, 0)?.y).toBeGreaterThanOrEqual(safe.top);
     expect(at(320, 5000)?.y).toBeLessThanOrEqual(safe.bottom);
+  });
+
+  /** The box the tilted, popping word really covers. */
+  const covered = (cue: Sprite | undefined): { left: number; top: number; right: number; bottom: number } => {
+    const size = baked.sizes.get(cue?.texture ?? '');
+    if (!cue?.visible || !size) throw new Error('expected a word on screen');
+    const radians = (Math.abs(cue.angle) * Math.PI) / 180;
+    const width = size.width * cue.scale;
+    const height = size.height * cue.scale;
+    const halfWidth = (width * Math.cos(radians) + height * Math.sin(radians)) / 2;
+    const halfHeight = (height * Math.cos(radians) + width * Math.sin(radians)) / 2;
+    return { left: cue.x - halfWidth, top: cue.y - halfHeight, right: cue.x + halfWidth, bottom: cue.y + halfHeight };
+  };
+
+  it.each([
+    ['a short word', 120, 480],
+    ['a word wider than the screen', 700, 480],
+  ])('keeps every corner of %s, tilted and popping, inside the area', (_name, textWidth, areaWidth) => {
+    baked.textWidth = textWidth;
+    const bounds = { left: 44, top: 60, right: 44 + areaWidth, bottom: 300 };
+    const { effects, sprites } = setup();
+    const corners = [
+      [0, 0],
+      [900, 0],
+      [0, 900],
+      [900, 900],
+    ] as const;
+    for (const age of [0, 0.05, 0.1, 0.2, 0.4]) {
+      for (const [x, y] of corners) {
+        effects.update({ ...frame(hopped, hop.landingT + age), bounds, view: { ...view, toScreen: () => ({ x, y }) } });
+        const box = covered(sprites[CUES]);
+        expect(box.left).toBeGreaterThanOrEqual(bounds.left - 1e-6);
+        expect(box.right).toBeLessThanOrEqual(bounds.right + 1e-6);
+        expect(box.top).toBeGreaterThanOrEqual(bounds.top - 1e-6);
+        expect(box.bottom).toBeLessThanOrEqual(bounds.bottom + 1e-6);
+      }
+    }
   });
 
   it('puts the hop cue above the landing point of the rider', () => {

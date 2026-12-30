@@ -35,6 +35,7 @@ import {
   SPEED_LINE,
   SPEED_LINE_COUNT,
   streakAt,
+  tiltedFit,
   trailDots,
   type Bounds,
   type CueFrame,
@@ -366,8 +367,12 @@ export class RideEffects {
     }
     const ratio = ratioOf(this.scene.scale);
     const { bounds } = frame;
-    const width = (size.width / ratio) * frameOf.scale;
-    const height = (size.height / ratio) * frameOf.scale;
+    const { share, width, height } = tiltedFit(
+      (size.width / ratio) * frameOf.scale,
+      (size.height / ratio) * frameOf.scale,
+      CUE_TILT_DEG,
+      bounds,
+    );
     const headTop = this.sy(at.y) - RIDER_HEIGHT * this.zoom - CUE_GAP_PX;
     const x = clampCentre(this.sx(at.x), width, bounds.left, bounds.right);
     const y = clampCentre(headTop - height / 2 - frameOf.rise, height, bounds.top, bounds.bottom);
@@ -381,7 +386,7 @@ export class RideEffects {
     }
     cue.image
       .setPosition(x, y)
-      .setScale(frameOf.scale / ratio)
+      .setScale((frameOf.scale * share) / ratio)
       .setAlpha(frameOf.alpha);
   }
 

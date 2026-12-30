@@ -54,6 +54,7 @@ import {
   buttonLayout,
   cardLayout,
   confirmLayout,
+  cueTop,
   goalPills,
   hitButton,
   hudLayout,
@@ -716,8 +717,8 @@ export class RideScene extends Phaser.Scene {
   private readonly handleResize = (): void => {
     this.safeArea = readSafeArea();
     const { width, height } = this.screenSize;
-    const { top, right, bottom, left } = this.safeArea;
-    this.bounds = { left, top, right: width - right, bottom: height - bottom };
+    const { right, bottom, left } = this.safeArea;
+    this.bounds = { left, top: cueTop(this.hud.rideGoals), right: width - right, bottom: height - bottom };
     this.texts?.placeHint(this.hud);
     this.render();
     this.publish();

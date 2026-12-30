@@ -35,6 +35,20 @@ export interface Bounds {
 export const clampCentre = (centre: number, size: number, min: number, max: number): number =>
   max - min <= size ? (min + max) / 2 : Math.min(max - size / 2, Math.max(min + size / 2, centre));
 
+/** The share of its size a box tilted by `degrees` may keep so that its corners fit in `area`, and the room it then takes. */
+export const tiltedFit = (
+  width: number,
+  height: number,
+  degrees: number,
+  area: Bounds,
+): { share: number; width: number; height: number } => {
+  const radians = (Math.abs(degrees) * Math.PI) / 180;
+  const across = width * Math.cos(radians) + height * Math.sin(radians);
+  const down = height * Math.cos(radians) + width * Math.sin(radians);
+  const share = Math.min(1, (area.right - area.left) / across, (area.bottom - area.top) / down);
+  return { share, width: across * share, height: down * share };
+};
+
 export const PUFF_LIFE = 0.45;
 export const PUFF_CIRCLES = 6;
 

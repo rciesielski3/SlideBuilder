@@ -13,7 +13,8 @@ import { themeOf } from '../../content/themes';
 import { WORLDS } from '../../content/worlds';
 import { STRINGS } from '../strings';
 import { TEST_WORLD, testSession } from '../testFixtures';
-import { hudLayout, rewardLayout, type Button, type Rect } from '../utils/layout';
+import { goalPills, hudLayout, pillsBounds, rewardLayout, type Button, type Rect } from '../utils/layout';
+import type { Bounds } from '../utils/rideEffects';
 import { DRAW_ORDER, type Figure, type Parts } from '../utils/riderPose';
 import { TAP_SLOP_PX } from '../utils/tap';
 import { INTRO_S, type ViewTransform } from '../utils/view';
@@ -148,7 +149,9 @@ vi.mock('../backdrop', () => ({
   },
 }));
 const effects = vi.hoisted(() => ({
-  frames: [] as ({ ride: { time: number }; crash?: unknown; clock: number; reducedMotion: boolean } | undefined)[],
+  frames: [] as (
+    { ride: { time: number }; crash?: unknown; clock: number; reducedMotion: boolean; bounds?: Bounds } | undefined
+  )[],
   destroyed: 0,
 }));
 vi.mock('../rideEffects', () => ({
@@ -987,6 +990,20 @@ describe('RideScene', () => {
     const scene = start({ reducedMotion: () => reduced });
     tap(scene, 'straight', 'ride');
     expect(lastFrame()?.reducedMotion).toBe(reduced);
+  });
+
+  it('keeps the effect words below the goal pills and inside the notches', () => {
+    Object.assign(insets, { top: 6, right: 44, bottom: 0, left: 44 });
+    const scene = start({}, { width: 568, height: 320 });
+    tap(scene, 'straight', 'ride');
+    const bounds = lastFrame()?.bounds;
+    const goals = hudLayout({ width: 568, height: 320 }, { top: 8, right: 44, bottom: 8, left: 44 }, [
+      'straight',
+    ]).rideGoals;
+    const pills = pillsBounds(goalPills(goals, [{ goal: { type: 'finish' }, chip: '' }]));
+    expect(bounds?.top).toBeGreaterThan((pills?.y ?? Infinity) + (pills?.height ?? 0));
+    expect(bounds).toMatchObject({ left: 44, right: 524 });
+    Object.assign(insets, { top: 0, right: 0, bottom: 0, left: 0 });
   });
 
   it('releases the effects with the scene', () => {
