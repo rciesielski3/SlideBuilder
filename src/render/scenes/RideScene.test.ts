@@ -14,7 +14,7 @@ import { WORLDS } from '../../content/worlds';
 import { STRINGS } from '../strings';
 import { TEST_WORLD, testSession } from '../testFixtures';
 import { hudLayout, rewardLayout, type Button, type Rect } from '../utils/layout';
-import { DRAW_ORDER, type Figure, type Parts } from '../utils/riderPose';
+import { DRAW_ORDER, HELMET_TOP, riderRadius, type Figure, type Parts } from '../utils/riderPose';
 import { TAP_SLOP_PX } from '../utils/tap';
 import { INTRO_S, type ViewTransform } from '../utils/view';
 import { runRagdollTask, type RagdollWorkerRequest, type RagdollWorkerResponse } from '../workers/ragdollTask';
@@ -1476,30 +1476,41 @@ describe('RideScene sounds', () => {
     ]);
   });
 
-  it('sounds a ride in a cart at the same moments as one on a slide', () => {
-    const heard = (theme: string): string[] => {
-      const play = vi.fn();
-      const startRide = vi.fn();
+  it.each([
+    ['lands on the feet', ['straight'], 'feet'],
+    ['falls', FELL_PIECES, 'fall'],
+    ['flies off the rail', CRASH_PIECES, 'fall'],
+  ])('sounds a ride in a cart that %s at the same frames as one on a slide', async (_name, pieces, outcome) => {
+    const heard = async (theme: string): Promise<string[]> => {
+      const log: string[] = [];
+      let frames = 0;
+      const note = (what: string): void => {
+        log.push(`${String(frames)} ${what}`);
+      };
       const scene = start({
-        play,
+        play: note,
         worlds: [{ ...TEST_WORLD, theme }],
         rideLoop: {
-          startRide,
+          startRide: () => {
+            note('loop:start');
+          },
           setRideSpeed: (level: number) => {
-            play(level);
+            note(`speed ${String(level)}`);
           },
           stopRide: () => {
-            play('stop');
+            note('loop:stop');
           },
         },
       });
-      tap(scene, 'straight', 'curve-up', 'ride');
-      for (let i = 0; i < 400; i += 1) scene.update(0, 16);
-      return play.mock.calls.map(([event]) => String(event));
+      tap(scene, ...pieces, 'ride');
+      for (let i = 0; i < 3; i += 1) await Promise.resolve();
+      for (frames = 1; frames <= 600; frames += 1) scene.update(0, 16);
+      return log;
     };
-    const onSlide = heard('playground');
-    expect(onSlide).toContain('start');
-    expect(heard('mine')).toEqual(onSlide);
+    const onSlide = await heard('playground');
+    const count = (what: string): number => onSlide.filter((entry) => entry.endsWith(` ${what}`)).length;
+    expect([count('start'), count(outcome), count('loop:start'), count('loop:stop')]).toEqual([1, 1, 1, 1]);
+    expect(await heard('mine')).toEqual(onSlide);
   });
 
   it('gives the rider the cart of the world, on the deck and on the ride', () => {
@@ -1512,6 +1523,21 @@ describe('RideScene sounds', () => {
     expect(figure().cart).toBeDefined();
     skip(scene);
     expect(figure().cart).toBeDefined();
+  });
+
+  it.each([
+    ['curve-down', 5],
+    ['straight', 2],
+  ])('frames a rider in a cart under the top bar of a small phone, %s %i times', (kind, count) => {
+    const screen = { width: 568, height: 320 };
+    const scene = start({ worlds: [{ ...TEST_WORLD, theme: 'mine' }] }, screen);
+    tap(scene, ...Array<string>(count).fill(kind));
+    const [figure, view] = riders.at(-1)?.draw.mock.lastCall as [Figure, ViewTransform];
+    if (figure.kind !== 'seated') throw new Error('not seated');
+    const { head } = figure.parts;
+    const top = view.toScreen(head).y - HELMET_TOP * riderRadius(view.scale);
+    const { topBar } = hudLayout(screen, insets, TEST_WORLD.pieces);
+    expect(top).toBeGreaterThanOrEqual(topBar.height);
   });
 
   it('plays nothing for buttons that are dimmed and for a tap on nothing', () => {

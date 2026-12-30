@@ -9,6 +9,7 @@ import {
   simulateRagdoll,
   TRACK_START,
   type DraftRun,
+  type LevelContext,
   type PieceKind,
   type Point,
   type Pose,
@@ -68,16 +69,35 @@ const randomTracks = (count: number): PieceKind[][] => {
   );
 };
 
-const runs: readonly DraftRun[] = WORLDS.flatMap((world, w) => {
-  const level = world.levels.at(-1);
-  if (!level) return [];
-  const context = { ...levelContext(world, level), pieces: KINDS, budget: MAX_PIECES };
-  const tracks = [...KINDS.flatMap((a) => KINDS.map((b) => [a, a, b])), ...randomTracks(150 + w)];
-  return tracks.flatMap((pieces) => prepareRide({ pieces }, context) ?? []);
-});
+// the mine of the plan: heavier, rougher and thinner air, which makes other hops and flights
+const MINE = { gravityScale: 1.5, frictionScale: 2, dragScale: 0.5 };
 
-const ofKind = (kind: 'landed' | 'fell' | 'flew-off' | 'stalled'): DraftRun[] =>
-  runs.filter(({ ride }) => (ride.dismount?.result ?? ride.outcome) === kind);
+const lastLevelContext = (w: number, mine: boolean): LevelContext[] => {
+  const world = WORLDS[w];
+  const level = world?.levels.at(-1);
+  if (!world || !level) return [];
+  const context = levelContext(
+    world,
+    mine ? { ...level, physics: MINE, start: { startHeadingDeg: -20, startSpeed: 0.5 } } : level,
+  );
+  return [{ ...context, pieces: KINDS, budget: MAX_PIECES }];
+};
+
+const ridden = (context: LevelContext, seed: number): DraftRun[] => {
+  const tracks = [...KINDS.flatMap((a) => KINDS.map((b) => [a, a, b])), ...randomTracks(seed)];
+  return tracks.flatMap((pieces) => prepareRide({ pieces }, context) ?? []);
+};
+
+const slideRuns: readonly DraftRun[] = WORLDS.flatMap((_, w) =>
+  lastLevelContext(w, false).flatMap((context) => ridden(context, 150 + w)),
+);
+const runs: readonly DraftRun[] = [
+  ...slideRuns,
+  ...lastLevelContext(0, true).flatMap((context) => ridden(context, 150)),
+];
+
+const ofKind = (kind: 'landed' | 'fell' | 'flew-off' | 'stalled', from = runs): DraftRun[] =>
+  from.filter(({ ride }) => (ride.dismount?.result ?? ride.outcome) === kind);
 
 const crashes = new Map<DraftRun, Ragdoll | undefined>();
 const crashOf = (run: DraftRun): Ragdoll | undefined => {
@@ -88,12 +108,12 @@ const crashOf = (run: DraftRun): Ragdoll | undefined => {
 };
 
 // falls are slow to simulate
-const SOME: readonly DraftRun[] = [
-  ...ofKind('landed').slice(0, 60),
-  ...ofKind('fell').slice(0, 12),
-  ...ofKind('flew-off').slice(0, 24),
-  ...ofKind('stalled').slice(0, 12),
-];
+const SOME: readonly DraftRun[] = [slideRuns, runs.slice(slideRuns.length)].flatMap((from) => [
+  ...ofKind('landed', from).slice(0, 40),
+  ...ofKind('fell', from).slice(0, 8),
+  ...ofKind('flew-off', from).slice(0, 16),
+  ...ofKind('stalled', from).slice(0, 8),
+]);
 
 const drawer = (run: DraftRun, scale: number): ((t: number) => Figure) => {
   const { ride, nodes } = run;
@@ -240,6 +260,8 @@ describe('the end of the track', () => {
     });
   };
   const leaving = [...ofKind('landed'), ...ofKind('fell').slice(0, 12)];
+  // with the mine's physics a long flight can come down across the buffer, always drawn in front of it
+  const overBuffer = [...ofKind('landed', slideRuns), ...ofKind('fell', slideRuns).slice(0, 12)];
 
   it.each(SCALES)('stops the empty cart, lamp and all, short of the buffer and keeps it there, at %f', (scale) => {
     for (const run of leaving) {
@@ -264,7 +286,7 @@ describe('the end of the track', () => {
   });
 
   it.each(SCALES)('takes the rider over the buffer without touching it, at %f dp a metre', (scale) => {
-    for (const run of leaving) {
+    for (const run of overBuffer) {
       const draw = drawer(run, scale);
       const along = endFrame(run, scale);
       const { stopT } = cartRun(run.ride, run.nodes, scale);
@@ -299,6 +321,40 @@ describe('the end of the track', () => {
       expect(figure.parts.torso.y - plain.torso.y).toBeCloseTo(EXIT_LIFT * f, 1);
       expect(figure.parts.torso.x).toBeCloseTo(plain.torso.x, 1);
     }
+  });
+
+  const trackRun = (pieces: PieceKind[]): DraftRun => {
+    const run = lastLevelContext(0, false).flatMap((context) => prepareRide({ pieces }, context) ?? [])[0];
+    if (!run) throw new Error('no ride');
+    return run;
+  };
+
+  it('carries on through a hop that passes the stop and comes to rest there on landing', () => {
+    const run = trackRun(['curve-up', 'curve-down', 'bump']);
+    const scale = MAX_BUILD_SCALE;
+    const { stop, stopT, restT } = cartRun(run.ride, run.nodes, scale);
+    if (stopT === undefined || restT === undefined) throw new Error('no stop');
+    expect(run.ride.hops.map(({ landingT }) => landingT)).toContain(restT);
+    expect(restT - stopT).toBeGreaterThan(0.05);
+    const draw = drawer(run, scale);
+    const between = cartOf(draw((stopT + restT) / 2));
+    expect(Math.hypot(between.x - stop.x, between.y - stop.y) * scale).toBeGreaterThan(1);
+    expect(cartOf(draw(restT))).toEqual({ x: stop.x, y: stop.y, angle: stop.heading });
+  });
+
+  it('only starts to climb out a rider thrown off just past the stop', () => {
+    const run = trackRun(['curve-down', 'curve-down', 'curve-down']);
+    const scale = MAX_BUILD_SCALE;
+    const { stopT, leaveT } = cartRun(run.ride, run.nodes, scale);
+    expect(leaveT - (stopT ?? Number.NaN)).toBeLessThan(0.05);
+    const t = leaveT - 1e-6;
+    const figure = drawer(run, scale)(t);
+    const at = playbackAt(run.ride, undefined, t, run.params.gravity);
+    if (at.phase !== 'ride' || figure.kind !== 'seated') throw new Error('not riding');
+    const { torso } = aboardParts(at.rider, rideMotion(run.ride)(t), scale);
+    // all the way out is 0.3 of a rider radius from sitting in the cart
+    const out = Math.hypot(figure.parts.torso.x - torso.x, figure.parts.torso.y - torso.y) / riderRadius(scale);
+    expect(out * scale).toBeLessThan(0.15);
   });
 
   it('keeps the rider in the cart of a ride that stalls, and never takes it past the stop', () => {
