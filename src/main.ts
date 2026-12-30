@@ -17,7 +17,6 @@ import { samePacks } from './core';
 import { TEASER } from './content/teaser';
 import { WORLDS } from './content/worlds';
 import {
-  audioEnabled,
   chooseHapticsPort,
   chooseSoundPort,
   debugCatalogue,
@@ -38,8 +37,6 @@ import { backingSize, pixelRatio } from './render/utils/density';
 import { PALETTE } from './render/theme';
 
 const EXIT_WINDOW_MS = 2000;
-// off in the Play release: no switches and no engine; dev, e2e and a VITE_AUDIO=1 build (the .dev test app) have both
-const AUDIO_ENABLED = audioEnabled();
 
 const boot = async (): Promise<void> => {
   const store = createProgressStore();
@@ -82,14 +79,12 @@ const boot = async (): Promise<void> => {
       setLocale(next);
       void settings.saveLocale(next);
     },
-    ...(AUDIO_ENABLED && {
-      audio: { sound, vibration },
-      saveSetting: (patch): void => {
-        if (patch.sound !== undefined) sounds.setEnabled(patch.sound);
-        if (patch.vibration !== undefined) haptics.setEnabled(patch.vibration);
-        void settings.save(patch);
-      },
-    }),
+    audio: { sound, vibration },
+    saveSetting: (patch): void => {
+      if (patch.sound !== undefined) sounds.setEnabled(patch.sound);
+      if (patch.vibration !== undefined) haptics.setEnabled(patch.vibration);
+      void settings.save(patch);
+    },
     saveProgress: (next) => void store.save(next),
     play,
     openLink: (link) => {

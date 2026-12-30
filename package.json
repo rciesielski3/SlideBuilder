@@ -28,7 +28,6 @@
     "version:check": "node scripts/version.mjs check",
     "version:bump": "node scripts/version.mjs bump",
     "cap:sync": "pnpm build && cap sync android",
-    "cap:sync:dev": "VITE_AUDIO=1 pnpm cap:sync",
     "cap:open": "cap open android",
     "verify": "pnpm version:check && pnpm format:check && pnpm lint && pnpm typecheck && pnpm test:coverage && pnpm build && pnpm check:agents",
     "fix": "pnpm lint:fix && pnpm format",
