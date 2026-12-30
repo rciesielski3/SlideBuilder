@@ -149,6 +149,34 @@ describe('every thing of the look', () => {
     }
   });
 
+  it.each([
+    ...SKINS.filter((s) => s.slot === 'head').map((s) => [s.id, 'bun'] as const),
+    ...SKINS.filter((s) => s.slot === 'hair' && s.id !== 'bald').map((s) => ['miner-helmet', s.id] as const),
+  ])('paints every hair colour under %s with %s, on the slide, on the ground and on the cards', (head, hair) => {
+    for (const { id, hex } of HAIR_COLOURS) {
+      const look = wearing({ head, hair, hairColor: id });
+      const { head: seated, standing, hair: loose } = riderArt(look);
+      const layers = hair === 'long' || hair === 'ponytail' ? [loose, standing] : [seated, standing];
+      for (const art of [...layers, lookPictures(look).head, lookPictures(look).relaxed]) {
+        if (!art) throw new Error('no hair layer');
+        const fills = recordPaint(art.paint).map(([, , style]) => style);
+        expect(fills, id).toContain(`fill #${hex.toString(16).padStart(6, '0')} a1`);
+      }
+    }
+  });
+
+  it('keeps the bun under a covering hat in the hair colour', () => {
+    for (const { id, hex } of HAIR_COLOURS) {
+      const knot = drawn(wearing({ hair: 'bun', hairColor: id }), 'head').filter(
+        ([op, path]) => op === 'fill' && path.startsWith('E-112,'),
+      );
+      expect(
+        knot.map(([, , style]) => style),
+        id,
+      ).toEqual([`fill #${hex.toString(16).padStart(6, '0')} a1`]);
+    }
+  });
+
   it('gives only the hair that hangs below the chin a layer of its own, and the cards still show all of it', () => {
     for (const hair of ['short', 'emo', 'bald', 'bun']) expect(riderArt(wearing({ hair })).hair, hair).toBeUndefined();
     for (const hair of ['long', 'ponytail']) {
@@ -319,6 +347,15 @@ describe('the pictures of the Look screen', () => {
     expect(short.some((path) => path.includes('M98 172 L108 214'))).toBe(true);
     expect(long.some((path) => path.includes('M98 212'))).toBe(false);
     expect(long.some((path) => path.includes('M54 124 L98 212'))).toBe(true);
+  });
+
+  it('puts the bib of the dungarees on the front of the rider and on the card', () => {
+    const look = wearing({ top: 'dungarees' });
+    const { relaxed, top } = lookPictures(look);
+    for (const art of [riderArt(look).standing, relaxed, top]) {
+      const denim = recordPaint(art.paint).filter(([, , style]) => style === 'fill #4f8fd6 a1');
+      expect(denim.map(([, path]) => path)).toEqual([expect.stringMatching(/^M-46 146 H46/)]);
+    }
   });
 
   it('draw the top without a head or legs, and the whole rider with both', () => {
