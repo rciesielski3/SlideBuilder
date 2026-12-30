@@ -605,6 +605,14 @@ describe('RideScene', () => {
       expect(replayed).toBe(true);
     });
 
+    it('keeps the effect words under the line of the goal pills while the pills are hidden', async () => {
+      const { scene } = await fall();
+      const riding = lastFrame()?.bounds;
+      for (let i = 0; i < 400 && !bars()?.visible; i += 1) scene.update(0, 50);
+      expect(bars()?.visible).toBe(true);
+      expect(lastFrame()?.bounds).toEqual(riding);
+    });
+
     it('plays the replay for the window over the speed, drops the speedometer and keeps the skip chip', async () => {
       const { scene } = await fall();
       const step = 0.05;
