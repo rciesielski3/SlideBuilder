@@ -5,7 +5,7 @@ import * as Phaser from 'phaser';
 import './fonts.css';
 import { lockLandscape } from './platform/orientation';
 import { onAppResume } from './platform/appResume';
-import { onAppActiveChange } from './platform/appState';
+import { initialAppActive, onAppActiveChange } from './platform/appState';
 import { createNullSoundPort, createSoundPort } from './platform/audio';
 import { registerBackToExit } from './platform/backButton';
 import { createPurchases } from './platform/purchases';
@@ -40,7 +40,14 @@ const boot = async (): Promise<void> => {
   setLocale(locale ?? detectLocale(navigator.languages));
   const sounds = realAudio(window.location.search) ? createSoundPort() : createNullSoundPort();
   sounds.setEnabled(sound);
-  onAppActiveChange(sounds.setActive);
+  let activeReported = false;
+  onAppActiveChange((active) => {
+    activeReported = true;
+    sounds.setActive(active);
+  });
+  void initialAppActive().then((active) => {
+    if (!activeReported) sounds.setActive(active);
+  });
   publishAudio(sounds);
   const catalogue = debugCatalogue();
   const nav = createNavigator({

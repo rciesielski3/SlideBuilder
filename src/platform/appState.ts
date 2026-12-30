@@ -19,3 +19,13 @@ export const onAppActiveChange = (callback: (active: boolean) => void): (() => v
     void listener.then((handle) => handle.remove());
   };
 };
+
+// https://capacitorjs.com/docs/apis/app#getstate
+export const initialAppActive = async (): Promise<boolean> => {
+  if (!Capacitor.isNativePlatform()) return document.visibilityState !== 'hidden';
+  try {
+    return (await App.getState()).isActive;
+  } catch {
+    return true;
+  }
+};

@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   observe: vi.fn<(target: unknown) => void>(),
   activeScenes: vi.fn<() => unknown[]>(),
   onAppActiveChange: vi.fn<(callback: (active: boolean) => void) => () => void>(),
+  initialAppActive: vi.fn<() => Promise<boolean>>(),
   createSoundPort: vi.fn<() => SoundPort>(),
   createNullSoundPort: vi.fn<() => SoundPort>(),
   setEnabled: vi.fn<(enabled: boolean) => void>(),
@@ -75,7 +76,10 @@ vi.mock('./render/utils/fonts', () => ({ loadUiFonts: mocks.loadUiFonts }));
 vi.mock('./platform/orientation', () => ({ lockLandscape: mocks.lockLandscape }));
 vi.mock('./platform/backButton', () => ({ registerBackToExit: mocks.registerBackToExit }));
 vi.mock('./platform/appResume', () => ({ onAppResume: mocks.onAppResume }));
-vi.mock('./platform/appState', () => ({ onAppActiveChange: mocks.onAppActiveChange }));
+vi.mock('./platform/appState', () => ({
+  onAppActiveChange: mocks.onAppActiveChange,
+  initialAppActive: mocks.initialAppActive,
+}));
 vi.mock('./platform/audio', () => ({
   createSoundPort: mocks.createSoundPort,
   createNullSoundPort: mocks.createNullSoundPort,
@@ -128,6 +132,7 @@ beforeEach(async () => {
     },
   );
   const port = { setEnabled: mocks.setEnabled, setActive: mocks.setActive } as unknown as SoundPort;
+  mocks.initialAppActive.mockResolvedValue(true);
   mocks.createSoundPort.mockReturnValue(port);
   mocks.createNullSoundPort.mockReturnValue({ ...port, tag: 'null' } as unknown as SoundPort);
   mocks.loadUiFonts.mockResolvedValue();
@@ -418,6 +423,36 @@ describe('settings wiring', () => {
     expect(mocks.onAppActiveChange).toHaveBeenCalledTimes(1);
     mocks.onAppActiveChange.mock.calls[0]?.[0](false);
     expect(mocks.setActive).toHaveBeenLastCalledWith(false);
+  });
+
+  it('starts the sound engine inactive when the app boots in the background', async () => {
+    mocks.initialAppActive.mockResolvedValue(false);
+    vi.resetModules();
+    await import('./main');
+    await vi.waitFor(() => {
+      expect(mocks.setActive).toHaveBeenLastCalledWith(false);
+    });
+  });
+
+  it('ignores the boot state once the app has already reported a change', async () => {
+    let resolveInitial: (active: boolean) => void = () => undefined;
+    mocks.initialAppActive.mockReturnValue(
+      new Promise<boolean>((resolve) => {
+        resolveInitial = resolve;
+      }),
+    );
+    vi.resetModules();
+    mocks.onAppActiveChange.mockClear();
+    mocks.setActive.mockClear();
+    await import('./main');
+    await vi.waitFor(() => {
+      expect(mocks.onAppActiveChange).toHaveBeenCalled();
+    });
+    mocks.onAppActiveChange.mock.calls[0]?.[0](true);
+    resolveInitial(false);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(mocks.setActive.mock.calls).toEqual([[true]]);
   });
 
   it('keeps an e2e build silent unless the page asks for audio', async () => {
