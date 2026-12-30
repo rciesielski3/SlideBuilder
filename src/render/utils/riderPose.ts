@@ -53,6 +53,9 @@ const SETTLE_TIME = 1 / 60;
 const ARM_HALF = 0.17;
 // the last stretch of the flight in which the rider gets to their feet; the longer, the less any part moves against it
 const RISE_TIME = 0.4;
+// soles that have met the ground early go on down by this share of the rider's fall, in flights shorter than this
+const HELD_SINK = 0.15;
+const HELD_SINK_AIRTIME = 0.6;
 const LEG_RAISE = 0.08;
 const LEG_REACH = 0.21;
 const TORSO_REACH = 0.2;
@@ -442,7 +445,8 @@ const landingFigure = (
   const heightAt = (t: number): number => riderAt(ride, t).y;
   const start = ride.time - Math.min(RISE_TIME, airtime);
   const from = heightAt(start);
-  const fallen = (from - at.y) / (from - heightAt(ride.time - SETTLE_TIME));
+  const to = heightAt(ride.time - SETTLE_TIME);
+  const fallen = (from - at.y) / (from - to);
   // a rider still on the way up has been this low before the window opens
   const k = elapsed < start ? 0 : Math.min(1, Math.max(0, fallen));
   const share = smooth(k);
@@ -489,7 +493,16 @@ const landingFigure = (
   const rise = apart.x * sin - apart.y * cos;
   // The legs are placed by their soles, not from the hip: these go from where they were to the point under the falling
   // rider, so they reach the ground with it and never before. Not eased, so that on a steep fall they never move up.
-  const soles = lerp(Math.max(groundY, circlesBottom(PART_OUTLINES.leg, seated.leg, f)), at.y, k);
+  const seatedSoles = circlesBottom(PART_OUTLINES.leg, seated.leg, f);
+  let soles = lerp(Math.max(groundY, seatedSoles), at.y, k);
+  if (seatedSoles < groundY) {
+    // On a low drop the legs meet the ground early, and the way from the ground to the rider would first lead up.
+    // So from there the soles never go back up. A short flight would show them standing still, so there they sink.
+    const reach = at.y - seatedSoles;
+    const met = Math.min(1, Math.max(0, (from - reach - groundY) / (from - to)));
+    const held = reach * met - (airtime < HELD_SINK_AIRTIME ? HELD_SINK : 0) * (from - to) * Math.max(0, k - met);
+    soles = Math.min(soles, groundY + Math.max(held, (to - groundY) * k));
+  }
   const bottom = Math.min(
     circlesBottom(NEAR_LEG_OUTLINE, turned, f),
     circlesBottom(NEAR_LEG_OUTLINE, turned, f) + rise,
