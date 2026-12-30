@@ -11,6 +11,8 @@ const DONE = Object.fromEntries(
 
 interface AudioWindow {
   slideBuilderAudio: { played: () => string[]; rideRunning: () => boolean };
+  slideBuilder: { crashFrameAtMs?: number };
+  fallAtMs?: number;
 }
 
 const played = (page: Page): Promise<string[]> =>
@@ -47,7 +49,40 @@ const build = async (page: Page, pieces: readonly PieceKind[]): Promise<void> =>
   await expectState(page, { screen: 'playing' });
 };
 
+// the rider hits the slide about 0.5 s after leaving it and the ground 1.4 s after; the replay starts at 2.0 s
+const FALL_BY_MS = 1000;
+
 test.describe('sounds of a real ride', () => {
+  for (const rate of [1, 4]) {
+    test(`a rider thrown off the middle of the slide falls at the first hit, not with the replay, at ${String(rate)}x CPU slowdown`, async ({
+      page,
+    }) => {
+      await openFourth(page);
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate });
+      for (const piece of ['straight', 'straight', 'bump', 'bump'] as const) await tapButton(page, piece);
+      await page.evaluate(() => {
+        const w = window as unknown as AudioWindow;
+        const watch = (): void => {
+          if (w.fallAtMs === undefined && w.slideBuilderAudio.played().includes('fall')) w.fallAtMs = performance.now();
+          requestAnimationFrame(watch);
+        };
+        watch();
+      });
+      await tapButton(page, 'ride');
+      await expectState(page, { screen: 'score' }, TIMEOUT_MS);
+      const { fallAt, crashAt } = await page.evaluate(() => {
+        const w = window as unknown as AudioWindow;
+        return { fallAt: w.fallAtMs, crashAt: w.slideBuilder.crashFrameAtMs };
+      });
+      expect(fallAt).toBeDefined();
+      expect(crashAt).toBeDefined();
+      expect((fallAt ?? 0) - (crashAt ?? 0)).toBeGreaterThanOrEqual(0);
+      expect((fallAt ?? 0) - (crashAt ?? 0)).toBeLessThan(FALL_BY_MS);
+      await expect.poll(() => sinceStart(page)).toEqual(['start', 'fall']);
+    });
+  }
+
   test('one hop: takeoff, then hopland, then feet and the three stars, with the loop running only while on the track', async ({
     page,
   }) => {

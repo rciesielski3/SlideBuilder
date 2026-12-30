@@ -246,6 +246,20 @@ describe('RideSounds late ragdoll', () => {
   });
 });
 
+describe('RideSounds fall off the middle of the slide', () => {
+  it('plays the fall when the rider hits the slide, before the ground and before the replay', () => {
+    const { sounds, count } = rig();
+    const run = ride('flewOffMidSlide');
+    const crashEnd = run.crash?.crashEnd ?? 0;
+    stepsTo(sounds, run, run.ride.time + 0.3);
+    expect(count('fall')).toBe(0);
+    stepsTo(sounds, run, run.ride.time + 0.8);
+    expect(count('fall')).toBe(1);
+    stepsTo(sounds, run, run.ride.time + crashEnd + 3);
+    expect(count('fall')).toBe(1);
+  });
+});
+
 describe('RideSounds loop exits', () => {
   const exits: [string, (sounds: RideSounds, run: DraftRun) => void][] = [
     [

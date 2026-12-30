@@ -19,5 +19,6 @@ export const RECORDED = {
   fellOneStar: [3, ['straight', 'curve-down', 'curve-down', 'straight']],
   flewOff: [0, ['curve-down', 'curve-down', 'curve-down']],
   flewOffAfterHop: [3, ['straight', 'bump', 'bump']],
+  flewOffMidSlide: [3, ['straight', 'straight', 'bump', 'bump']],
   stalled: [1, ['curve-up', 'curve-up', 'curve-up', 'straight']],
 } as const satisfies Record<string, readonly [number, readonly PieceKind[]]>;

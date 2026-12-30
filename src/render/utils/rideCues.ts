@@ -1,6 +1,7 @@
 import type { SoundEvent } from '../../content/sounds';
-import { impactOf, needsRagdoll, type Ragdoll, type RideResult, type RideSample } from '../../core';
+import { needsRagdoll, type Ragdoll, type RideResult, type RideSample, type TrackNode } from '../../core';
 import { toKmh } from '../../core/utils/speed';
+import { firstTouchOf } from './firstTouch';
 import { gaugeShare } from './gauge';
 
 export type OutcomeSound = Extract<SoundEvent, 'feet' | 'fall'>;
@@ -22,9 +23,13 @@ export const outcomeSound = (ride: RideResult): OutcomeSound | undefined => {
 
 /**
  * Every hop leaves and lands the track once; the ride ends on its feet at the finish or falls at the first touch of
- * the ground. A fall has no time until the ragdoll is known, so it is left out of the list until then.
+ * the track or the ground. A fall has no time until the ragdoll is known, so it is left out of the list until then.
  */
-export const rideCues = (ride: RideResult, crash: Ragdoll | undefined): readonly RideCue[] => {
+export const rideCues = (
+  ride: RideResult,
+  crash: Ragdoll | undefined,
+  nodes: readonly TrackNode[],
+): readonly RideCue[] => {
   const cues: RideCue[] = ride.hops.flatMap(({ takeoffT, landingT }) => [
     { t: takeoffT, event: 'takeoff' as const },
     { t: landingT, event: 'hopland' as const },
@@ -32,7 +37,7 @@ export const rideCues = (ride: RideResult, crash: Ragdoll | undefined): readonly
   const closing = outcomeSound(ride);
   if (closing === 'feet') cues.push({ t: ride.time, event: 'feet' });
   else if (closing === 'fall' && crash) {
-    cues.push({ t: ride.time + Math.min(impactOf(crash)?.t ?? crash.crashEnd, crash.crashEnd), event: 'fall' });
+    cues.push({ t: ride.time + Math.min(firstTouchOf(crash, nodes) ?? crash.crashEnd, crash.crashEnd), event: 'fall' });
   }
   return cues;
 };
