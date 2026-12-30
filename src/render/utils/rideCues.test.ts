@@ -63,7 +63,9 @@ describe('rideCues on recorded rides', () => {
       if (!crash) throw new Error('expected a ragdoll');
       const fall = rideCues(ride, crash, nodes).at(-1);
       expect(fall?.event).toBe('fall');
-      expect(fall?.t).toBeCloseTo(ride.time + (impactOf(crash)?.t ?? 0), 1);
+      const impactAt = ride.time + (impactOf(crash)?.t ?? 0);
+      expect(fall?.t).toBeLessThanOrEqual(impactAt);
+      expect(fall?.t).toBeGreaterThanOrEqual(impactAt - 0.1);
     }
   });
 

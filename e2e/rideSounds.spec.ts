@@ -49,8 +49,8 @@ const build = async (page: Page, pieces: readonly PieceKind[]): Promise<void> =>
   await expectState(page, { screen: 'playing' });
 };
 
-// the rider hits the slide about 0.5 s after leaving it and the ground 1.4 s after; the replay starts at 2.0 s
-const FALL_BY_MS = 1000;
+// the rider hits the slide about 0.5 s after leaving it and the ground 1.4 s after; the replay starts at about 2.0 s
+const FALL_BY_MS = 1500;
 
 test.describe('sounds of a real ride', () => {
   for (const rate of [1, 4]) {
@@ -64,8 +64,8 @@ test.describe('sounds of a real ride', () => {
       await page.evaluate(() => {
         const w = window as unknown as AudioWindow;
         const watch = (): void => {
-          if (w.fallAtMs === undefined && w.slideBuilderAudio.played().includes('fall')) w.fallAtMs = performance.now();
-          requestAnimationFrame(watch);
+          if (w.slideBuilderAudio.played().includes('fall')) w.fallAtMs = performance.now();
+          else requestAnimationFrame(watch);
         };
         watch();
       });

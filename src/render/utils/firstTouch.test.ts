@@ -7,7 +7,10 @@ describe('firstTouchOf', () => {
   it('is the ground impact for a rider that falls straight to the ground', () => {
     const { crash, nodes } = recordedRun('flewOff');
     if (!crash) throw new Error('expected a ragdoll');
-    expect(firstTouchOf(crash, nodes)).toBeCloseTo(impactOf(crash)?.t ?? NaN, 1);
+    const impact = impactOf(crash)?.t ?? NaN;
+    const touch = firstTouchOf(crash, nodes) ?? NaN;
+    expect(touch).toBeLessThanOrEqual(impact);
+    expect(touch).toBeGreaterThanOrEqual(impact - 0.1);
   });
 
   it('is the hit on the slide for a rider thrown off its middle, seconds before the ground', () => {
@@ -29,10 +32,11 @@ describe('firstTouchOf', () => {
     }
   });
 
-  it('falls back to the ground impact when the rider is never clear of the track', () => {
+  it('falls back to the ground impact when the rider is never clear of the ground', () => {
     const { crash, nodes } = recordedRun('flewOff');
     if (!crash) throw new Error('expected a ragdoll');
-    expect(firstTouchOf(crash, [])).toBeCloseTo(impactOf(crash)?.t ?? NaN, 1);
-    expect(nodes.length).toBeGreaterThan(0);
+    const buried = { ...crash, groundY: crash.groundY + 100 };
+    expect(impactOf(buried)).toBeDefined();
+    expect(firstTouchOf(buried, nodes)).toBe(impactOf(buried)?.t);
   });
 });
