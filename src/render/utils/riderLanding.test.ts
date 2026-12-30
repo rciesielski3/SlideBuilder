@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_LOOK,
   groundYOf,
@@ -21,6 +21,9 @@ import { lowGravityContext } from '../testFixtures';
 import { prepareRide } from './prepareRide';
 import { DRAW_ORDER, figureAt, rideMotion, riderRadius, STANDING_UNIT, type Figure } from './riderPose';
 import { MAX_BUILD_SCALE, MIN_PLAYBACK_SCALE } from './view';
+
+// the sweeps over whole flights take several seconds, and much longer beside the other suites on a busy machine
+vi.setConfig({ testTimeout: 60_000 });
 
 const SCALES = [MIN_PLAYBACK_SCALE, MAX_BUILD_SCALE];
 const RATES = [60, 120];
@@ -203,6 +206,59 @@ const flightFrames = (run: DraftRun, rate: number, phase: number): number[] => {
   return Array.from({ length: count }, (_, i) => from + (i + phase) / rate).filter((t) => t < run.ride.time);
 };
 
+// Per frame step while falling, along the flight: how fast a spot may go back (dp/s) and how slow it may get (share of
+// the rider's speed). Raising the arms and swinging the legs under the body go against the flight, so only the torso
+// and head never turn back. The bounds are the measured worst, rounded outwards.
+const LIMITS: Readonly<Record<Exclude<Name, 'farHand'>, { back: number; slowest: number }>> = {
+  torso: { back: 0, slowest: 0.4 },
+  head: { back: 0, slowest: 0.25 },
+  farShoe: { back: 10, slowest: 0.2 },
+  nearShoe: { back: 110, slowest: 0.15 },
+  nearHand: { back: 110, slowest: 0.2 },
+};
+
+interface Turns {
+  readonly worst: ReadonlyMap<Name, { back: number; slowest: number }>;
+  readonly soleRise: number;
+}
+
+/** How far each spot turns back (dp/s) and slows (share of the rider) while the rider gets up, and the soles' rise. */
+const turnsBack = (runs: readonly DraftRun[]): Turns => {
+  const worst = new Map<Name, { back: number; slowest: number }>(
+    NAMES.map((name) => [name, { back: 0, slowest: Number.POSITIVE_INFINITY }]),
+  );
+  let soleRise = 0;
+  for (const run of runs) {
+    const from = run.ride.time - Math.min(0.4, airtimeOf(run));
+    for (const scale of SCALES) {
+      const draw = drawer(run, scale);
+      for (const rate of RATES) {
+        let before: { rider: Point; points: Points; sole: number } | undefined;
+        for (const t of flightFrames(run, rate, 0.5).filter((time) => time >= from)) {
+          const rider = riderAtTime(run, t);
+          const figure = draw(t);
+          const now = { rider, points: pointsOf(figure, scale), sole: lowestSole(figure, scale) };
+          const speed = before ? Math.hypot(rider.x - before.rider.x, rider.y - before.rider.y) : 0;
+          if (before && speed > 0 && rider.heading < -0.05) {
+            soleRise = Math.max(soleRise, (now.sole - before.sole) * scale);
+            for (const name of NAMES) {
+              const dx = now.points[name].x - before.points[name].x;
+              const dy = now.points[name].y - before.points[name].y;
+              const seen = worst.get(name);
+              if (!seen) continue;
+              const along = dx * Math.cos(rider.heading) + dy * Math.sin(rider.heading);
+              seen.back = Math.max(seen.back, -along * scale * rate);
+              seen.slowest = Math.min(seen.slowest, Math.hypot(dx, dy) / speed);
+            }
+          }
+          before = now;
+        }
+      }
+    }
+  }
+  return { worst, soleRise };
+};
+
 describe('the landings tried', () => {
   it('cover all worlds, the shortest flight and long ones', () => {
     const airtimes = RUNS.map(airtimeOf);
@@ -337,50 +393,8 @@ describe.each([
     }
   });
 
-  // Per frame step while falling, along the flight: how fast a spot may go back (dp/s) and how slow it may get (share of
-  // the rider's speed). Raising the arms and swinging the legs under the body go against the flight, so only the torso
-  // and head never turn back. The bounds are the measured worst, rounded outwards.
-  const LIMITS: Readonly<Record<Exclude<Name, 'farHand'>, { back: number; slowest: number }>> = {
-    torso: { back: 0, slowest: 0.4 },
-    head: { back: 0, slowest: 0.25 },
-    farShoe: { back: 10, slowest: 0.2 },
-    nearShoe: { back: 110, slowest: 0.15 },
-    nearHand: { back: 110, slowest: 0.2 },
-  };
-
   it('keeps the torso and head falling while the rider gets up, and bounds how far hands and shoes turn back', () => {
-    const worst = new Map<Name, { back: number; slowest: number }>(
-      NAMES.map((name) => [name, { back: 0, slowest: Number.POSITIVE_INFINITY }]),
-    );
-    let soleRise = 0;
-    for (const run of runs) {
-      const from = run.ride.time - Math.min(0.4, airtimeOf(run));
-      for (const scale of SCALES) {
-        const draw = drawer(run, scale);
-        for (const rate of RATES) {
-          let before: { rider: Point; points: Points; sole: number } | undefined;
-          for (const t of flightFrames(run, rate, 0.5).filter((time) => time >= from)) {
-            const rider = riderAtTime(run, t);
-            const figure = draw(t);
-            const now = { rider, points: pointsOf(figure, scale), sole: lowestSole(figure, scale) };
-            const speed = before ? Math.hypot(rider.x - before.rider.x, rider.y - before.rider.y) : 0;
-            if (before && speed > 0 && rider.heading < -0.05) {
-              soleRise = Math.max(soleRise, (now.sole - before.sole) * scale);
-              for (const name of NAMES) {
-                const dx = now.points[name].x - before.points[name].x;
-                const dy = now.points[name].y - before.points[name].y;
-                const seen = worst.get(name);
-                if (!seen) continue;
-                const along = dx * Math.cos(rider.heading) + dy * Math.sin(rider.heading);
-                seen.back = Math.max(seen.back, -along * scale * rate);
-                seen.slowest = Math.min(seen.slowest, Math.hypot(dx, dy) / speed);
-              }
-            }
-            before = now;
-          }
-        }
-      }
-    }
+    const { worst, soleRise } = turnsBack(runs);
     for (const name of NAMES) {
       // the far hand sweeps right round the body; only the speed of that is held, below
       if (name === 'farHand') continue;
@@ -471,5 +485,66 @@ describe.each([
         }
       }
     }
+  });
+});
+
+/** Every track of up to four pieces that lands after a short flight, once for each set of physics. */
+const shortFlights = (): readonly DraftRun[] => {
+  const found = new Map<string, DraftRun>();
+  for (const world of WORLDS) {
+    for (const level of world.levels) {
+      const context = levelContext(world, level);
+      const pieces: PieceKind[] = [];
+      const visit = (): void => {
+        for (const kind of context.pieces) {
+          if (!canAddPiece({ pieces }, kind, context)) continue;
+          pieces.push(kind);
+          const run = prepareRide({ pieces: [...pieces] }, context);
+          if (run?.ride.dismount?.result === 'landed' && airtimeOf(run) < 0.6) {
+            found.set(JSON.stringify([run.params, context.start, pieces]), run);
+          }
+          if (pieces.length < Math.min(level.budget, 4)) visit();
+          pieces.pop();
+        }
+      };
+      visit();
+    }
+  }
+  return [...found.values()];
+};
+
+describe('the far shoe after a short flight', () => {
+  it('does not slide back on a low drop in the second world', () => {
+    const [world] = WORLDS.filter(({ id }) => id === 'w2');
+    const level = world?.levels.find(({ id }) => id === 'w2-l01');
+    if (!world || !level) throw new Error('no w2-l01');
+    const run = prepareRide({ pieces: ['curve-up', 'curve-up', 'bump', 'curve-up'] }, levelContext(world, level));
+    if (run?.ride.dismount?.result !== 'landed') throw new Error('does not land');
+    const { worst, soleRise } = turnsBack([run]);
+    expect(worst.get('farShoe')?.back).toBeLessThanOrEqual(LIMITS.farShoe.back);
+    expect(soleRise).toBeLessThanOrEqual(0.5);
+  });
+
+  it('does not slide back on any track of up to four pieces, in any world', () => {
+    const runs = shortFlights();
+    expect(runs.length).toBeGreaterThan(100);
+    const { worst, soleRise } = turnsBack(runs);
+    expect(worst.get('farShoe')?.back).toBeLessThanOrEqual(LIMITS.farShoe.back);
+    expect(soleRise).toBeLessThanOrEqual(0.5);
+  });
+});
+
+describe('the soles after a long flight', () => {
+  it('stay up where they met the ground, not sunk as after a short one', () => {
+    const [world] = WORLDS.filter(({ id }) => id === 'w4');
+    const level = world?.levels.find(({ id }) => id === 'w4-l03');
+    if (!world || !level) throw new Error('no w4-l03');
+    const pieces: PieceKind[] = ['curve-up', 'bump', 'bump', 'bump', 'bump', 'straight'];
+    const run = prepareRide({ pieces }, levelContext(world, level));
+    if (run?.ride.dismount?.result !== 'landed') throw new Error('does not land');
+    expect(airtimeOf(run)).toBeGreaterThan(0.6);
+    const figure = drawer(run, MAX_BUILD_SCALE)(run.ride.time - 0.1);
+    const height = (lowestSole(figure, MAX_BUILD_SCALE) - groundYOf(run.nodes)) * MAX_BUILD_SCALE;
+    expect(height).toBeCloseTo(12.3, 0);
   });
 });
