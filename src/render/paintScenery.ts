@@ -255,22 +255,52 @@ const SHARDS = [
   [0, 25, 6, 0],
 ] as const;
 
+/** Calls `draw` for each shard of a cluster standing on (x, y), with `at` turning its own coordinates into the canvas'. */
+const eachShard = (
+  x: number,
+  y: number,
+  shards: readonly (readonly [number, number, number, number])[],
+  draw: (at: (px: number, py: number) => Point, h: number, w: number) => void,
+): void => {
+  for (const [dx, h, w, tilt] of shards) {
+    const at = (px: number, py: number): Point => [
+      x + dx + px * Math.cos(tilt) - py * Math.sin(tilt),
+      y + px * Math.sin(tilt) + py * Math.cos(tilt),
+    ];
+    draw(at, h, w);
+  }
+};
+
 const crystal = (ctx: CanvasRenderingContext2D, x: number, y: number): void => {
   ctx.globalAlpha = CAVE.glowAlpha;
   fill(ctx, CAVE.crystal);
   ellipse(ctx, x, y - 12, 26, 14);
   ctx.globalAlpha = 1;
-  for (const [dx, h, w, tilt] of SHARDS) {
-    const at = (px: number, py: number): Point => [
-      x + dx + px * Math.cos(tilt) - py * Math.sin(tilt),
-      y + px * Math.sin(tilt) + py * Math.cos(tilt),
-    ];
+  eachShard(x, y, SHARDS, (at, h, w) => {
     fill(ctx, CAVE.crystal);
     polygon(ctx, [at(-w, 0), at(-w, w - h), at(0, -h), at(w, w - h), at(w, 0)]);
     fill(ctx, CAVE.crystalShine);
     polygon(ctx, [at(-w / 2, -3), at(-w / 2, w - h), at(0, w - h), at(0, -3)]);
-  }
+  });
 };
+
+// taller and sharper than the finds in the ground: the boulders hide their feet, and a blunt tip alone reads as a roof
+const WALL_SHARDS = [
+  [-9, 30, 4.5, -0.5],
+  [9, 27, 4, 0.55],
+  [0, 40, 5.5, 0.12],
+] as const;
+
+// dim clusters on the back wall: across one tile as a share of its width, and the height of their feet above the horizon
+const WALL_CRYSTALS: readonly (readonly [number, number])[] = [
+  [0.09, 9],
+  [0.3, 7],
+  [0.52, 9],
+  [0.71, 6],
+  [0.9, 8],
+];
+// close enough to the wall that the flag still reads over them
+const WALL_CRYSTAL = { tint: 0.18, shade: 0.09 } as const;
 
 const LUMPS = [
   [0, 0, 9],
@@ -345,7 +375,21 @@ export const HORIZONS: Readonly<Record<HorizonKind, Horizon>> = {
   },
   cavern: {
     far: (theme, width, height) => paintRock(theme.hills, width, height, CAVE_ROCKS.far),
-    near: (theme, width, height) => paintRock(mix(theme.hills, theme.ground, 0.6), width, height, CAVE_ROCKS.near),
+    // the crystals stand on this wall: on the far one it would hide any that stay low enough for the top row of the HUD
+    near: (theme, width, height) => (ctx) => {
+      const wall = mix(theme.hills, theme.ground, 0.6);
+      paintRock(wall, width, height, CAVE_ROCKS.near)(ctx);
+      const body = mix(wall, CAVE.crystal, WALL_CRYSTAL.tint);
+      const shade = mix(wall, CAVE.crystal, WALL_CRYSTAL.shade);
+      for (const [at, rise] of WALL_CRYSTALS) {
+        eachShard(at * width, height - rise, WALL_SHARDS, (to, h, w) => {
+          fill(ctx, body);
+          polygon(ctx, [to(-w, 0), to(-w, 2 * w - h), to(0, -h), to(w, 2 * w - h), to(w, 0)]);
+          fill(ctx, shade);
+          polygon(ctx, [to(0, 0), to(0, -h), to(w, 2 * w - h), to(w, 0)]);
+        });
+      }
+    },
   },
 };
 

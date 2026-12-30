@@ -15,6 +15,7 @@ import { DEPTH } from './backdrop';
 import { drawButtons, drawCountPill } from './drawHud';
 import {
   paintCeiling,
+  paintGlow,
   paintLode,
   paintPlane,
   paintProps,
@@ -25,17 +26,25 @@ import {
 import { paintPreview } from './paintPreview';
 import { RIDER_DEPTH } from './rider';
 import { paintCalls, recordCalls, testSession, type PaintCall } from './testFixtures';
-import { CAVE, css, PALETTE } from './theme';
+import { CAVE, css, PALETTE, UI } from './theme';
 import { faded } from './ui/face';
 import { greyscale, mix } from './utils/colour';
+import { glowFrame, glowStrength } from './utils/glow';
 import { hudLayout, worldInsets } from './utils/layout';
 import { CEILING, LODE, PLANES, type PlaneId } from './utils/planes';
 import { prepareRide } from './utils/prepareRide';
 import { RAIL, SLEEPER_GAP, sleeperDistance, sleepersOf, type Sleeper } from './utils/rail';
-import { FLAG_HEIGHT_M, supportOf } from './utils/stageProps';
-import { towerBox } from './utils/tower';
+import { FLAG_HEIGHT_M, FLAG_OFFSET_M, FLAG_WIDTH_M, sandboxSpan, supportOf } from './utils/stageProps';
+import { towerBox, TOWER_REF_SCALE } from './utils/tower';
 import { trackBox } from './utils/trackLayer';
-import { buildView, MAX_BUILD_SCALE, playbackCamera, type ViewTransform } from './utils/view';
+import {
+  buildView,
+  easeIntoPlayback,
+  INTRO_S,
+  MAX_BUILD_SCALE,
+  playbackCamera,
+  type ViewTransform,
+} from './utils/view';
 
 vi.mock('phaser', () => ({
   Math: {
@@ -56,6 +65,9 @@ const TRACKS: readonly (readonly PieceKind[])[] = [
   ...KINDS.flatMap((a) => KINDS.map((b) => [a, b])),
   ...KINDS.flatMap((a) => KINDS.map((b) => [a, b, a, b, a, b])),
   ...KINDS.map((kind) => Array<PieceKind>(MAX_PIECES).fill(kind)),
+  // levelled out at once and then long: fitted by width, so the horizon stands highest on a short, wide screen
+  ['curve-up', 'bump', 'bump', ...Array<PieceKind>(9).fill('straight')],
+  ['curve-up', 'curve-up', 'bump', ...Array<PieceKind>(9).fill('straight')],
   ['curve-down', 'curve-down', 'bump', 'bump', 'curve-up', 'curve-up', 'curve-up', 'bump', 'curve-down', 'bump'],
 ];
 // from the fit of the steepest 12 piece track on the smallest phone to closer than the camera ever goes
@@ -439,48 +451,151 @@ describe('the cave', () => {
   });
 });
 
-describe('the top row over the cave', () => {
-  const SCREENS = [
-    { width: 568, height: 320 },
-    { width: 640, height: 360 },
-    { width: 844, height: 390 },
-  ];
-  const INSETS = [
-    { top: 0, right: 0, bottom: 0, left: 0 },
-    { top: 0, right: 48, bottom: 0, left: 0 },
-    { top: 0, right: 44, bottom: 21, left: 44 },
-  ];
-  const RIDDEN: readonly (readonly PieceKind[])[] = [[], ...TRACKS];
-  const { context } = testSession();
-  const runs = RIDDEN.map((pieces) => (pieces.length > 0 ? prepareRide({ pieces: [...pieces] }, context) : undefined));
+const SCREENS = [
+  { width: 568, height: 320 },
+  { width: 640, height: 360 },
+  { width: 844, height: 390 },
+];
+const INSETS = [
+  { top: 0, right: 0, bottom: 0, left: 0 },
+  { top: 0, right: 48, bottom: 0, left: 0 },
+  { top: 0, right: 44, bottom: 21, left: 44 },
+];
+const CASES = SCREENS.flatMap((screen) => INSETS.map((insets) => [screen, insets] as const));
+const RIDDEN: readonly (readonly PieceKind[])[] = [[], ...TRACKS];
+const RUNS = RIDDEN.map((pieces) =>
+  pieces.length > 0 ? prepareRide({ pieces: [...pieces] }, testSession().context) : undefined,
+);
 
-  it.each(SCREENS.flatMap((screen) => INSETS.map((insets) => [screen, insets] as const)))(
-    'never has a bright thing under its goals or buttons, on %j with insets %j',
-    (screen, safeArea) => {
-      const layout = hudLayout(screen, safeArea);
-      const rows = [layout.back, layout.goals, layout.rideGoals, layout.count];
-      const rowBottom = Math.max(...rows.map((r) => r.y + r.height));
-      const horizonOf = (view: ViewTransform, nodes: readonly TrackNode[]): number =>
-        view.toScreen({ x: 0, y: groundYOf(nodes) }).y;
-      for (const [i, pieces] of RIDDEN.entries()) {
-        const nodes = nodesOf(pieces);
-        const built = buildView(nodes, screen, worldInsets('build', layout, 24), layout.topBar.height);
-        const views = [built];
-        const run = runs[i];
-        if (run) {
-          const camera = playbackCamera();
-          for (const { x, y } of run.ride.samples.filter((_, i) => i % 20 === 0)) {
-            views.push(camera(run, screen, worldInsets('playing', layout, 24), { x, y }));
-          }
-        }
-        for (const view of views) {
-          const horizon = horizonOf(view, run?.nodes ?? nodes);
-          // the finds start under the horizon, so it is enough that the horizon stays under the top row
-          expect(horizon).toBeGreaterThanOrEqual(rowBottom);
+interface Shot {
+  readonly screen: 'build' | 'playing';
+  readonly view: ViewTransform;
+  readonly nodes: readonly TrackNode[];
+}
+
+/** Every frame of a level: building, easing into the ride and riding, for each track. */
+const shotsOf = (screen: (typeof SCREENS)[number], safeArea: (typeof INSETS)[number]): Shot[] => {
+  const layout = hudLayout(screen, safeArea);
+  return RIDDEN.flatMap((pieces, i) => {
+    const nodes = nodesOf(pieces);
+    const built = buildView(nodes, screen, worldInsets('build', layout, 24), layout.topBar.height);
+    const shots: Shot[] = [{ screen: 'build', view: built, nodes }];
+    const run = RUNS[i];
+    const [start] = nodes;
+    if (!run || !start) return shots;
+    const camera = playbackCamera();
+    for (const [at, { x, y }] of run.ride.samples.filter((_, j) => j % 20 === 0).entries()) {
+      const view = camera(run, screen, worldInsets('playing', layout, 24), { x, y });
+      shots.push({ screen: 'playing', view, nodes: run.nodes });
+      if (at === 0) {
+        for (const share of [0.25, 0.5, 0.75]) {
+          shots.push({
+            screen: 'playing',
+            view: easeIntoPlayback(built, view, start, share * INTRO_S),
+            nodes: run.nodes,
+          });
         }
       }
-    },
-  );
+    }
+    return shots;
+  });
+};
+
+const STARTS = [-10, -20, -25].map((startHeadingDeg) => ({ ...TRACK_START, startHeadingDeg, startSpeed: 0.5 }));
+
+const horizonOf = ({ view, nodes }: Shot): number => view.toScreen({ x: 0, y: groundYOf(nodes) }).y;
+
+describe('the top row over the cave', () => {
+  it.each(CASES)('never has a bright thing under its goals or buttons, on %j with insets %j', (screen, safeArea) => {
+    const layout = hudLayout(screen, safeArea);
+    const rows = [layout.back, layout.goals, layout.rideGoals, layout.count];
+    const rowBottom = Math.max(...rows.map((r) => r.y + r.height));
+    // the finds start under the horizon, so it is enough that the horizon stays under the top row
+    for (const shot of shotsOf(screen, safeArea)) expect(horizonOf(shot)).toBeGreaterThanOrEqual(rowBottom);
+  });
+});
+
+describe('the crystals on the back wall', () => {
+  const wall = css(mix(theme.hills, theme.ground, 0.6));
+  const far = plane('nearHills').painted;
+  const fills = fillsOf('nearHills').filter((f) => f.colour !== wall);
+  const low = Math.min(...fills.map((f) => f.low));
+  const high = Math.max(...fills.map((f) => f.high));
+
+  const colours = [...new Set(fills.map((f) => f.colour))];
+
+  it('are a few dim clusters of a lit and a shaded side, without an outline', () => {
+    // three shards to a cluster, two fills to a shard
+    expect(fills.length).toBeGreaterThanOrEqual(3 * 6);
+    expect(fills.length).toBeLessThanOrEqual(6 * 6);
+    expect(colours).toHaveLength(2);
+    expect(far.filter((c) => c.name === 'stroke')).toEqual([]);
+    for (const { alpha } of far) expect(alpha).toBe(1);
+  });
+
+  it('are close to the wall in lightness, and far darker than the flag', () => {
+    for (const colour of colours) {
+      expect(contrast(colour, wall)).toBeGreaterThan(1.05);
+      expect(contrast(colour, wall)).toBeLessThan(1.5);
+      expect(contrast(css(PALETTE.go), colour)).toBeGreaterThanOrEqual(3);
+      expect(contrast(css(theme.slide), colour)).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it('do not cross the seam of their tile', () => {
+    const { spec } = plane('nearHills');
+    const xs = far.filter((c) => c.name === 'lineTo' && c.fill !== wall).map((c) => c.args[0] ?? 0);
+    expect(Math.min(...xs)).toBeGreaterThan(0);
+    expect(Math.max(...xs)).toBeLessThan(spec.periodDp);
+  });
+
+  it.each(CASES)('never reach a goal pill or a button, on %j with insets %j', (screen, safeArea) => {
+    const layout = hudLayout(screen, safeArea);
+    // the pills scroll nothing but the crystals do, so only the height can keep them apart
+    const top = [layout.back, layout.goals, layout.rideGoals, layout.count].map((r) => r.y + r.height + UI.lip);
+    const drafts = STARTS.flatMap((start) =>
+      TRACKS.map((pieces): Shot => {
+        const nodes = buildTrack({ ...start, pieces });
+        const view = buildView(nodes, screen, worldInsets('build', layout, 24), layout.topBar.height);
+        return { screen: 'build', view, nodes };
+      }),
+    );
+    for (const shot of [...shotsOf(screen, safeArea), ...drafts]) {
+      const horizon = horizonOf(shot);
+      expect(horizon - high).toBeGreaterThanOrEqual(Math.max(...top));
+      const buttons = shot.screen === 'build' ? layout.barButtons : [];
+      for (const button of buttons) expect(horizon - low).toBeLessThanOrEqual(button.y);
+    }
+  });
+});
+
+describe('the glow behind the track', () => {
+  const painted = (): { stops: [number, string][]; fills: number[][] } => {
+    const stops: [number, string][] = [];
+    const fills: number[][] = [];
+    const ctx = {
+      createRadialGradient: (): object => ({
+        addColorStop: (at: number, colour: string): void => void stops.push([at, colour]),
+      }),
+      fillRect: (...args: number[]): void => void fills.push(args),
+    };
+    paintGlow(theme.sun, theme.glow ?? 0, 256)(ctx as unknown as CanvasRenderingContext2D);
+    return { stops, fills };
+  };
+
+  it('is warm, fades from its peak to nothing and fills its texture once', () => {
+    const { stops, fills } = painted();
+    expect(fills).toEqual([[0, 0, 256, 256]]);
+    const alphas = stops.map(([, colour]) => Number.parseInt(colour.slice(7), 16) / 255);
+    for (const [at, colour] of stops) {
+      expect(colour.slice(0, 7)).toBe(css(theme.sun));
+      expect(Number.parseInt(colour.slice(7), 16)).toBe(Math.round((theme.glow ?? 0) * glowStrength(at) * 255));
+    }
+    expect(stops.at(0)?.[0]).toBe(0);
+    expect(stops.at(-1)?.[0]).toBe(1);
+    expect(alphas.at(0)).toBeCloseTo(theme.glow ?? Number.NaN, 2);
+    expect(alphas.at(-1)).toBe(0);
+  });
 });
 
 describe('the finish flag against the cave', () => {
@@ -510,6 +625,31 @@ describe('the finish flag against the cave', () => {
     for (const colour of behind) {
       expect(contrast(flag, colour)).toBeGreaterThanOrEqual(3);
       expect(luma(flag) - luma(colour)).toBeGreaterThan(45);
+    }
+  });
+
+  /** The strongest the glow gets anywhere on the flag of a frame. */
+  const glowOnFlag = ({ view, nodes }: Shot, screen: (typeof SCREENS)[number]): number => {
+    const { x, y, rx, ry } = glowFrame(nodes, view, screen);
+    const pole = sandboxSpan(nodes).right + FLAG_OFFSET_M;
+    const ground = groundYOf(nodes);
+    // the pole is 4 dp wide at the scale its picture is painted at
+    const left = view.toScreen({ x: pole, y: 0 }).x - (2 * view.scale) / TOWER_REF_SCALE;
+    const right = view.toScreen({ x: pole + FLAG_WIDTH_M, y: 0 }).x;
+    const top = view.toScreen({ x: 0, y: ground + FLAG_HEIGHT_M }).y;
+    const bottom = view.toScreen({ x: 0, y: ground }).y;
+    // the point of the flag's box nearest to the middle of the glow
+    const nearX = Math.min(Math.max(x, left), right);
+    const nearY = Math.min(Math.max(y, top), bottom);
+    return (theme.glow ?? 0) * glowStrength(Math.hypot((nearX - x) / rx, (nearY - y) / ry));
+  };
+
+  it.each(CASES)('keeps that contrast with the glow over it, on %j with insets %j', (screen, safeArea) => {
+    const strongest = Math.max(...shotsOf(screen, safeArea).map((shot) => glowOnFlag(shot, screen)));
+    for (const colour of behind) {
+      const lit = css(mix(Number.parseInt(colour.slice(1), 16), theme.sun, strongest));
+      expect(contrast(flag, lit)).toBeGreaterThanOrEqual(3);
+      expect(luma(flag) - luma(lit)).toBeGreaterThan(45);
     }
   });
 });

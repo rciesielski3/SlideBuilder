@@ -162,6 +162,7 @@ describe('themes', () => {
       clouds: 'none',
       rail: { sleeper: 0xc98a4b, buffer: 0xe0392f },
     });
+    expect(parseTheme('t', { ...valid, ...roofed, glow: 0.34 }).glow).toBe(0.34);
   });
 
   it.each([
@@ -170,6 +171,9 @@ describe('themes', () => {
     { rail: 'wood' },
     { rail: { sleeper: '#c98a4b' } },
     { rail: { sleeper: 'brown', buffer: '#e0392f' } },
+    { glow: 0 },
+    { glow: 2 },
+    { glow: '0.3' },
     { stripes: ['#e8322f'] },
   ])('rejects the roofed look %j', (patch) => {
     expect(() => parseTheme('t', { ...valid, ...roofed, ...patch })).toThrow('theme t');

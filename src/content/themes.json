@@ -112,6 +112,7 @@
     "floor": "rock",
     "ceiling": "rock",
     "lode": "crystals",
+    "glow": 0.34,
     "rail": { "sleeper": "#c98a4b", "buffer": "#e0392f" }
   }
 }

@@ -3,6 +3,7 @@ import { groundYOf, type PieceKind, type TrackNode } from '../core';
 import { themeOf, type SkyArch, type SunAt, type Theme } from '../content/themes';
 import {
   paintCeiling,
+  paintGlow,
   paintLode,
   paintPlane,
   paintProps,
@@ -17,6 +18,7 @@ import {
 import { HORIZONS, paintReflection } from './paintScenery';
 import { addCanvasTexture, sceneKey } from './canvasTexture';
 import { ratioOf } from './utils/density';
+import { glowFrame } from './utils/glow';
 import {
   archFrame,
   CEILING,
@@ -43,6 +45,8 @@ export const DEPTH = {
   skyArch: -9.62,
   archedSun: -9.61,
   planes: -10,
+  // over the rock walls and behind the boulders, whose coal it would wash out
+  glow: -9.42,
   // on the water of the near plane and behind the fence plane
   reflection: -9.4,
   ground: -9.3,
@@ -55,6 +59,8 @@ export const DEPTH = {
   trackFront: -2,
 } as const;
 const MAX_TRACK_PIXELS = 3_000_000;
+// a smooth fade loses nothing by being stretched, so its texture stays small
+const GLOW_PIXELS = 256;
 // the ground band sits under the stage band, overlapping it so no seam shows between them
 const GROUND_OVERLAP_DP = 4;
 
@@ -73,6 +79,7 @@ interface Planes {
   readonly ceiling: Band | undefined;
   readonly lode: Band | undefined;
   readonly ground: Phaser.GameObjects.Rectangle;
+  readonly glow: Phaser.GameObjects.Image | undefined;
   readonly sun: Phaser.GameObjects.Image | undefined;
   readonly sunAt: SunAt;
   readonly reflection: { readonly image: Phaser.GameObjects.Image; readonly aboveDp: number } | undefined;
@@ -133,6 +140,13 @@ export class Backdrop {
     const stage = this.stage;
     if (!stage) return;
     this.placePlanes(layers, view.toScreen({ x: 0, y: groundY }));
+    if (layers.glow) {
+      const { x, y, rx, ry } = glowFrame(nodes, view, screen);
+      layers.glow
+        .setVisible(true)
+        .setPosition(x, y)
+        .setDisplaySize(rx * 2, ry * 2);
+    }
 
     const placement = towerPlacement(
       start,
@@ -168,6 +182,7 @@ export class Backdrop {
   /** Only the sky, the planes and the ground, with the horizon `horizonY` dp from the top. */
   drawPlanes(themeId: string, screen: Size, horizonY: number): void {
     this.placePlanes(this.planesFor(themeId, screen), { x: 0, y: horizonY });
+    this.layers?.glow?.setVisible(false);
     this.stage?.tower.setVisible(false);
     this.stage?.props.setVisible(false);
     for (const image of this.track?.images ?? []) image.setVisible(false);
@@ -276,6 +291,7 @@ export class Backdrop {
     const layers = this.layers;
     if (!layers) return;
     for (const object of [...layers.planes.map((p) => p.sprite), layers.ground]) object.destroy();
+    layers.glow?.destroy();
     layers.sun?.destroy();
     layers.ceiling?.sprite.destroy();
     layers.lode?.sprite.destroy();
@@ -330,6 +346,14 @@ export class Backdrop {
 
     const ground = scene.add.rectangle(0, 0, 1, 1, theme.ground).setOrigin(0, 0).setDepth(DEPTH.ground);
 
+    let glow: Phaser.GameObjects.Image | undefined;
+    if (theme.glow !== undefined) {
+      const key = keyed('glow');
+      const pixels = { width: GLOW_PIXELS, height: GLOW_PIXELS };
+      this.texture(key, pixels, { x: 1, y: 1 }, paintGlow(theme.sun, theme.glow, GLOW_PIXELS));
+      glow = scene.add.image(0, 0, key).setDepth(DEPTH.glow).setVisible(false);
+    }
+
     const picture = (name: string, size: Size, paint: Paint): Phaser.GameObjects.Image => {
       const key = keyed(name);
       this.texture(key, textureSize(size, ratio), { x: ratio, y: ratio }, paint);
@@ -347,7 +371,7 @@ export class Backdrop {
     };
 
     const skyArch = theme.skyArch && this.buildSkyArch(theme, theme.skyArch, picture);
-    this.layers = { themeId, ratio, keys, planes, ceiling, lode, ground, sun, sunAt, reflection, skyArch };
+    this.layers = { themeId, ratio, keys, planes, ceiling, lode, ground, glow, sun, sunAt, reflection, skyArch };
     return this.layers;
   }
 

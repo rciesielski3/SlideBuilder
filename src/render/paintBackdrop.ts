@@ -3,6 +3,7 @@ import { CEILINGS, CLOUD_SHAPES, FLOORS, HORIZONS, LODES, paintFence } from './p
 import { css, jointColour, PALETTE } from './theme';
 import { disc, fill, GOLDEN } from './utils/canvas';
 import { mix } from './utils/colour';
+import { glowStrength } from './utils/glow';
 import { offsetRight, type Point, type TrackNode } from '../core';
 import {
   FLAG_HEIGHT_M,
@@ -92,6 +93,23 @@ export const paintSun =
     disc(ctx, c, c, c);
     ctx.globalAlpha = 1;
     disc(ctx, c, c, c * 0.62);
+  };
+
+const GLOW_STOPS = 8;
+
+/** A round fade of `colour` filling a square of `size`, `peak` opaque in its middle. */
+export const paintGlow =
+  (colour: number, peak: number, size: number): Paint =>
+  (ctx) => {
+    const c = size / 2;
+    const glow = ctx.createRadialGradient(c, c, 0, c, c, c);
+    for (let i = 0; i <= GLOW_STOPS; i += 1) {
+      const r = i / GLOW_STOPS;
+      const alpha = Math.round(peak * glowStrength(r) * 255);
+      glow.addColorStop(r, `${css(colour)}${alpha.toString(16).padStart(2, '0')}`);
+    }
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, size, size);
   };
 
 export const paintCeiling =

@@ -91,6 +91,8 @@ export interface Theme {
   readonly ceiling?: CeilingKind;
   /** Bright finds set in the ground just under the horizon, where no goal pill or finish flag can stand before them. */
   readonly lode?: LodeKind;
+  /** Peak opacity of a warm light in the colour of `sun`, behind the middle of the track. */
+  readonly glow?: number;
   /** A rail in place of the slide's two walls. */
   readonly rail?: Rail;
 }
@@ -207,6 +209,7 @@ export const parseTheme = (id: string, json: unknown): Theme => {
     ...(o.ceiling !== undefined && { ceiling: oneOf(id, 'ceiling', CEILING_KINDS, o.ceiling) }),
     ...(o.rail !== undefined && { rail: rail(id, o.rail) }),
     ...(o.lode !== undefined && { lode: oneOf(id, 'lode', LODE_KINDS, o.lode) }),
+    ...(o.glow !== undefined && { glow: positive(id, 'glow', o.glow, 1) }),
   };
 };
 

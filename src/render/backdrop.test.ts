@@ -5,6 +5,7 @@ import themesJson from '../content/themes.json';
 import { WORLDS } from '../content/worlds';
 import { Backdrop, DEPTH } from './backdrop';
 import { HORIZONS } from './paintScenery';
+import { glowFrame } from './utils/glow';
 import { archFrame, CEILING, PLANES, sunCentre, texelRatio, textureSize } from './utils/planes';
 import { buildView, easeIntoPlayback, INTRO_S } from './utils/view';
 
@@ -21,6 +22,7 @@ const paints = vi.hoisted(() => {
     paintSkyArch: factory(),
     paintCeiling: factory(),
     paintLode: factory(),
+    paintGlow: factory(),
   };
 });
 
@@ -66,6 +68,8 @@ interface Setup {
   removed: string[];
   depths: Map<string, number>;
   positions: Map<string, { x: number; y: number }>;
+  shown: Map<string, boolean>;
+  sizes: Map<string, { width: number; height: number }>;
 }
 
 const setup = (zoom = 0.5, key = 'ride'): Setup => {
@@ -73,6 +77,8 @@ const setup = (zoom = 0.5, key = 'ride'): Setup => {
   const removed: string[] = [];
   const depths = new Map<string, number>();
   const positions = new Map<string, { x: number; y: number }>();
+  const shown = new Map<string, boolean>();
+  const sizes = new Map<string, { width: number; height: number }>();
   const tiles: Tile[] = [];
   const tileSprite = (_x: number, _y: number, _w: number, _h: number, key: string): object => {
     const tile: Tile = { key, x: 0, y: 0, visible: true, depth: 0, tilePositionX: 0, destroyed: false };
@@ -125,6 +131,16 @@ const setup = (zoom = 0.5, key = 'ride'): Setup => {
               positions.set(key, { x, y });
               return self;
             };
+          if (prop === 'setVisible')
+            return (visible: boolean): object => {
+              shown.set(key, visible);
+              return self;
+            };
+          if (prop === 'setDisplaySize')
+            return (width: number, height: number): object => {
+              sizes.set(key, { width, height });
+              return self;
+            };
           return (): object => self;
         },
       },
@@ -145,7 +161,7 @@ const setup = (zoom = 0.5, key = 'ride'): Setup => {
     },
     add: { tileSprite, rectangle: chain, image },
   };
-  return { backdrop: new Backdrop(scene as never), scene, added, removed, depths, positions, tiles };
+  return { backdrop: new Backdrop(scene as never), scene, added, removed, depths, positions, shown, sizes, tiles };
 };
 
 const drawOn = (backdrop: Backdrop, themeId: string, nodes: TrackNode[], screen = SCREEN): void => {
@@ -616,5 +632,49 @@ describe('Backdrop under a roof', () => {
     backdrop.destroy();
     expect(tiles.find((tile) => tile.key === key)?.destroyed).toBe(true);
     expect(removed).toContain(key);
+  });
+});
+
+describe('Backdrop glow', () => {
+  const lit = 'mine';
+  const key = 'ride:backdrop:glow';
+
+  it('is one image over the rock walls, behind the boulders and everything nearer', () => {
+    const { backdrop, depths } = setup();
+    backdrop.drawPlanes(lit, SCREEN, 320);
+    for (const id of ['farHills', 'nearHills'])
+      expect(DEPTH.glow).toBeGreaterThan(depths.get(`ride:backdrop:${id}`) ?? NaN);
+    expect(DEPTH.glow).toBeLessThan(depths.get('ride:backdrop:fence') ?? NaN);
+    expect(DEPTH.glow).toBeLessThan(DEPTH.ground);
+    expect(depths.get(key)).toBe(DEPTH.glow);
+  });
+
+  it('follows the track and is painted once', () => {
+    const { backdrop, added, positions, shown, sizes } = setup();
+    for (const track of [nodes, nodesOf('straight', 'straight', 'bump')]) {
+      drawOn(backdrop, lit, track);
+      const { x, y, rx, ry } = glowFrame(track, buildView(track, SCREEN, INSETS), SCREEN);
+      expect(positions.get(key)).toEqual({ x, y });
+      expect(sizes.get(key)).toEqual({ width: rx * 2, height: ry * 2 });
+      expect(shown.get(key)).toBe(true);
+    }
+    expect(added.filter((k) => k === key)).toHaveLength(1);
+    expect(paints.paintGlow).toHaveBeenCalledTimes(1);
+  });
+
+  it('is hidden on a screen that shows only the planes, and freed with them', () => {
+    const { backdrop, removed, shown } = setup();
+    drawOn(backdrop, lit, nodes);
+    backdrop.drawPlanes(lit, SCREEN, 320);
+    expect(shown.get(key)).toBe(false);
+    backdrop.destroy();
+    expect(removed).toContain(key);
+  });
+
+  it.each(Object.keys(themesJson).filter((id) => themeOf(id).glow === undefined))('is not built for %s', (id) => {
+    const { backdrop, added } = setup();
+    drawOn(backdrop, id, nodes);
+    expect(added).not.toContain(key);
+    expect(paints.paintGlow).not.toHaveBeenCalled();
   });
 });
