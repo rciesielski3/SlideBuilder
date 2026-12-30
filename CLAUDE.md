@@ -34,6 +34,7 @@ The main session is the orchestrator and delegates by agent role.
 - Justify every new dependency in the commit body.
 - Never invent APIs or payloads. Verify against official docs (Phaser, Capacitor, Vite); if unreachable, ask.
 - Never read `.env`, keystores or signing properties. Never log or print secrets.
+- e2e only ever tests its own worktree's build: never reuse an existing server, never hardcode a shared port; override the port with `E2E_PORT`.
 
 ## Commits
 

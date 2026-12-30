@@ -6,7 +6,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     testTimeout: 20000,
-    include: ['src/**/*.test.ts', 'capacitor.config.test.ts'],
+    include: ['src/**/*.test.ts', 'capacitor.config.test.ts', 'scripts/**/*.test.ts'],
     coverage: {
       provider: 'v8',
       include: ['src/core/**/*.ts', 'src/render/utils/**/*.ts', 'src/platform/**/*.ts'],
