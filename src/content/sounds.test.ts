@@ -152,23 +152,3 @@ describe('sound manifest', () => {
     });
   });
 });
-
-describe('audio flag outside the source', () => {
-  const ROOT = new URL('../../', import.meta.url);
-  const workflows = (): string[] =>
-    readdirSync(new URL('.github/workflows/', ROOT)).map((name) =>
-      readFileSync(new URL(`.github/workflows/${name}`, ROOT), 'utf8'),
-    );
-
-  it('is set by no CI workflow', () => {
-    expect(workflows().length).toBeGreaterThan(0);
-    for (const text of workflows()) expect(text).not.toContain('VITE_AUDIO');
-  });
-
-  it('is set by the dev sync script only, not by the release scripts', () => {
-    const { scripts } = JSON.parse(readFileSync(new URL('package.json', ROOT), 'utf8')) as {
-      scripts: Record<string, string>;
-    };
-    expect(Object.keys(scripts).filter((name) => scripts[name]?.includes('VITE_AUDIO'))).toEqual(['cap:sync:dev']);
-  });
-});

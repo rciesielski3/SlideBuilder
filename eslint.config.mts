@@ -8,6 +8,7 @@ export default defineConfig(
   {
     ignores: [
       'dist/**',
+      'dist-production/**',
       'node_modules/**',
       'coverage/**',
       'android/**',
