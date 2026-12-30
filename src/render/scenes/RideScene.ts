@@ -31,6 +31,7 @@ import { Gauge } from '../gauge';
 import { createHudTexts, type HudTexts } from '../hudTexts';
 import { dpSize, ratioOf, toDp } from '../utils/density';
 import { Rider } from '../rider';
+import { RideSounds, type RideLoop } from '../rideSounds';
 import { RewardDialog } from '../rewardDialog';
 import { ReplayBars } from '../replayBars';
 import { RideEffects } from '../rideEffects';
@@ -98,6 +99,8 @@ export interface SceneDeps {
   readonly onExitLevel?: () => void;
   /** Without it the scene is silent. */
   readonly play?: (event: SoundEvent) => void;
+  /** The looping noise of the ride; without it the ride is heard only through the cues of `play`. */
+  readonly rideLoop?: RideLoop;
   readonly onNextWorld?: () => void;
   /** Leaves the level for the level list of a world this result unlocked. */
   readonly onOpenWorld?: (worldId: string) => void;
@@ -155,9 +158,11 @@ export class RideScene extends Phaser.Scene {
   private effectClock = 0;
   private reducedMotion = false;
   private bounds: Bounds = { left: 0, top: 0, right: 0, bottom: 0 };
+  private readonly sounds: RideSounds;
 
   constructor(private readonly deps: SceneDeps = defaultDeps) {
     super('ride');
+    this.sounds = new RideSounds(deps.play, deps.rideLoop);
     this.app = this.open(deps.entry ?? entryLevel(deps.worlds, deps.progress), deps.progress);
   }
 
@@ -173,12 +178,14 @@ export class RideScene extends Phaser.Scene {
 
   openLevel(ref: LevelRef): void {
     this.activeRagdollRequestId = undefined;
+    this.sounds.stop();
     this.app = this.open(ref, this.app.progress);
     this.render();
     this.publish();
   }
 
   create(): void {
+    this.sounds.stop();
     this.ragdollWorker ??= createRagdollWorker();
     this.activeRagdollRequestId = undefined;
     const launch = this.deps.launch?.();
@@ -223,7 +230,11 @@ export class RideScene extends Phaser.Scene {
     // a lost WebGL context wipes the baked sheets; Phaser restores canvas textures but not dynamic ones
     this.game.renderer.on(Phaser.Renderer.Events.RESTORE_WEBGL, this.handleRestore);
     this.game.events.on(HINT_EVENT, this.showHint);
+    // a scene that is destroyed instead of stopped emits only DESTROY
+    this.events.once(Phaser.Scenes.Events.DESTROY, this.stopSounds);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.events.off(Phaser.Scenes.Events.DESTROY, this.stopSounds);
+      this.sounds.stop();
       this.runToken += 1;
       this.drafted = undefined;
       this.themed = undefined;
@@ -364,7 +375,8 @@ export class RideScene extends Phaser.Scene {
     }
     const sound = flowSound(previous, event, next, dialogChanged);
     if (sound) this.deps.play?.(sound);
-    if (previous.screen === 'playing' && next.screen === 'score' && event.type === 'tap') this.skippedRide = true;
+    const skipped = previous.screen === 'playing' && next.screen === 'score' && event.type === 'tap';
+    if (skipped) this.skippedRide = true;
     if (startsRide !== undefined) {
       this.reducedMotion = (this.deps.reducedMotion ?? prefersReducedMotion)();
       this.effectClock = 0;
@@ -387,6 +399,7 @@ export class RideScene extends Phaser.Scene {
     }
     if (nextApp.progress !== this.app.progress) void this.deps.save(nextApp.progress);
     this.app = nextApp;
+    this.sounds.update(nextApp, skipped);
     if (next.screen === 'score') this.rider?.setLook(resolveLook(nextApp.progress, CATALOGUE, this.deps.worlds));
     if (next.screen === 'playing' && previous.screen !== 'playing') this.rides += 1;
     if (runToken !== undefined && preparedRun && needsRagdoll(preparedRun.ride) && next.screen === 'playing') {
@@ -683,6 +696,10 @@ export class RideScene extends Phaser.Scene {
       return;
     }
     this.dispatch(buttonEvent(button));
+  };
+
+  private readonly stopSounds = (): void => {
+    this.sounds.stop();
   };
 
   private readonly showHint = (text: string, durationMs: number): void => {

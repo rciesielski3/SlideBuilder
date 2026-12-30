@@ -318,7 +318,7 @@ vi.mock('phaser', () => {
   }
   return {
     Scene,
-    Scenes: { Events: { SHUTDOWN: 'shutdown' } },
+    Scenes: { Events: { SHUTDOWN: 'shutdown', DESTROY: 'destroy' } },
     Renderer: { Events: { RESTORE_WEBGL: 'restorewebgl' } },
   };
 });
