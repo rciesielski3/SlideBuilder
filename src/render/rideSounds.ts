@@ -102,9 +102,9 @@ export class RideSounds {
     this.loop?.stopRide();
   }
 
-  private playDue({ ride, crash }: DraftRun, elapsed: number): void {
+  private playDue({ ride, crash, nodes }: DraftRun, elapsed: number): void {
     const known = this.cues;
-    const fresh = known && known.crash === crash ? known : { crash, list: rideCues(ride, crash) };
+    const fresh = known && known.crash === crash ? known : { crash, list: rideCues(ride, crash, nodes) };
     this.cues = fresh;
     const { list } = fresh;
     while (this.next < list.length && (list[this.next]?.t ?? Infinity) <= elapsed) {
