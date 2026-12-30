@@ -436,6 +436,31 @@ describe('background', () => {
     expect(port.status().active).toBe(false);
   });
 
+  it('leaves no ride fade scheduled past the current time when the app goes inactive', async () => {
+    const { ctx, port } = await unlocked();
+    port.startRide();
+    port.setRideSpeed(1);
+    const gain = ctx.gains[0]?.gain;
+    port.setActive(false);
+    expect(ctx.sources[0]?.stopped).toEqual([ctx.currentTime]);
+    expect(gain?.cancelled).toBeGreaterThan(0);
+    expect(gain?.value).toBe(0);
+    expect(gain?.targets.filter((entry) => entry.time > ctx.currentTime)).toEqual([]);
+    expect(gain?.targets.at(-1)?.target).not.toBe(0);
+  });
+
+  it('never un-silences the ride on return', async () => {
+    const { ctx, port } = await unlocked();
+    port.startRide();
+    port.setActive(false);
+    const gain = ctx.gains[0]?.gain;
+    const targets = gain?.targets.length;
+    port.setActive(true);
+    expect(gain?.value).toBe(0);
+    expect(gain?.targets).toHaveLength(targets ?? -1);
+    expect(ctx.sources).toHaveLength(1);
+  });
+
   it('silences one-shot sounds that are still playing when the app goes inactive', async () => {
     const { ctx, port } = await unlocked();
     port.play('place');
@@ -550,7 +575,8 @@ describe('ride loop', () => {
     const { ctx, port } = await unlocked();
     port.startRide();
     port.setEnabled(false);
-    expect(ctx.sources[0]?.stopped).toHaveLength(1);
+    expect(ctx.sources[0]?.stopped).toEqual([ctx.currentTime]);
+    expect(ctx.gains[0]?.gain.value).toBe(0);
     port.setEnabled(true);
     expect(ctx.sources).toHaveLength(1);
   });

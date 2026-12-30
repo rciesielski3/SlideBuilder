@@ -190,17 +190,24 @@ export const createSoundPort = (deps: AudioDeps = {}): SoundPort => {
     RIDE_CUTOFF_HZ.base + RIDE_CUTOFF_HZ.span * speed,
   ];
 
-  const stopRideNow = (): void => {
+  const stopRideWith = (fadeS: number): void => {
     const current = ride;
     if (!current) return;
     ride = undefined;
     const now = context.currentTime;
     current.gain.gain.cancelScheduledValues(now);
-    current.gain.gain.setTargetAtTime(0, now, RIDE_FADE_OUT_S / 3);
+    if (fadeS > 0) current.gain.gain.setTargetAtTime(0, now, fadeS / 3);
+    else current.gain.gain.value = 0;
     current.source.onended = (): void => {
       current.gain.disconnect();
     };
-    current.source.stop(now + RIDE_FADE_OUT_S);
+    current.source.stop(now + fadeS);
+  };
+  const stopRideNow = (): void => {
+    stopRideWith(RIDE_FADE_OUT_S);
+  };
+  const silenceRide = (): void => {
+    stopRideWith(0);
   };
 
   const target = deps.gestureTarget ?? (typeof document === 'undefined' ? undefined : document);
@@ -294,14 +301,14 @@ export const createSoundPort = (deps: AudioDeps = {}): SoundPort => {
     setEnabled: guarded((next) => {
       enabled = next;
       if (!enabled) {
-        stopRideNow();
+        silenceRide();
         silenceOneShots();
       } else resumeIfWanted();
     }),
     setActive: guarded((next) => {
       active = next;
       if (!active) {
-        stopRideNow();
+        silenceRide();
         silenceOneShots();
         settle(context.suspend());
       } else resumeIfWanted();
