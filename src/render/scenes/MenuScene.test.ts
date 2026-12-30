@@ -36,7 +36,7 @@ const scenery = vi.hoisted(() => ({
   baked: [] as string[],
   live: new Set<string>(),
   sheets: [] as { renders: number; drawn: unknown[][]; sizes: unknown[][]; texture?: object }[],
-  graphics: [] as { added: boolean; clears: number }[],
+  graphics: [] as { added: boolean; clears: number; calls: unknown[][] }[],
 }));
 vi.mock('../backdrop', () => ({
   Backdrop: class {
@@ -241,17 +241,20 @@ describe('menu scene density', () => {
     };
     const events = { on: vi.fn(), once: vi.fn(), off: vi.fn() };
     const graphics = (added: boolean): object => {
-      const record = { added, clears: 0 };
+      const record = { added, clears: 0, calls: [] as unknown[][] };
       scenery.graphics.push(record);
-      return new Proxy(chain, {
-        get: (target, prop): unknown =>
-          prop === 'clear'
-            ? (): object => {
-                record.clears++;
-                return chain;
-              }
-            : Reflect.get(target, prop),
+      const self: object = new Proxy(chain, {
+        get:
+          (_target, prop): ((...args: unknown[]) => object) =>
+          (...args) => {
+            if (prop === 'clear') {
+              record.clears++;
+              record.calls = [];
+            } else record.calls.push([prop, ...args]);
+            return self;
+          },
       });
+      return self;
     };
     const sheet = { renders: 0, drawn: [] as unknown[][], sizes: [] as unknown[][] };
     const texture = {
@@ -275,7 +278,6 @@ describe('menu scene density', () => {
       cameras: { main: camera },
       make: { graphics: (_config: object, add: boolean): object => graphics(add), image: (): object => chain },
       add: {
-        graphics: (): object => graphics(true),
         image: (): object => chain,
         text: (_x: number, _y: number, _text: string, style?: Style): object => {
           if (style) styles.push(style);
@@ -410,8 +412,8 @@ describe('menu scene density', () => {
       const { scene, nav } = make();
       expect(scenery.graphics.length).toBeGreaterThan(0);
       expect(scenery.graphics.every((g) => !g.added)).toBe(true);
-      expect((scene as unknown as { update?: unknown }).update).toBeUndefined();
       const sheet = scenery.sheets.at(-1);
+      (scene as unknown as { update: (time: number, delta: number) => void }).update(0, 16);
       expect(sheet?.renders).toBe(1);
       nav.dispatch({ type: 'play' });
       render(scene);
@@ -521,5 +523,106 @@ describe('menu scene density', () => {
     const { styles } = create(0.5);
     expect(styles.length).toBeGreaterThan(1);
     expect(styles.every((s) => s.resolution === 2)).toBe(true);
+  });
+
+  describe('switches', () => {
+    const openSettings = (
+      reducedMotion = false,
+    ): { scene: MenuScene; nav: Navigator; saved: unknown[]; tap: (id: string) => void } => {
+      const saved: unknown[] = [];
+      const nav = createNavigator({
+        worlds: [TEST_WORLD],
+        progress: freshProgress(),
+        show: vi.fn(),
+        pickLanguage: vi.fn(),
+        saveProgress: vi.fn(),
+        audio: { sound: true, vibration: true },
+        saveSetting: (patch): void => void saved.push(patch),
+        openLink: vi.fn(),
+        year: () => 2026,
+        purchases: fakePurchases().purchases,
+      });
+      const scene = new MenuScene({ worlds: [TEST_WORLD], nav, reducedMotion: (): boolean => reducedMotion });
+      scenery.graphics.length = 0;
+      create(1, scene);
+      nav.dispatch({ type: 'settings' });
+      render(scene);
+      const { handlePress, handleTap } = scene as unknown as Record<'handlePress' | 'handleTap', (p: object) => void>;
+      const tap = (id: string): void => {
+        const view = menuView(
+          nav.state(),
+          [TEST_WORLD],
+          freshProgress(),
+          { width: 640, height: 360 },
+          NO_INSETS,
+          false,
+          undefined,
+          undefined,
+          nav.audio(),
+        );
+        const rect = view.base.items.find((i) => i.id === id)?.rect;
+        if (!rect) throw new Error(`no ${id}`);
+        const point = { x: rect.x + 4, y: rect.y + rect.height / 2 };
+        handlePress(point);
+        handleTap({ ...point, wasCanceled: false, getDistance: () => 0 });
+      };
+      return { scene, nav, saved, tap };
+    };
+
+    /** Where the knobs stand now, the sound one first; undefined with no switch on screen. */
+    const knobs = (): number[] =>
+      scenery.graphics
+        .filter((g) => g.added)
+        .flatMap((g) => g.calls.filter(([name]) => name === 'fillCircle').map(([, x]) => x as number));
+    const update = (scene: MenuScene, ms: number): void => {
+      (scene as unknown as { update: (time: number, delta: number) => void }).update(0, ms);
+    };
+    const renders = (): number => scenery.sheets.reduce((sum, sheet) => sum + sheet.renders, 0);
+
+    it('slide the knob to the other side over 120 ms, without baking the screen again for it', () => {
+      const { scene, tap } = openSettings();
+      const [on = 0, other] = knobs();
+      tap('sound');
+      expect(knobs()).toEqual([on, other]);
+      const baked = renders();
+      update(scene, 60);
+      expect(knobs()[0]).toBeCloseTo(on - 14, 6);
+      update(scene, 60);
+      update(scene, 60);
+      expect(knobs()).toEqual([on - 28, other]);
+      expect(renders()).toBe(baked);
+    });
+
+    it('turn back from where they are when tapped again, and end as the saved value says', () => {
+      const { scene, nav, saved, tap } = openSettings();
+      const [on = 0] = knobs();
+      tap('sound');
+      update(scene, 60);
+      tap('sound');
+      tap('sound');
+      expect(knobs()[0]).toBeCloseTo(on - 14, 6);
+      update(scene, 500);
+      expect(knobs()[0]).toBe(on - 28);
+      expect(saved.at(-1)).toEqual({ sound: nav.audio()?.sound });
+      expect(nav.audio()?.sound).toBe(false);
+    });
+
+    it('jump there at once when the system asks for reduced motion', () => {
+      const { tap } = openSettings(true);
+      const [on = 0] = knobs();
+      tap('sound');
+      expect(knobs()[0]).toBe(on - 28);
+    });
+
+    it('stand at their value after a resize, and leave with the screen', () => {
+      const { scene, nav, tap } = openSettings();
+      const [on = 0] = knobs();
+      tap('sound');
+      (scene as unknown as { handleResize: () => void }).handleResize();
+      expect(knobs()[0]).toBe(on - 28);
+      nav.dispatch({ type: 'back' });
+      render(scene);
+      expect(knobs()).toEqual([]);
+    });
   });
 });

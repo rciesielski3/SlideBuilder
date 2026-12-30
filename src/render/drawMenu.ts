@@ -4,7 +4,7 @@ import { drawIcon } from './drawHud';
 import { PALETTE, UI } from './theme';
 import { drawDialog } from './ui/dialog';
 import { drawFace, faceColour } from './ui/face';
-import { FRAME } from './ui/items';
+import { FRAME, pressShift } from './ui/items';
 import {
   drawBack,
   drawBar,
@@ -18,6 +18,7 @@ import {
   drawWornBadge,
 } from './ui/marks';
 import type { IconSpec, ItemLook, MenuItem, MenuLayer } from './ui/types';
+import { mix } from './utils/colour';
 import { dashedOutline } from './utils/dashes';
 import { PAGER, type Rect } from './utils/layout';
 import { APP_ICON_SIZE } from './utils/settingsLayout';
@@ -86,15 +87,16 @@ const drawClose = (gfx: Gfx, { x, y }: Point): void => {
   gfx.lineBetween(x - reach, y - reach, x + reach, y + reach).lineBetween(x + reach, y - reach, x - reach, y + reach);
 };
 
-const drawSwitch = (gfx: Gfx, { x, y }: Point, on: boolean): void => {
+/** `position` runs from 0, off, to 1, on, with the knob and the colour of the track between. */
+export const drawSwitch = (gfx: Gfx, { x, y }: Point, position: number): void => {
   const { track, knob, stroke } = UI.row;
   gfx
-    .fillStyle(on ? PALETTE.go : PALETTE.undo, 1)
+    .fillStyle(mix(PALETTE.undo, PALETTE.go, position), 1)
     .fillRoundedRect(x - track.width / 2, y - track.height / 2, track.width, track.height, track.height / 2);
   gfx
     .lineStyle(stroke, PALETTE.ink, 1)
     .strokeRoundedRect(x - track.width / 2, y - track.height / 2, track.width, track.height, track.height / 2);
-  const centre = x + (on ? 1 : -1) * (track.width / 2 - track.height / 2);
+  const centre = x + (2 * position - 1) * (track.width / 2 - track.height / 2);
   gfx.fillStyle(PALETTE.surface, 1).fillCircle(centre, y, knob);
   gfx.strokeCircle(centre, y, knob);
 };
@@ -125,7 +127,7 @@ const drawMenuIcon = (gfx: Gfx, icon: IconSpec): void => {
       drawChevron(gfx, icon.at);
       return;
     case 'switch':
-      drawSwitch(gfx, icon.at, icon.on);
+      drawSwitch(gfx, icon.at, icon.on ? 1 : 0);
       return;
     case 'back':
       drawBack(gfx, icon.at);
@@ -266,7 +268,7 @@ export const drawPreviewFrame = (gfx: Gfx, { x, y, width, height }: Rect, colour
 /** Everything that lies on top of the previews: their frames, the bars and every icon. */
 export const drawOverlay = (gfx: Gfx, layer: MenuLayer, pressedId: string | undefined): void => {
   for (const item of layer.items) {
-    const shift = isPressed(item, pressedId) ? UI.press.shift : 0;
+    const shift = pressShift(item, pressedId);
     const muted = item.look === 'locked' || item.look === 'soon';
     if (item.preview) {
       const { rect } = item.preview;
@@ -278,7 +280,10 @@ export const drawOverlay = (gfx: Gfx, layer: MenuLayer, pressedId: string | unde
       gfx.lineStyle(line, PALETTE.ink, 1).strokeRoundedRect(x, y, width, height, (radius * width) / APP_ICON_SIZE);
     }
     if (item.bar) drawMenuBar(gfx, { ...item.bar, rect: { ...item.bar.rect, y: item.bar.rect.y + shift } }, muted);
-    for (const icon of item.icons) drawMenuIcon(gfx, { ...icon, at: { x: icon.at.x, y: icon.at.y + shift } });
+    for (const icon of item.icons) {
+      // the switches of the rows move, so the scene draws them live and they stay out of the baked picture
+      if (icon.kind !== 'switch') drawMenuIcon(gfx, { ...icon, at: { x: icon.at.x, y: icon.at.y + shift } });
+    }
   }
   for (const icon of layer.icons) drawMenuIcon(gfx, icon);
 };

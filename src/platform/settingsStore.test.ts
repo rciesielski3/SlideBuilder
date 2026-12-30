@@ -137,6 +137,23 @@ describe('settings store', () => {
     expect(await store.load()).toEqual({ sound: false, vibration: false });
   });
 
+  it('ends with the last of several quick changes of one switch, however long each write takes', async () => {
+    const preferences = fakePreferences();
+    const delays = [15, 1, 1];
+    const slow: PreferencesLike = {
+      get: (options) => preferences.get(options),
+      set: async (options): Promise<void> => {
+        await new Promise((resolve) => setTimeout(resolve, delays.shift() ?? 0));
+        return preferences.set(options);
+      },
+    };
+    const store = createSettingsStore(slow);
+    void store.save({ sound: false });
+    void store.save({ sound: true });
+    await store.save({ sound: false });
+    expect((await store.load()).sound).toBe(false);
+  });
+
   it('keeps a quick language change and a setting change together', async () => {
     const preferences = slowPreferences();
     const store = createSettingsStore(preferences);

@@ -17,6 +17,8 @@ import { PageSwipe } from '../pageSwipe';
 import { pageText } from '../pageText';
 import { Rider } from '../rider';
 import { Sheet } from '../sheet';
+import { Switches } from '../switches';
+import { pressShift } from '../ui/items';
 import { TextPage } from '../textPage';
 import { dpSize, ratioOf, toDp } from '../utils/density';
 import { css, PALETTE, TEXT_SIZE, textStyle, UI } from '../theme';
@@ -36,7 +38,7 @@ import { showcaseView, type Size } from '../utils/view';
 
 // the backdrop and the rider sit below 0
 // the fixed layer lies over the labels of the sliding pages, which then pass under the colours instead of over them
-const DEPTH = { sheet: 0, page: 0.5, text: 1, fixed: 1.5, dialog: 2, dialogText: 3 } as const;
+const DEPTH = { sheet: 0, switches: 0.25, page: 0.5, text: 1, fixed: 1.5, dialog: 2, dialogText: 3 } as const;
 // how far the outlines of the cards reach outside their rows
 const PAGE_BLEED = 4;
 const APP_ICON = 'app-icon';
@@ -98,6 +100,7 @@ export class MenuScene extends Phaser.Scene {
   private textPage: TextPage | undefined;
   private backdrop: Backdrop | undefined;
   private rider: Rider | undefined;
+  private switches: Switches | undefined;
   private hint: Phaser.GameObjects.Text | undefined;
   private hintTimer: Phaser.Time.TimerEvent | undefined;
   private pressed: string | undefined;
@@ -126,11 +129,15 @@ export class MenuScene extends Phaser.Scene {
     rest: (step): void => {
       this.restPage(step);
     },
-    reducedMotion: (): boolean => (this.deps.reducedMotion ?? prefersReducedMotion)(),
+    reducedMotion: (): boolean => this.reducedMotion,
   });
 
   constructor(private readonly deps: MenuDeps) {
     super('menu');
+  }
+
+  private get reducedMotion(): boolean {
+    return (this.deps.reducedMotion ?? prefersReducedMotion)();
   }
 
   preload(): void {
@@ -164,6 +171,7 @@ export class MenuScene extends Phaser.Scene {
       pool: [],
       layer: undefined,
     }));
+    this.switches = new Switches(() => this.make.graphics({}, true).setDepth(DEPTH.switches));
     this.dialogGfx = this.make.graphics({}, false);
     this.dialogSheet = new Sheet(this, 'dialog', DEPTH.dialog);
     this.hint = this.add
@@ -209,6 +217,8 @@ export class MenuScene extends Phaser.Scene {
       this.rider = undefined;
       for (const image of [...this.previews.values(), ...this.pictures.values()]) image.destroy();
       for (const key of [...this.baked, ...this.bakedPictures]) this.textures.remove(key);
+      this.switches?.destroy();
+      this.switches = undefined;
       this.gfx?.destroy();
       this.overlay?.destroy();
       this.sheet?.destroy();
@@ -226,6 +236,10 @@ export class MenuScene extends Phaser.Scene {
       this.bakedPictures.clear();
     });
     this.handleResize();
+  }
+
+  override update(_time: number, deltaMs: number): void {
+    this.switches?.update(deltaMs);
   }
 
   handleBack(): boolean {
@@ -354,7 +368,7 @@ export class MenuScene extends Phaser.Scene {
         );
         this.baked.add(key);
       }
-      const shift = item.id === pressed && item.event !== undefined ? UI.press.shift : 0;
+      const shift = pressShift(item, pressed);
       const image = this.previews.get(item.id) ?? this.make.image({ key }, false).setOrigin(0, 0);
       this.previews.set(item.id, image);
       image
@@ -387,7 +401,7 @@ export class MenuScene extends Phaser.Scene {
         this.bakedPictures.add(key);
       }
       keys.add(key);
-      const shift = item.id === pressed && item.event !== undefined ? UI.press.shift : 0;
+      const shift = pressShift(item, pressed);
       const image = this.pictures.get(item.id) ?? this.make.image({ key }, false).setOrigin(0, 0);
       this.pictures.set(item.id, image);
       used.add(item.id);
@@ -594,6 +608,7 @@ export class MenuScene extends Phaser.Scene {
       this.bakeLayer(this.sheet, view.base, this.pressed, this.imagesOf(view.base.items));
       this.placeTexts(layerTexts(view.base, this.pressed), this.pool, DEPTH.text);
     }
+    this.switches?.show(view.base.items, this.reducedMotion);
     this.drawDialog(view.dialog, screen, this.imagesOf(view.dialog?.items ?? []));
     this.showTextPage(view.page);
     this.hint?.setPosition(screen.width / 2, screen.height - this.safeArea.bottom - HINT_Y_FROM_BOTTOM);
@@ -690,6 +705,7 @@ export class MenuScene extends Phaser.Scene {
   private readonly handleResize = (): void => {
     this.cancelMotion();
     this.safeArea = readSafeArea();
+    this.switches?.forget();
     this.render();
   };
 }
