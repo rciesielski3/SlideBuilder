@@ -436,7 +436,6 @@ export class RideEffects {
       CUE_TILT_DEG,
       area,
     );
-    // hugging the face on its side, and level with it
     const wanted = beside ? (side < 0 ? area.right - width / 2 : area.left + width / 2) : this.sx(at.x);
     const level = beside ? (beside.top + beside.bottom) / 2 : headTop - height / 2;
     const end = {
