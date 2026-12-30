@@ -1503,7 +1503,9 @@ describe('RideScene sounds', () => {
 
   it('plays nothing on its own when no sound port is given', () => {
     const scene = start();
-    expect(() => { tap(scene, 'straight', 'ride'); }).not.toThrow();
+    expect(() => {
+      tap(scene, 'straight', 'ride');
+    }).not.toThrow();
   });
 });
 
