@@ -6,6 +6,10 @@ import type { Rect } from '../utils/layout';
 import type { MenuEvent } from '../utils/menuFlow';
 import type { IconSpec, MenuItem, TextSpec } from './types';
 
+/** How far a pressed item sinks; a row with a switch stays put, only its knob moves. */
+export const pressShift = ({ id, event, icons }: MenuItem, pressedId: string | undefined): number =>
+  id === pressedId && event !== undefined && !icons.some(({ kind }) => kind === 'switch') ? UI.press.shift : 0;
+
 const TEXT_INSET = 12;
 const TEXT_SLACK = 5;
 export const LINE_HEIGHT = 1.35;

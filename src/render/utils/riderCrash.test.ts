@@ -136,7 +136,9 @@ describe('the head in a crash', () => {
         expect(replayed, id).toEqual(
           figureAt(input, { phase: 'crash', pose: frame.pose }, ride.time + frame.t, 0, SCALE),
         );
-        const unsmoothed = ragdollParts(crash, { ...frame.pose }, frame.t, shownFirst, SCALE);
+        // on the crash itself, another last pose would plan its arms anew at every step
+        const alone = { ...crash, frames: crash.frames.slice(0, 1) };
+        const unsmoothed = ragdollParts(alone, { ...frame.pose }, frame.t, shownFirst, SCALE);
         if (replayed.kind !== 'ragdoll') throw new Error('not a ragdoll');
         if (Math.abs(bendOf(replayed.parts) - bendOf(unsmoothed)) > RAD) smoothed++;
       }

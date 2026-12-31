@@ -35,6 +35,9 @@ import {
   type Figure,
   type Parts,
   type RideFigure,
+  faceOn,
+  HELMET_TOP,
+  STANDING_HEAD_SCALE,
 } from './riderPose';
 import { paintedSpots, type Spot } from '../lookArt/recordingContext';
 import { riderArt, RIDER_ART } from '../riderArt';
@@ -114,6 +117,53 @@ const partsOf = (figure: Figure): Parts => {
 
 const largestJump = (a: Parts, b: Parts): number =>
   Math.max(...DRAW_ORDER.map((n) => Math.hypot(a[n].x - b[n].x, a[n].y - b[n].y)));
+
+describe('faceOn', () => {
+  const onScreen = {
+    scale: 40,
+    toScreen: ({ x, y }: { x: number; y: number }): { x: number; y: number } => ({ x: 100 + x * 40, y: 300 - y * 40 }),
+  };
+  const radius = riderRadius(40);
+
+  it('takes in the head and both raised hands of the standing rider', () => {
+    const face = faceOn({ kind: 'standing', at: { x: 2, y: 1 } }, onScreen, HELMET_TOP);
+    const unit = STANDING_UNIT * radius;
+    expect(face.left).toBeLessThanOrEqual(180 - 137 * unit);
+    expect(face.right).toBeGreaterThanOrEqual(180 + 137 * unit);
+    expect(face.top).toBeLessThanOrEqual(260 - 352 * unit - HELMET_TOP * STANDING_HEAD_SCALE * radius);
+    expect(face.bottom).toBeGreaterThan(260 - 352 * unit);
+    expect(face.bottom).toBeLessThan(260);
+  });
+
+  it('takes in the drawn hands of the standing rider, not only their middles', () => {
+    const face = faceOn({ kind: 'standing', at: { x: 2, y: 1 } }, onScreen, HELMET_TOP);
+    const spots = paintedSpots(riderArt(DEFAULT_LOOK).standing.paint);
+    const widest = Math.max(...spots.map(({ x, r }) => Math.abs(x) + r));
+    expect(face.right - 180).toBeGreaterThanOrEqual(widest * STANDING_UNIT * radius);
+  });
+
+  it('grows with the head of a rider rising from the landing', () => {
+    const head = { x: 2, y: 1, angle: 0 };
+    const parts = { torso: head, leg: head, arm: head, arm2: head, head };
+    const rising = { share: 1, lift: 0, headScale: 2 } as unknown as NonNullable<
+      Extract<Figure, { kind: 'seated' }>['landing']
+    >;
+    const face = faceOn({ kind: 'seated', parts, landing: rising }, onScreen, HELMET_TOP);
+    expect(face.right - face.left).toBeCloseTo(4 * HELMET_TOP * radius);
+  });
+
+  it('is around the drawn head of a sitting rider, up to the top of a taller hat', () => {
+    const head = { x: 2, y: 1, angle: 0 };
+    const parts = { torso: head, leg: head, arm: head, arm2: head, head };
+    const face = faceOn({ kind: 'ragdoll', parts }, onScreen, 0.3);
+    expect(face).toEqual({
+      left: 180 - HELMET_TOP * radius,
+      right: 180 + HELMET_TOP * radius,
+      top: 260 - 0.3 * radius,
+      bottom: 260 + HELMET_TOP * radius,
+    });
+  });
+});
 
 describe('riderRadius', () => {
   it('draws the rider 1.6 times the world scale, never under 42 dp per metre', () => {
@@ -315,7 +365,8 @@ describe('figureAt', () => {
     const from = seatedParts(startNode(), DECK_SPRINGS, SCALE);
     const parts = ragdollParts(crash, pose, Number.POSITIVE_INFINITY, from, SCALE);
     const f = riderRadius(SCALE) / SCALE;
-    for (const name of ['head', 'arm', 'leg'] as const) {
+    // the arms are not among them: they hang from the drawn shoulder
+    for (const name of ['head', 'leg'] as const) {
       expect(parts[name].x - parts.torso.x).toBeCloseTo((pose[name].x - pose.torso.x) * f, 9);
       expect(parts[name].y - parts.torso.y).toBeCloseTo((pose[name].y - pose.torso.y) * f, 9);
     }
@@ -417,13 +468,13 @@ const simulated = (): readonly Simulated[] => {
 const PARTS = DRAW_ORDER.filter((name) => name !== 'head');
 
 /** How high the lowest painted spot of the body is, from the drawings themselves. */
-const lowestOf = (): ((parts: Parts, scale: number) => number) => {
+const lowestOf = (): ((parts: Parts, scale: number, names?: typeof PARTS) => number) => {
   const spots = new Map(PARTS.map((name) => [name, paintedSpots(RIDER_ART[name].paint)] as const));
   const height = ({ x, y, r }: Spot, angle: number): number =>
     (x * Math.sin(angle) - y * Math.cos(angle) - r) * STANDING_UNIT;
-  return (parts, scale) =>
+  return (parts, scale, names = PARTS) =>
     Math.min(
-      ...PARTS.flatMap((name) =>
+      ...names.flatMap((name) =>
         (spots.get(name) ?? []).map((spot) => parts[name].y + height(spot, parts[name].angle) * f(scale)),
       ),
     );
@@ -480,7 +531,10 @@ describe('the ground under the rider', () => {
         const at = (input: RideFigure, elapsed: number, held = 0): void => {
           const figure = figureAt(input, playbackAt(ride, input.crash, elapsed), elapsed, held, scale);
           if (figure.kind === 'standing') return;
-          expect(lowest(figure.parts, scale), `${kind} at ${String(elapsed)}`).toBeGreaterThanOrEqual(groundY - 1e-9);
+          // an arm in a crash may dip for a moment to get to its other side; riderArms.test.ts bounds that
+          const names = figure.kind === 'ragdoll' ? PARTS.filter((name) => !name.startsWith('arm')) : PARTS;
+          const low = lowest(figure.parts, scale, names);
+          expect(low, `${kind} at ${String(elapsed)}`).toBeGreaterThanOrEqual(groundY - 1e-9);
         };
         for (let t = 0; t < ride.time + (crash?.crashEnd ?? 0.5) + 0.5; t += STEP) at(withCrash, t);
         for (let held = 0; held < 1; held += STEP) at(waiting, ride.time, held);

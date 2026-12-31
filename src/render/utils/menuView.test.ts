@@ -123,6 +123,22 @@ describe('world map view', () => {
     expect(target.rect).toEqual(hitItem({ base }, { x: target.rect.x + 1, y: target.rect.y + 1 })?.rect);
   });
 
+  it('leaves the texts of a pressed switch row where they are', () => {
+    const { base } = menuView(
+      { screen: 'settings', confirmingReset: false },
+      worlds,
+      freshProgress(),
+      screen,
+      safe,
+      false,
+      undefined,
+      undefined,
+      { sound: true, vibration: true },
+    );
+    for (const id of ['sound', 'vibration']) expect(layerTexts(base, id)).toEqual(layerTexts(base));
+    expect(layerTexts(base, 'about')).not.toEqual(layerTexts(base));
+  });
+
   it('shows only the soon card when no world exists yet', () => {
     expect(items({ screen: 'worldMap', page: 0 }, freshProgress(), []).map((i) => i.id)).toEqual([
       'back',

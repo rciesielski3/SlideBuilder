@@ -18,6 +18,9 @@ import {
   puffAt,
   rnd,
   sampleAt,
+  tiltedFit,
+  cueSide,
+  CUE_MIN_SHARE,
   SPEED_LINE,
   SPEED_LINES_FULL_SPEED,
   SPEED_LINES_MIN_SPEED,
@@ -292,5 +295,36 @@ describe('speed streaks', () => {
     expect(sampleAt(samples, 0.2)?.t).toBe(0.2);
     expect(sampleAt(samples, 9)?.t).toBe(0.3);
     expect(sampleAt([], 1)).toBeUndefined();
+  });
+});
+
+describe('tiltedFit', () => {
+  it('leaves nothing, and never a mirrored word, in an area with no room', () => {
+    expect(tiltedFit(100, 40, -5, { left: 60, top: 0, right: 40, bottom: 300 })).toEqual({
+      share: 0,
+      width: 0,
+      height: 0,
+    });
+  });
+});
+
+describe('cueSide with little room beside the head', () => {
+  const area = { left: 0, top: 0, right: 640, bottom: 360 };
+  // the head is at the top of the area, so no word fits above it
+  const face = (left: number): typeof area => ({ left, top: 0, right: left + 40, bottom: 40 });
+  const room = 100 * CUE_MIN_SHARE;
+
+  it('keeps the word above when neither side has room for its smallest size', () => {
+    expect(cueSide(1000, 40, 0, 320, 0, face(300), area)).toBe(0);
+  });
+
+  it.each([
+    [1, room - 1 + 6, 1],
+    [-1, 640 - 40 - 6 - room + 1, -1],
+  ] as const)('does not leave the roomy side for one too tight, the side %i taken', (taken, left, roomy) => {
+    expect(cueSide(100, 40, 0, left, 0, face(left), area, taken)).toBe(roomy);
+  });
+  it('keeps a word beside the head at a third of its size', () => {
+    expect(cueSide(100, 40, 0, 320, 0, { left: 29, top: 0, right: 599, bottom: 40 }, area)).toBe(1);
   });
 });

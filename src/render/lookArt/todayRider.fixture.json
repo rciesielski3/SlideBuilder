@@ -4,9 +4,15 @@
     "ops": [
       ["stroke", "M0 -48 V-20", "stroke #1b2a4a 58 round round"],
       ["stroke", "M0 -16 V48", "stroke #1b2a4a 42 round round"],
+      ["fill", "M -9 40 Q -14 47 -14 57 Q -13 69 0 70 Q 11 69 13 59 Q 19 57 18 50 Q 17 43 8 40 Z", "fill #1b2a4a a1"],
+      [
+        "stroke",
+        "M -9 40 Q -14 47 -14 57 Q -13 69 0 70 Q 11 69 13 59 Q 19 57 18 50 Q 17 43 8 40 Z",
+        "stroke #1b2a4a 20 round round"
+      ],
       ["stroke", "M0 -16 V48", "stroke #ffc59b 22 round round"],
-      ["fill", "E0,56,20,20,0,0,6.283185307179586", "fill #ffc59b a1"],
-      ["stroke", "E0,56,20,20,0,0,6.283185307179586", "stroke #1b2a4a 9 round round"],
+      ["fill", "M -9 40 Q -14 47 -14 57 Q -13 69 0 70 Q 11 69 13 59 Q 19 57 18 50 Q 17 43 8 40 Z", "fill #ffc59b a1"],
+      ["stroke", "M 13 59 Q 8 56 9 50", "stroke #1b2a4a 4 round round"],
       ["stroke", "M0 -48 V-20", "stroke #e08a00 37 round round"]
     ]
   },
@@ -49,9 +55,15 @@
     "ops": [
       ["stroke", "M0 -48 V-20", "stroke #1b2a4a 58 round round"],
       ["stroke", "M0 -16 V48", "stroke #1b2a4a 42 round round"],
+      ["fill", "M -9 40 Q -14 47 -14 57 Q -13 69 0 70 Q 11 69 13 59 Q 19 57 18 50 Q 17 43 8 40 Z", "fill #1b2a4a a1"],
+      [
+        "stroke",
+        "M -9 40 Q -14 47 -14 57 Q -13 69 0 70 Q 11 69 13 59 Q 19 57 18 50 Q 17 43 8 40 Z",
+        "stroke #1b2a4a 20 round round"
+      ],
       ["stroke", "M0 -16 V48", "stroke #ffc59b 22 round round"],
-      ["fill", "E0,56,20,20,0,0,6.283185307179586", "fill #ffc59b a1"],
-      ["stroke", "E0,56,20,20,0,0,6.283185307179586", "stroke #1b2a4a 9 round round"],
+      ["fill", "M -9 40 Q -14 47 -14 57 Q -13 69 0 70 Q 11 69 13 59 Q 19 57 18 50 Q 17 43 8 40 Z", "fill #ffc59b a1"],
+      ["stroke", "M 13 59 Q 8 56 9 50", "stroke #1b2a4a 4 round round"],
       ["stroke", "M0 -48 V-20", "stroke #e08a00 37 round round"]
     ]
   },
@@ -130,15 +142,43 @@
       ["stroke", "M0 352 q0 -30 32 -30 h10 q32 4 32 30 Z", "stroke #1b2a4a 10 round round"],
       ["stroke", "M-56 122 Q-88 115 -107.5 93", "stroke #1b2a4a 58 round round"],
       ["stroke", "M-107.5 93 Q-127 71 -134 34", "stroke #1b2a4a 42 round round"],
+      [
+        "fill",
+        "M -134.76 30.22 Q -142.94 27.55 -148.87 19.5 Q -155.18 9.24 -145.3 0.73 Q -135.85 -4.99 -128.31 1.88 Q -122.29 -0.07 -118.95 6.16 Q -115.6 12.39 -121.07 20.14 Z",
+        "fill #1b2a4a a1"
+      ],
+      [
+        "stroke",
+        "M -134.76 30.22 Q -142.94 27.55 -148.87 19.5 Q -155.18 9.24 -145.3 0.73 Q -135.85 -4.99 -128.31 1.88 Q -122.29 -0.07 -118.95 6.16 Q -115.6 12.39 -121.07 20.14 Z",
+        "stroke #1b2a4a 20 round round"
+      ],
       ["stroke", "M-107.5 93 Q-127 71 -134 34", "stroke #ffc59b 22 round round"],
-      ["fill", "E-137,12,20,20,0,0,6.283185307179586", "fill #ffc59b a1"],
-      ["stroke", "E-137,12,20,20,0,0,6.283185307179586", "stroke #1b2a4a 9 round round"],
+      [
+        "fill",
+        "M -134.76 30.22 Q -142.94 27.55 -148.87 19.5 Q -155.18 9.24 -145.3 0.73 Q -135.85 -4.99 -128.31 1.88 Q -122.29 -0.07 -118.95 6.16 Q -115.6 12.39 -121.07 20.14 Z",
+        "fill #ffc59b a1"
+      ],
+      ["stroke", "M -128.31 1.88 Q -130.56 7.26 -126.2 11.49", "stroke #1b2a4a 4 round round"],
       ["stroke", "M-56 122 Q-88 115 -107.5 93", "stroke #e08a00 37 round round"],
       ["stroke", "M56 122 Q88 115 107.5 93", "stroke #1b2a4a 58 round round"],
       ["stroke", "M107.5 93 Q127 71 134 34", "stroke #1b2a4a 42 round round"],
+      [
+        "fill",
+        "M 134.76 30.22 Q 142.94 27.55 148.87 19.5 Q 155.18 9.24 145.3 0.73 Q 135.85 -4.99 128.31 1.88 Q 122.29 -0.07 118.95 6.16 Q 115.6 12.39 121.07 20.14 Z",
+        "fill #1b2a4a a1"
+      ],
+      [
+        "stroke",
+        "M 134.76 30.22 Q 142.94 27.55 148.87 19.5 Q 155.18 9.24 145.3 0.73 Q 135.85 -4.99 128.31 1.88 Q 122.29 -0.07 118.95 6.16 Q 115.6 12.39 121.07 20.14 Z",
+        "stroke #1b2a4a 20 round round"
+      ],
       ["stroke", "M107.5 93 Q127 71 134 34", "stroke #ffc59b 22 round round"],
-      ["fill", "E137,12,20,20,0,0,6.283185307179586", "fill #ffc59b a1"],
-      ["stroke", "E137,12,20,20,0,0,6.283185307179586", "stroke #1b2a4a 9 round round"],
+      [
+        "fill",
+        "M 134.76 30.22 Q 142.94 27.55 148.87 19.5 Q 155.18 9.24 145.3 0.73 Q 135.85 -4.99 128.31 1.88 Q 122.29 -0.07 118.95 6.16 Q 115.6 12.39 121.07 20.14 Z",
+        "fill #ffc59b a1"
+      ],
+      ["stroke", "M 128.31 1.88 Q 130.56 7.26 126.2 11.49", "stroke #1b2a4a 4 round round"],
       ["stroke", "M56 122 Q88 115 107.5 93", "stroke #e08a00 37 round round"],
       ["fill", "M-52 96 H52 Q76 100 74 140 L68 246 H-68 L-74 140 Q-76 100 -52 96 Z", "fill #ffd23f a1"],
       ["stroke", "M-52 96 H52 Q76 100 74 140 L68 246 H-68 L-74 140 Q-76 100 -52 96 Z", "stroke #1b2a4a 13 round round"],

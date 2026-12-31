@@ -6,6 +6,7 @@ import { ratioOf } from './utils/density';
 import { textureSize } from './utils/planes';
 import {
   DRAW_ORDER,
+  farArmMirrored,
   riderRadius,
   STANDING_HEAD_SCALE,
   type Circle,
@@ -84,6 +85,7 @@ export class Rider {
       image.setPosition(at.x, at.y).setRotation(-pose.angle).setScale(size);
     };
     for (const name of DRAW_ORDER) place(parts[name], figure.parts[name], name === 'head' ? headScale : scale);
+    parts.arm2.setFlipX(farArmMirrored(figure.parts));
     if (hair) place(hair, figure.parts.head, headScale);
     if (landing) place(farLeg, landing.farLeg, scale);
     // a rider getting to their feet is off the slide, so its end must not be drawn over them

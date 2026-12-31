@@ -23,6 +23,7 @@ import {
   giftExtent,
   LINE_HEIGHT,
   LOCK_REACH,
+  pressShift,
   MARK_GAP,
   rowBox,
   starExtent,
@@ -461,11 +462,12 @@ export const menuView = (
 
 export const layerTexts = (layer: MenuLayer, pressedId?: string): readonly TextSpec[] => [
   ...layer.texts,
-  ...layer.items.flatMap((item) =>
-    item.id === pressedId && item.event !== undefined
-      ? item.texts.map((spec) => ({ ...spec, at: { x: spec.at.x, y: spec.at.y + UI.press.shift } }))
-      : item.texts,
-  ),
+  ...layer.items.flatMap((item) => {
+    const shift = pressShift(item, pressedId);
+    return shift === 0
+      ? item.texts
+      : item.texts.map((spec) => ({ ...spec, at: { x: spec.at.x, y: spec.at.y + shift } }));
+  }),
 ];
 
 export const layerIcons = (layer: MenuLayer): readonly IconSpec[] => [

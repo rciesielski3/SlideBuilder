@@ -13,8 +13,9 @@ import { themeOf } from '../../content/themes';
 import { WORLDS } from '../../content/worlds';
 import { STRINGS } from '../strings';
 import { TEST_WORLD, testSession } from '../testFixtures';
-import { hudLayout, rewardLayout, type Button, type Rect } from '../utils/layout';
-import { DRAW_ORDER, type Figure, type Parts } from '../utils/riderPose';
+import { goalPills, hudLayout, pillsBounds, rewardLayout, type Button, type Rect } from '../utils/layout';
+import type { Bounds } from '../utils/rideEffects';
+import { DRAW_ORDER, faceOn, type Figure, type Parts } from '../utils/riderPose';
 import { TAP_SLOP_PX } from '../utils/tap';
 import { INTRO_S, type ViewTransform } from '../utils/view';
 import { runRagdollTask, type RagdollWorkerRequest, type RagdollWorkerResponse } from '../workers/ragdollTask';
@@ -51,6 +52,7 @@ vi.mock('../../core', async (importOriginal) => {
 });
 
 const insets = vi.hoisted(() => ({ top: 0, right: 0, bottom: 0, left: 0 }));
+const HAT_TOP = vi.hoisted(() => 0.9);
 const riders = vi.hoisted(
   () =>
     [] as {
@@ -86,6 +88,7 @@ vi.mock('../rider', () => ({
     draw = vi.fn();
     destroy = vi.fn();
     look: unknown;
+    deckHeadTop = HAT_TOP;
     setLook = vi.fn((look: unknown) => {
       this.look = look;
     });
@@ -148,7 +151,10 @@ vi.mock('../backdrop', () => ({
   },
 }));
 const effects = vi.hoisted(() => ({
-  frames: [] as ({ ride: { time: number }; crash?: unknown; clock: number; reducedMotion: boolean } | undefined)[],
+  frames: [] as (
+    | { ride: { time: number }; crash?: unknown; clock: number; reducedMotion: boolean; bounds?: Bounds; face?: Bounds }
+    | undefined
+  )[],
   destroyed: 0,
 }));
 vi.mock('../rideEffects', () => ({
@@ -602,6 +608,14 @@ describe('RideScene', () => {
       expect(replayed).toBe(true);
     });
 
+    it('keeps the effect words under the line of the goal pills while the pills are hidden', async () => {
+      const { scene } = await fall();
+      const riding = lastFrame()?.bounds;
+      for (let i = 0; i < 400 && !bars()?.visible; i += 1) scene.update(0, 50);
+      expect(bars()?.visible).toBe(true);
+      expect(lastFrame()?.bounds).toEqual(riding);
+    });
+
     it('plays the replay for the window over the speed, drops the speedometer and keeps the skip chip', async () => {
       const { scene } = await fall();
       const step = 0.05;
@@ -983,10 +997,32 @@ describe('RideScene', () => {
     expect(lastFrame()?.clock).toBeLessThan(0.1);
   });
 
+  it('tells the effects where the head of the rider is drawn, under the hat worn', () => {
+    const scene = start();
+    tap(scene, 'straight', 'ride');
+    scene.update(0, 500);
+    const [figure, view] = riders.at(-1)?.draw.mock.lastCall as [Figure, ViewTransform];
+    expect(lastFrame()?.face).toEqual(faceOn(figure, view, HAT_TOP));
+  });
+
   it.each([true, false])('tells the effects when reduced motion is %s', (reduced) => {
     const scene = start({ reducedMotion: () => reduced });
     tap(scene, 'straight', 'ride');
     expect(lastFrame()?.reducedMotion).toBe(reduced);
+  });
+
+  it('keeps the effect words below the goal pills and inside the notches', () => {
+    Object.assign(insets, { top: 6, right: 44, bottom: 0, left: 44 });
+    const scene = start({}, { width: 568, height: 320 });
+    tap(scene, 'straight', 'ride');
+    const bounds = lastFrame()?.bounds;
+    const goals = hudLayout({ width: 568, height: 320 }, { top: 8, right: 44, bottom: 8, left: 44 }, [
+      'straight',
+    ]).rideGoals;
+    const pills = pillsBounds(goalPills(goals, [{ goal: { type: 'finish' }, chip: '' }]));
+    expect(bounds?.top).toBeGreaterThan((pills?.y ?? Infinity) + (pills?.height ?? 0));
+    expect(bounds).toMatchObject({ left: 44, right: 524 });
+    Object.assign(insets, { top: 0, right: 0, bottom: 0, left: 0 });
   });
 
   it('releases the effects with the scene', () => {

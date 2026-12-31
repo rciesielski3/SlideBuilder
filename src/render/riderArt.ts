@@ -4,13 +4,16 @@ import { DEFAULT_LOOK, type Look, type Point } from '../core';
 import { HAIR_COLOURS } from '../content/skins';
 import { HATS } from './lookArt/hats';
 import { HAIRDOS } from './lookArt/hair';
+import type { HandAt } from './lookArt/hand';
 import { oval, outlined, paintShape, pill, reach, roundEnds, shape } from './lookArt/paint';
-import { relaxedArm, TOPS, type Top } from './lookArt/tops';
+import { bareEnd, relaxedArm, TOPS, type Top } from './lookArt/tops';
 import {
   DRAW_ORDER,
   HEAD_UNIT,
+  farArmMirrored,
   HELMET_TOP,
   PART_BOUNDS,
+  RAISED_ARM_ANGLE,
   STANDING_UNIT,
   type Bounds,
   type Circle,
@@ -87,16 +90,13 @@ const sideLegs = (ctx: CanvasRenderingContext2D): void => {
   sideLeg(ctx, 0, 0);
 };
 
-const bareForearm = (ctx: CanvasRenderingContext2D, d: string): void => {
-  shape(ctx, d, { stroke: PALETTE.ink, width: 42 });
-  shape(ctx, d, { stroke: PALETTE.head, width: 22 });
-};
+// the hanging arm of the ride, turned as a whole with its part; the thumb is at the front, or on top of a reaching arm
+const SIDE_HAND: HandAt = { x: 0, y: 56, turn: 0, thumb: 1 };
 
 const sideArm = (ctx: CanvasRenderingContext2D, { short, sleeve }: Top): void => {
   roundEnds(ctx);
   shape(ctx, short === true ? 'M0 -48 V-20' : 'M0 -48 V34', { stroke: PALETTE.ink, width: 58 });
-  if (short === true) bareForearm(ctx, 'M0 -16 V48');
-  oval(ctx, 0, 56, 20, 20, outlined(PALETTE.head, 9));
+  bareEnd(ctx, short === true ? 'M0 -16 V48' : undefined, SIDE_HAND);
   shape(ctx, short === true ? 'M0 -48 V-20' : 'M0 -48 V24', { stroke: sleeve, width: 37 });
 };
 
@@ -118,8 +118,15 @@ const raisedArm = (ctx: CanvasRenderingContext2D, side: number, { short, sleeve 
   const upper = `M${at(56)} 122 Q${at(88)} 115 ${at(107.5)} 93`;
   const limb = short === true ? upper : whole;
   shape(ctx, limb, { stroke: PALETTE.ink, width: 58 });
-  if (short === true) bareForearm(ctx, `M${at(107.5)} 93 Q${at(127)} 71 ${at(134)} 34`);
-  oval(ctx, 137 * side, 12, 20, 20, outlined(PALETTE.head, 9));
+  const forearm = `M${at(107.5)} 93 Q${at(127)} 71 ${at(134)} 34`;
+  // turned as the side arm ends a landing and not along the sleeve, so that the hand does not snap; thumbs inward
+  const thumb = side < 0 ? -1 : 1;
+  bareEnd(ctx, short === true ? forearm : undefined, {
+    x: 137 * side,
+    y: 12,
+    turn: -thumb * RAISED_ARM_ANGLE,
+    thumb,
+  });
   shape(ctx, limb, { stroke: sleeve, width: 37 });
 };
 
@@ -361,7 +368,8 @@ export const paintFigure = (
     ctx.save();
     ctx.translate(at.x, at.y);
     ctx.rotate(-pose.angle);
-    ctx.scale(art.unit * radius, art.unit * radius);
+    const mirrored = pose === parts.arm2 && farArmMirrored(parts);
+    ctx.scale(art.unit * radius * (mirrored ? -1 : 1), art.unit * radius);
     ctx.translate(0, -art.pivotY);
     art.paint(ctx);
     ctx.restore();

@@ -35,6 +35,68 @@ export interface Bounds {
 export const clampCentre = (centre: number, size: number, min: number, max: number): number =>
   max - min <= size ? (min + max) / 2 : Math.min(max - size / 2, Math.max(min + size / 2, centre));
 
+/** The share of its size a box tilted by `degrees` may keep so that its corners fit in `area`, and the room it then takes. */
+export const tiltedFit = (
+  width: number,
+  height: number,
+  degrees: number,
+  area: Bounds,
+): { share: number; width: number; height: number } => {
+  const radians = (Math.abs(degrees) * Math.PI) / 180;
+  const across = width * Math.cos(radians) + height * Math.sin(radians);
+  const down = height * Math.cos(radians) + width * Math.sin(radians);
+  const share = Math.max(0, Math.min(1, (area.right - area.left) / across, (area.bottom - area.top) / down));
+  return { share, width: across * share, height: down * share };
+};
+
+/** Where a word goes: above the rider's head, or left or right of it. */
+export type CueSide = -1 | 0 | 1;
+
+const FACE_GAP = 6;
+
+/** The area left to a word on one side of the face, inside `area` also when the face is not. */
+export const besideFace = (side: -1 | 1, face: Bounds, area: Bounds): Bounds =>
+  side < 0
+    ? { ...area, right: Math.min(area.right, face.left - FACE_GAP) }
+    : { ...area, left: Math.max(area.left, face.right + FACE_GAP) };
+
+/** How long a word that is already up takes to get to its place beside the head. */
+export const CUE_GLIDE_S = 0.15;
+
+/** A word is never made smaller than this share of its size to fit beside the head. */
+export const CUE_MIN_SHARE = 0.3;
+
+/**
+ * Decides for a word of `width` by `height` at rest, centred on `x`: above while it fits, grown by `pop`, between the
+ * top of the area and the head, else on the side of the face that lets it stay bigger, away from the side `taken` by
+ * another word. The room beside is judged at rest, as it is while the word stands there.
+ */
+export const cueSide = (
+  width: number,
+  height: number,
+  degrees: number,
+  x: number,
+  headTop: number,
+  face: Bounds,
+  area: Bounds,
+  taken: CueSide = 0,
+  pop = 1,
+): CueSide => {
+  const peak = tiltedFit(width * pop, height * pop, degrees, area);
+  const centre = clampCentre(x, peak.width, area.left, area.right);
+  const clear =
+    area.top + peak.height <= Math.min(face.top, headTop) - FACE_GAP ||
+    centre + peak.width / 2 <= face.left ||
+    centre - peak.width / 2 >= face.right;
+  const shareOn = (side: -1 | 1): number => tiltedFit(width, height, degrees, besideFace(side, face, area)).share;
+  const left = shareOn(-1);
+  const right = shareOn(1);
+  if (clear || Math.max(left, right) < CUE_MIN_SHARE) return 0;
+  if (taken === 1 && left >= CUE_MIN_SHARE) return -1;
+  if (taken === -1 && right >= CUE_MIN_SHARE) return 1;
+  return right >= left ? 1 : -1;
+};
+
 export const PUFF_LIFE = 0.45;
 export const PUFF_CIRCLES = 6;
 
@@ -54,6 +116,8 @@ export const rnd = (i: number): number => {
   const v = Math.sin(i * 127.1) * 43758.5;
   return v - Math.floor(v);
 };
+
+export const PEAK_POP = 1.2;
 
 export const popScale = (age: number): number => {
   if (age < POP_IN_S) return 0.5 + (age / POP_IN_S) * 0.7;
