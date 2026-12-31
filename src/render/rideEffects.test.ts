@@ -620,13 +620,34 @@ describe('RideEffects', () => {
     });
 
     it('judges the room for a word at no less than its size at rest, while it pops in', () => {
-      baked.textWidth = 800;
+      baked.textWidth = 1100;
       const { effects, sprites } = setup();
       effects.update(shown({ ride: landed }, landed.time + 0.001, face(560)));
       effects.update(shown({ ride: landed }, landed.time + 0.01, face(300)));
       // past the glide, which one more change of mind would have started over
       effects.update(shown({ ride: landed }, landed.time + 0.2, face(300)));
       expect(sprites[CUES + 1]?.x).toBeCloseTo(320);
+    });
+
+    it('stands beside the head from its first frame when only its popped size is too big for that', () => {
+      baked.textWidth = 920;
+      const { effects, sprites } = setup();
+      const head = face(300);
+      effects.update(shown({ ride: landed }, landed.time + 0.001, head));
+      expect(covered(sprites[CUES + 1]).left).toBeGreaterThanOrEqual(head.right);
+    });
+
+    it.each([
+      ['left', 250, -100],
+      ['right', 400, 740],
+    ])('stays on screen beside a head that is off it to the %s', (_name, first, later) => {
+      baked.textWidth = 360;
+      const { effects, sprites } = setup();
+      effects.update(shown({ ride: landed }, landed.time + 1, face(first)));
+      effects.update(shown({ ride: landed }, landed.time + 0.5, face(later)));
+      const box = covered(sprites[CUES + 1]);
+      expect(box.left).toBeGreaterThanOrEqual(bounds.left - 1e-6);
+      expect(box.right).toBeLessThanOrEqual(bounds.right + 1e-6);
     });
 
     it('stays inside the area in every frame of a glide, while the word still pops', () => {

@@ -324,4 +324,7 @@ describe('cueSide with little room beside the head', () => {
   ] as const)('does not leave the roomy side for one too tight, the side %i taken', (taken, left, roomy) => {
     expect(cueSide(100, 40, 0, left, 0, face(left), area, taken)).toBe(roomy);
   });
+  it('keeps a word beside the head at a third of its size', () => {
+    expect(cueSide(100, 40, 0, 320, 0, { left: 29, top: 0, right: 599, bottom: 40 }, area)).toBe(1);
+  });
 });

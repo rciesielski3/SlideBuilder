@@ -414,8 +414,8 @@ export class RideEffects {
     const headTop = this.sy(at.y) - RIDER_HEIGHT * this.zoom - CUE_GAP_PX;
     const width0 = size.width / ratio;
     const height0 = size.height / ratio;
-    const sideFor = (scale: number, estimate: number): CueSide =>
-      face ? cueSide(width0 * scale, height0 * scale, CUE_TILT_DEG, this.sx(at.x), estimate, face, bounds, taken) : 0;
+    const sideFor = (pop: number, estimate: number): CueSide =>
+      face ? cueSide(width0, height0, CUE_TILT_DEG, this.sx(at.x), estimate, face, bounds, taken, pop) : 0;
     const roomOn = (side: -1 | 1, head: Bounds): number =>
       tiltedFit(width0, height0, CUE_TILT_DEG, besideFace(side, head, bounds)).share;
     if (cue.place?.born !== born || cue.place.bounds !== bounds) {
