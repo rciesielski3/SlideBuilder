@@ -478,6 +478,25 @@ describe('RideEffects', () => {
       expect(both.size).toBeGreaterThan(0);
     });
 
+    it('moves the closing word to the other side than the burst already beside the head', () => {
+      baked.textWidth = 360;
+      const { ride, crash } = FLEW;
+      const impact = crash && impactOf(crash);
+      if (!crash || !impact) throw new Error('expected an impact');
+      const { effects, sprites } = setup();
+      const at = (since: number, y: number, head: Bounds): void => {
+        effects.update({ ...shown({ ride, crash }, ride.time + since, head), view: anchored(y) });
+      };
+      // low enough for the closing word to stay above the head, too high for the taller burst
+      at(0.01, 243, face(320, 235));
+      at(impact.t + 0.1, 243, face(320, 235));
+      expect(sprites[CUES + 1]?.x).toBeCloseTo(320);
+      expect(covered(sprites[CUES + 2]).left).toBeGreaterThanOrEqual(340);
+      at(impact.t + 0.11, 150, face(320));
+      at(impact.t + 0.3, 150, face(320));
+      expect(covered(sprites[CUES + 1]).right).toBeLessThanOrEqual(300);
+    });
+
     it.each([
       [false, 40],
       [true, Infinity],
