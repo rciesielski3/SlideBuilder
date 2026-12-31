@@ -24,6 +24,8 @@ import {
   SPEED_LINE_COUNT,
   SPEED_LINES_MIN_SPEED,
   streakAt,
+  CUE_MIN_SHARE,
+  popScale,
 } from './utils/rideEffects';
 
 vi.mock('phaser', () => ({}));
@@ -589,6 +591,50 @@ describe('RideEffects', () => {
       // room for the word at rest between the top and the head, not for the word at the top of its pop
       effects.update({ ...shown({ ride: landed }, landed.time + 0.01, face(320, 222)), view: anchored(230) });
       expect(covered(sprites[CUES + 1]).left).toBeGreaterThanOrEqual(340);
+    });
+
+    /** The share of its size a word is drawn at, the pop aside. */
+    const share = (cue: Sprite | undefined, age: number): number => (cue?.scale ?? 0) / popScale(age);
+
+    it.each(WORDS)('keeps %s readable and on screen, wherever the head goes', (_name, run, born, life, slot) => {
+      baked.textWidth = 360;
+      const { effects, sprites } = setup();
+      for (let age = 0.01, x = 100; age < life; age += 0.05, x = x < 620 ? x + 40 : 100) {
+        effects.update(shown(run, born + age, face(x)));
+        expect(share(sprites[slot], age)).toBeGreaterThanOrEqual(CUE_MIN_SHARE);
+        expect(covered(sprites[slot]).right).toBeLessThanOrEqual(bounds.right + 1e-6);
+        expect(covered(sprites[slot]).left).toBeGreaterThanOrEqual(bounds.left - 1e-6);
+      }
+    });
+
+    it('chooses again for a replayed word whose side has no room any more', () => {
+      baked.textWidth = 360;
+      const { effects, sprites } = setup();
+      effects.update(shown({ ride: landed }, landed.time + 1, face(250)));
+      effects.update(shown({ ride: landed }, landed.time + 0.5, face(620)));
+      expect(share(sprites[CUES + 1], 0.5)).toBeGreaterThanOrEqual(CUE_MIN_SHARE);
+      // past the glide to the new place
+      effects.update(shown({ ride: landed }, landed.time + 0.7, face(620)));
+      expect(share(sprites[CUES + 1], 0.7)).toBeGreaterThanOrEqual(CUE_MIN_SHARE);
+      expect(covered(sprites[CUES + 1]).right).toBeLessThanOrEqual(600);
+    });
+
+    it('stays inside the area in every frame of a glide, while the word still pops', () => {
+      baked.textWidth = 360;
+      const { effects, sprites } = setup();
+      const at = (age: number, y: number, head: Bounds): void => {
+        const view = { scale: 1e-6, toScreen: (): { x: number; y: number } => ({ x: 640, y }) };
+        effects.update({ ...shown({ ride: landed }, landed.time + age, head), view });
+      };
+      at(0.001, 300, face(620, 300));
+      for (let age = 0.017; age < 0.4; age += 0.016) {
+        at(age, 150, face(620));
+        const box = covered(sprites[CUES + 1]);
+        expect(box.left).toBeGreaterThanOrEqual(bounds.left - 1e-6);
+        expect(box.right).toBeLessThanOrEqual(bounds.right + 1e-6);
+        expect(box.top).toBeGreaterThanOrEqual(bounds.top - 1e-6);
+        expect(box.bottom).toBeLessThanOrEqual(bounds.bottom + 1e-6);
+      }
     });
 
     it('leaves a word where it was when it fits above the head', () => {

@@ -25,6 +25,7 @@ import {
   CONFETTI_COUNT,
   confettiAt,
   cueAt,
+  CUE_MIN_SHARE,
   FALL_CUE,
   HOP_CUE,
   hopCueBonus,
@@ -415,12 +416,20 @@ export class RideEffects {
     const height0 = size.height / ratio;
     const sideFor = (scale: number, estimate: number): CueSide =>
       face ? cueSide(width0 * scale, height0 * scale, CUE_TILT_DEG, this.sx(at.x), estimate, face, bounds, taken) : 0;
+    const roomOn = (side: -1 | 1, head: Bounds): number =>
+      tiltedFit(width0, height0, CUE_TILT_DEG, besideFace(side, head, bounds)).share;
     if (cue.place?.born !== born || cue.place.bounds !== bounds) {
       cue.place = { side: sideFor(frame.reducedMotion ? 1 : PEAK_POP, headTop), born, bounds, cap: 1 };
-    } else if (cue.place.side === 0 && headTop - height0 * frameOf.scale - frameOf.rise < bounds.top) {
-      // the top now holds the word down onto the head; lower down, a head rising into a word leaves it be
-      const side = sideFor(frameOf.scale, Number.POSITIVE_INFINITY);
-      if (side !== 0)
+    } else {
+      const was = cue.place.side;
+      // the top now holds the word down onto the head (lower down, a head rising into a word leaves it be), or the
+      // head, moved or replayed, has left too little room beside it
+      const lost =
+        was === 0
+          ? headTop - height0 * frameOf.scale - frameOf.rise < bounds.top
+          : !face || roomOn(was, face) < CUE_MIN_SHARE;
+      const side = lost ? sideFor(Math.max(1, frameOf.scale), Number.POSITIVE_INFINITY) : was;
+      if (side !== was)
         cue.place = { side, born, bounds, cap: 1, ...(!frame.reducedMotion && { from: { ...cue.drawn, age } }) };
     }
     const { side, from } = cue.place;
@@ -447,7 +456,12 @@ export class RideEffects {
     const gone = from && age >= from.age ? Math.min(1, (age - from.age) / CUE_GLIDE_S) : 1;
     const between = (a: number, b: number): number => a + (b - a) * gone;
     cue.drawn = from
-      ? { x: between(from.x, end.x), y: between(from.y, end.y), share: between(from.share, end.share) }
+      ? this.inside(
+          { x: between(from.x, end.x), y: between(from.y, end.y), share: between(from.share, end.share) },
+          width0 * frameOf.scale,
+          height0 * frameOf.scale,
+          bounds,
+        )
       : end;
     if (cue.key !== key) {
       cue.key = key;
@@ -461,6 +475,16 @@ export class RideEffects {
       .setPosition(cue.drawn.x, cue.drawn.y)
       .setScale((frameOf.scale * cue.drawn.share) / ratio)
       .setAlpha(frameOf.alpha);
+  }
+
+  // halfway through a glide the pop may have grown the word past what its place there has room for
+  private inside({ x, y, share }: Drawn, width: number, height: number, area: Bounds): Drawn {
+    const fit = tiltedFit(width * share, height * share, CUE_TILT_DEG, area);
+    return {
+      x: clampCentre(x, fit.width, area.left, area.right),
+      y: clampCentre(y, fit.height, area.top, area.bottom),
+      share: share * fit.share,
+    };
   }
 
   private hideCue(cue: CueSprite): void {
