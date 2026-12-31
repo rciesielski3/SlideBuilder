@@ -619,6 +619,16 @@ describe('RideEffects', () => {
       expect(covered(sprites[CUES + 1]).right).toBeLessThanOrEqual(600);
     });
 
+    it('judges the room for a word at no less than its size at rest, while it pops in', () => {
+      baked.textWidth = 800;
+      const { effects, sprites } = setup();
+      effects.update(shown({ ride: landed }, landed.time + 0.001, face(560)));
+      effects.update(shown({ ride: landed }, landed.time + 0.01, face(300)));
+      // past the glide, which one more change of mind would have started over
+      effects.update(shown({ ride: landed }, landed.time + 0.2, face(300)));
+      expect(sprites[CUES + 1]?.x).toBeCloseTo(320);
+    });
+
     it('stays inside the area in every frame of a glide, while the word still pops', () => {
       baked.textWidth = 360;
       const { effects, sprites } = setup();
