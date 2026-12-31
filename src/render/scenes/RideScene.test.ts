@@ -15,7 +15,7 @@ import { STRINGS } from '../strings';
 import { TEST_WORLD, testSession } from '../testFixtures';
 import { goalPills, hudLayout, pillsBounds, rewardLayout, type Button, type Rect } from '../utils/layout';
 import type { Bounds } from '../utils/rideEffects';
-import { DRAW_ORDER, type Figure, type Parts } from '../utils/riderPose';
+import { DRAW_ORDER, faceOn, type Figure, type Parts } from '../utils/riderPose';
 import { TAP_SLOP_PX } from '../utils/tap';
 import { INTRO_S, type ViewTransform } from '../utils/view';
 import { runRagdollTask, type RagdollWorkerRequest, type RagdollWorkerResponse } from '../workers/ragdollTask';
@@ -52,6 +52,7 @@ vi.mock('../../core', async (importOriginal) => {
 });
 
 const insets = vi.hoisted(() => ({ top: 0, right: 0, bottom: 0, left: 0 }));
+const HAT_TOP = vi.hoisted(() => 0.9);
 const riders = vi.hoisted(
   () =>
     [] as {
@@ -87,6 +88,7 @@ vi.mock('../rider', () => ({
     draw = vi.fn();
     destroy = vi.fn();
     look: unknown;
+    deckHeadTop = HAT_TOP;
     setLook = vi.fn((look: unknown) => {
       this.look = look;
     });
@@ -150,7 +152,8 @@ vi.mock('../backdrop', () => ({
 }));
 const effects = vi.hoisted(() => ({
   frames: [] as (
-    { ride: { time: number }; crash?: unknown; clock: number; reducedMotion: boolean; bounds?: Bounds } | undefined
+    | { ride: { time: number }; crash?: unknown; clock: number; reducedMotion: boolean; bounds?: Bounds; face?: Bounds }
+    | undefined
   )[],
   destroyed: 0,
 }));
@@ -992,6 +995,14 @@ describe('RideScene', () => {
     tap(scene, 'build');
     tap(scene, 'ride');
     expect(lastFrame()?.clock).toBeLessThan(0.1);
+  });
+
+  it('tells the effects where the head of the rider is drawn, under the hat worn', () => {
+    const scene = start();
+    tap(scene, 'straight', 'ride');
+    scene.update(0, 500);
+    const [figure, view] = riders.at(-1)?.draw.mock.lastCall as [Figure, ViewTransform];
+    expect(lastFrame()?.face).toEqual(faceOn(figure, view, HAT_TOP));
   });
 
   it.each([true, false])('tells the effects when reduced motion is %s', (reduced) => {

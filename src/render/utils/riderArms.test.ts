@@ -371,6 +371,18 @@ describe('the arms of a rider in a hat', () => {
     expect(largest / RAD).toBeLessThanOrEqual(52);
   });
 
+  it('are planned again for another pose left by the ride', () => {
+    for (const found of sample) {
+      const from = lastShown(found, MIN_PLAYBACK_SCALE);
+      const turned = { ...from, arm: { ...from.arm, angle: from.arm.angle + Math.PI } };
+      const all = (crash: Ragdoll, left: Parts): Parts[] =>
+        crash.frames.map(({ pose, t }) => ragdollParts(crash, pose, t, left, MIN_PLAYBACK_SCALE));
+      all(found.crash, from);
+      const unplanned = { ...found.crash, frames: [...found.crash.frames] };
+      expect(all(found.crash, turned), found.id).toEqual(all(unplanned, turned));
+    }
+  });
+
   // the plan of a crash is kept between frames, so it has to be made again for whatever changes the drawing
   it('are drawn as if never planned before, after another hat or another size of rider', () => {
     const wearing = (found: Crashed, head: string): Crashed => ({

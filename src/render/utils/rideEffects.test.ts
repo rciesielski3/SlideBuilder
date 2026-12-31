@@ -18,6 +18,7 @@ import {
   puffAt,
   rnd,
   sampleAt,
+  tiltedFit,
   SPEED_LINE,
   SPEED_LINES_FULL_SPEED,
   SPEED_LINES_MIN_SPEED,
@@ -292,5 +293,15 @@ describe('speed streaks', () => {
     expect(sampleAt(samples, 0.2)?.t).toBe(0.2);
     expect(sampleAt(samples, 9)?.t).toBe(0.3);
     expect(sampleAt([], 1)).toBeUndefined();
+  });
+});
+
+describe('tiltedFit', () => {
+  it('leaves nothing, and never a mirrored word, in an area with no room', () => {
+    expect(tiltedFit(100, 40, -5, { left: 60, top: 0, right: 40, bottom: 300 })).toEqual({
+      share: 0,
+      width: 0,
+      height: 0,
+    });
   });
 });

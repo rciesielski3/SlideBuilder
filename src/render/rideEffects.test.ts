@@ -522,6 +522,56 @@ describe('RideEffects', () => {
       expect(sprites[CUES + 1]?.x).toBeLessThan(400);
     });
 
+    it('chooses again for the next hop while the word of the last one is still up', () => {
+      baked.textWidth = 360;
+      const next = { ...hop, takeoffT: hop.takeoffT + 0.4, landingT: hop.landingT + 0.4 };
+      const twice = { ...hopped, hops: [hop, next] };
+      const { effects, sprites } = setup();
+      effects.update(shown({ ride: twice }, hop.landingT + 0.1, face(250)));
+      expect(sprites[CUES]?.x).toBeGreaterThan(250);
+      effects.update(shown({ ride: twice }, next.landingT + 0.05, face(400)));
+      expect(sprites[CUES]?.x).toBeLessThan(400);
+    });
+
+    it('chooses again, and may grow back, when the screen changes under a word', () => {
+      baked.textWidth = 360;
+      const { effects, sprites } = setup();
+      const before = shown({ ride: landed }, landed.time + 0.5, face(400));
+      effects.update(before);
+      const small = sprites[CUES + 1]?.scale ?? 0;
+      effects.update({ ...before, bounds: { ...bounds, right: 900 } });
+      expect(sprites[CUES + 1]?.x).toBeGreaterThan(400);
+      expect(sprites[CUES + 1]?.scale).toBeGreaterThan(small);
+    });
+
+    it('chooses again for the word of another ride', () => {
+      baked.textWidth = 360;
+      const { effects, sprites } = setup();
+      effects.update(shown({ ride: landed }, landed.time + 0.5, face(250)));
+      effects.update(shown({ ride: { ...landed } }, landed.time + 0.5, face(400)));
+      expect(sprites[CUES + 1]?.x).toBeLessThan(400);
+    });
+
+    it('shows a word replayed from before its glide where it glided to', () => {
+      baked.textWidth = 360;
+      const { effects, sprites } = setup();
+      const at = (age: number, y: number, head: Bounds): void => {
+        effects.update({ ...shown({ ride: landed }, landed.time + age, head), view: anchored(y) });
+      };
+      at(0.3, 300, face(320, 300));
+      at(0.4, 150, face(320));
+      at(0.35, 150, face(320));
+      expect(covered(sprites[CUES + 1]).left).toBeGreaterThanOrEqual(340);
+    });
+
+    it('starts beside the head when only the popped word would not fit above it', () => {
+      baked.textWidth = 360;
+      const { effects, sprites } = setup();
+      // room for the word at rest between the top and the head, not for the word at the top of its pop
+      effects.update({ ...shown({ ride: landed }, landed.time + 0.01, face(320, 222)), view: anchored(230) });
+      expect(covered(sprites[CUES + 1]).left).toBeGreaterThanOrEqual(340);
+    });
+
     it('leaves a word where it was when it fits above the head', () => {
       const at = (head?: Bounds): [number | undefined, number | undefined, number | undefined] => {
         const { effects, sprites } = setup();

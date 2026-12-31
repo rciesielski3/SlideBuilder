@@ -135,6 +135,23 @@ describe('faceOn', () => {
     expect(face.bottom).toBeLessThan(260);
   });
 
+  it('takes in the drawn hands of the standing rider, not only their middles', () => {
+    const face = faceOn({ kind: 'standing', at: { x: 2, y: 1 } }, onScreen, HELMET_TOP);
+    const spots = paintedSpots(riderArt(DEFAULT_LOOK).standing.paint);
+    const widest = Math.max(...spots.map(({ x, r }) => Math.abs(x) + r));
+    expect(face.right - 180).toBeGreaterThanOrEqual(widest * STANDING_UNIT * radius);
+  });
+
+  it('grows with the head of a rider rising from the landing', () => {
+    const head = { x: 2, y: 1, angle: 0 };
+    const parts = { torso: head, leg: head, arm: head, arm2: head, head };
+    const rising = { share: 1, lift: 0, headScale: 2 } as unknown as NonNullable<
+      Extract<Figure, { kind: 'seated' }>['landing']
+    >;
+    const face = faceOn({ kind: 'seated', parts, landing: rising }, onScreen, HELMET_TOP);
+    expect(face.right - face.left).toBeCloseTo(4 * HELMET_TOP * radius);
+  });
+
   it('is around the drawn head of a sitting rider, up to the top of a taller hat', () => {
     const head = { x: 2, y: 1, angle: 0 };
     const parts = { torso: head, leg: head, arm: head, arm2: head, head };
