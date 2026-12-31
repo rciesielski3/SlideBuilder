@@ -65,11 +65,13 @@ import {
 } from '../utils/layout';
 import { prepareRide } from '../utils/prepareRide';
 import { rewardView } from '../utils/rewardView';
-import { deckFigure, figureAt, rideMotion, type Motion } from '../utils/riderPose';
+import { cartFigureAt, cartRestsAt, deckOf } from '../utils/cart';
+import { figureAt, rideMotion, type Motion } from '../utils/riderPose';
 import { flowSound } from '../utils/soundFor';
 import { isTap } from '../utils/tap';
 import type { Bounds } from '../utils/rideEffects';
 import {
+  MIN_PLAYBACK_SCALE,
   buildView,
   cameraFocus,
   easeIntoPlayback,
@@ -399,7 +401,7 @@ export class RideScene extends Phaser.Scene {
     }
     if (nextApp.progress !== this.app.progress) void this.deps.save(nextApp.progress);
     this.app = nextApp;
-    this.sounds.update(nextApp, skipped);
+    this.sounds.update(nextApp, skipped, this.rollEnd(nextApp.flow));
     if (next.screen === 'score') this.rider?.setLook(resolveLook(nextApp.progress, CATALOGUE, this.deps.worlds));
     if (next.screen === 'playing' && previous.screen !== 'playing') this.rides += 1;
     if (runToken !== undefined && preparedRun && needsRagdoll(preparedRun.ride) && next.screen === 'playing') {
@@ -500,20 +502,28 @@ export class RideScene extends Phaser.Scene {
     return this.themed.theme;
   }
 
+  private rollEnd(flow: FlowState): number | undefined {
+    if (flow.screen === 'build' || !themeOf(this.themeOf(flow.session)).cart) return undefined;
+    return cartRestsAt(flow.run.ride, flow.run.nodes, this.view?.scale ?? MIN_PLAYBACK_SCALE);
+  }
+
   private render(): void {
     const { backdrop, rider, state } = this;
     if (!backdrop || !rider) return;
     const themeId = this.themeOf(state.session);
+    const { cart } = themeOf(themeId);
+    rider.setCart(cart);
     const screen = this.screenSize;
     const layout = this.hud;
     let replaying = false;
     if (state.screen === 'build') {
       const nodes = this.draftNodes(state.draft, state.session.context);
       const insets = worldInsets(state.screen, layout, BUILD_MARGIN_PX);
-      const view = buildView(nodes, screen, insets, layout.topBar.height, rider.deckHeadTop);
+      const deck = deckOf(cart);
+      const view = buildView(nodes, screen, insets, layout.topBar.height, rider.deckHeadTop, deck.seat);
       backdrop.draw(themeId, view, nodes, screen, state.draft.pieces);
       const [start] = nodes;
-      if (start) rider.draw(deckFigure(start, view.scale), view);
+      if (start) rider.draw(deck.figure(start, view.scale), view);
       this.view = undefined;
       this.buildFrame = { view, size: screen };
     } else {
@@ -542,7 +552,12 @@ export class RideScene extends Phaser.Scene {
         groundY: groundYOf(nodes),
         headOutline: rider.headOutline,
       };
-      rider.draw(figureAt(figure, playback, elapsed, this.holdSeconds, view.scale), view);
+      rider.draw(
+        cart
+          ? cartFigureAt(figure, nodes, playback, elapsed, this.holdSeconds, view.scale)
+          : figureAt(figure, playback, elapsed, this.holdSeconds, view.scale),
+        view,
+      );
     }
     this.replaying = state.screen === 'playing' && replaying;
     this.bars?.update(this.replaying, screen, this.safeArea);

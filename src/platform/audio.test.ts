@@ -664,6 +664,36 @@ describe('ride loop', () => {
     expect(ctx.gains[0]?.disconnected).toBe(1);
   });
 
+  it('fades out over the time it is given', async () => {
+    const { ctx, port } = await unlocked();
+    port.startRide();
+    port.stopRide(0.15);
+    expect(ctx.sources[0]?.stopped).toEqual([10.15]);
+  });
+
+  it('stops a loop only once, however often it is told to during the fade', async () => {
+    const { ctx, port } = await unlocked();
+    port.startRide();
+    port.stopRide(0.15);
+    port.stopRide(0.15);
+    port.stopRide();
+    expect(ctx.sources[0]?.stopped).toEqual([10.15]);
+  });
+
+  it('starts a loop of its own while the last one still fades', async () => {
+    const { ctx, port } = await unlocked();
+    port.startRide();
+    port.stopRide(0.15);
+    port.startRide();
+    ctx.sources[0]?.onended?.();
+    expect(ctx.sources).toHaveLength(2);
+    expect(ctx.sources[1]?.stopped).toEqual([]);
+    expect(ctx.gains.map((gain) => gain.disconnected)).toEqual([1, 0]);
+    port.stopRide();
+    expect(ctx.sources[0]?.stopped).toEqual([10.15]);
+    expect(ctx.sources[1]?.stopped).toHaveLength(1);
+  });
+
   it('can start again after a stop', async () => {
     const { ctx, port } = await unlocked();
     port.startRide();

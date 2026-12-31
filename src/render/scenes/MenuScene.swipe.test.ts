@@ -29,6 +29,7 @@ vi.mock('../backdrop', () => ({
 vi.mock('../rider', () => ({
   Rider: class {
     draw = vi.fn();
+    setCart = vi.fn();
     hide = vi.fn();
     destroy = vi.fn();
     setLook = vi.fn();

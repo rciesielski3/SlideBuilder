@@ -13,11 +13,13 @@ import {
   type Paint,
 } from './paintBackdrop';
 import { HORIZONS, paintReflection } from './paintScenery';
-import { paintFigure } from './riderArt';
+import { cartArt } from './lookArt/cart';
+import { paintArt, paintFigure } from './riderArt';
 import { css, PALETTE } from './theme';
 import { greyscale } from './utils/colour';
 import { archFrame, CEILING, LODE, PLANES, planeTop, sunCentre } from './utils/planes';
-import { deckFigure, riderRadius } from './utils/riderPose';
+import { deckOf } from './utils/cart';
+import { riderRadius } from './utils/riderPose';
 import { SHOWCASE_NODES, SHOWCASE_PIECES } from './utils/showcase';
 import { propsCorner, supportOf } from './utils/stageProps';
 import { textureHeightM, towerBox, towerPlacement, TOWER_REF_SCALE } from './utils/tower';
@@ -110,7 +112,8 @@ export const paintPreview =
       width: screen.width - 2 * REGION.side,
       height: horizon - REGION.top,
     };
-    const view = showcaseView(nodes, region, horizon);
+    const deck = deckOf(theme.cart);
+    const view = showcaseView(nodes, region, horizon, deck.seat);
     if (start) {
       const groundY = groundYOf(nodes);
       const box = towerBox(textureHeightM(start.y - groundY));
@@ -128,8 +131,12 @@ export const paintPreview =
       const track = trackBox(nodes, groundY, view.scale);
       const trackAt = view.toScreen({ x: track.left, y: track.top });
       at(ctx, trackAt.x, trackAt.y, 1, paintTrackBack(theme, nodes, supportOf(nodes), track, view.scale));
-      const figure = deckFigure(start, view.scale);
-      if (rider && figure.kind === 'seated') paintFigure(ctx, figure.parts, view.toScreen, riderRadius(view.scale));
+      const figure = deck.figure(start, view.scale);
+      const seat = (): void => {
+        if (rider && figure.kind === 'seated') paintFigure(ctx, figure.parts, view.toScreen, riderRadius(view.scale));
+      };
+      // a rider in a cart goes over the rail, behind the front of the cart
+      if (!theme.cart) seat();
       at(
         ctx,
         trackAt.x,
@@ -137,6 +144,11 @@ export const paintPreview =
         1,
         paintTrackFront(theme, nodes, jointsOf(SHOWCASE_PIECES, nodes), track, view.scale),
       );
+      if (theme.cart) {
+        seat();
+        if (rider && figure.cart)
+          paintArt(ctx, cartArt(theme.cart), figure.cart, view.toScreen, riderRadius(view.scale));
+      }
     }
     ctx.restore();
     if (!muted) return;

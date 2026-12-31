@@ -113,6 +113,7 @@
     "ceiling": "rock",
     "lode": "crystals",
     "glow": 0.34,
-    "rail": { "sleeper": "#c98a4b", "buffer": "#e0392f" }
+    "rail": { "sleeper": "#c98a4b", "buffer": "#e0392f" },
+    "cart": { "body": "#b97a45", "plank": "#a06434", "strap": "#8a4a2c" }
   }
 }

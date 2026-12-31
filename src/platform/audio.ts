@@ -17,7 +17,8 @@ export interface SoundPort {
   startRide: () => void;
   /** 0 is a crawl, 1 is the fastest the ride gets. */
   setRideSpeed: (speed: number) => void;
-  stopRide: () => void;
+  /** `fadeS` for a slower fade than the usual one. */
+  stopRide: (fadeS?: number) => void;
   setEnabled: (enabled: boolean) => void;
   /** False while the app is in the background. */
   setActive: (active: boolean) => void;
@@ -221,8 +222,8 @@ export const createSoundPort = (deps: AudioDeps = {}): SoundPort => {
     };
     current.source.stop(now + fadeS);
   };
-  const stopRideNow = (): void => {
-    stopRideWith(RIDE_FADE_OUT_S);
+  const stopRideNow = (fadeS = RIDE_FADE_OUT_S): void => {
+    stopRideWith(fadeS);
   };
   const silenceRide = (): void => {
     stopRideWith(0);

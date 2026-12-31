@@ -323,9 +323,10 @@ const trackContext = (ctx: CanvasRenderingContext2D, box: TrackBox, scale: numbe
 };
 
 // the buffer at the end of a rail, dp from its last node along the rail and down
-const BUFFER = {
-  post: { x: -4, y: -13, width: 9, height: 22, radius: 3 },
-  mark: { x: -3, y: -7, width: 7, height: 5 },
+export const BUFFER = {
+  post: { x: -10, y: -13, width: 9, height: 22, radius: 3 },
+  mark: { x: -9, y: -7, width: 7, height: 5 },
+  ink: 2.5,
 };
 
 // behind the rider, who therefore never looks as if passing through it
@@ -335,7 +336,7 @@ const paintBuffer = (ctx: CanvasRenderingContext2D, colour: number, end: TrackNo
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(-end.heading);
-  ctx.lineWidth = 2.5;
+  ctx.lineWidth = BUFFER.ink;
   ctx.strokeStyle = css(PALETTE.ink);
   ctx.beginPath();
   ctx.roundRect(post.x, post.y, post.width, post.height, post.radius);

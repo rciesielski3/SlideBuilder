@@ -1,4 +1,5 @@
-import { HAIR_COLOURS, type SkinCatalogue } from '../content/skins';
+import { HAIR_COLOURS, SKINS, type SkinCatalogue } from '../content/skins';
+import type { Cart } from '../content/themes';
 import {
   levelContext,
   LOOK_SLOTS,
@@ -8,12 +9,18 @@ import {
   type LevelDef,
   type LookSlot,
   type PieceKind,
+  type Pose,
+  DEFAULT_LOOK,
   type WorldDef,
 } from '../core';
 import type { BuyOutcome, PricesOutcome, Purchases, SyncOutcome } from '../platform/purchases';
 import type { Gfx } from './draw';
+import { cartArt } from './lookArt/cart';
+import { paintedSpots } from './lookArt/recordingContext';
 import type { Paint } from './paintBackdrop';
+import { headOutline, riderArt, RIDER_ART } from './riderArt';
 import { startFlow, type FlowState, type LevelSession } from './utils/flow';
+import { DRAW_ORDER, HEAD_UNIT, riderRadius, STANDING_UNIT, type Circle, type Figure } from './utils/riderPose';
 
 const ALL = Object.keys(PIECES) as PieceKind[];
 
@@ -162,3 +169,46 @@ export const contrast = (a: number | string, b: number | string): number => {
   const [high = 0, low = 0] = [luminance(a), luminance(b)].sort((x, y) => y - x);
   return (high + 0.05) / (low + 0.05);
 };
+
+const circlesAt = (pose: Pose, circles: readonly Circle[], unit: number): { x: number; y: number; r: number }[] =>
+  circles.map(([x, y, r]) => ({
+    x: pose.x + (x * Math.cos(pose.angle) + y * Math.sin(pose.angle)) * unit,
+    y: pose.y + (x * Math.sin(pose.angle) - y * Math.cos(pose.angle)) * unit,
+    r: r * unit,
+  }));
+
+const spotsOf = (paint: (ctx: CanvasRenderingContext2D) => void, down = 0): readonly Circle[] =>
+  paintedSpots(paint).map(({ x, y, r }) => [x, y - down, r] as const);
+
+let drawn: { parts: Map<string, readonly Circle[]>; heads: readonly Circle[]; standing: readonly Circle[] } | undefined;
+
+// reading the drawings back is slow, and they are asked for at every frame
+const drawings = (): NonNullable<typeof drawn> => {
+  if (drawn) return drawn;
+  const { standing } = riderArt(DEFAULT_LOOK);
+  drawn = {
+    parts: new Map(DRAW_ORDER.map((name) => [name, spotsOf(RIDER_ART[name].paint)])),
+    heads: SKINS.filter((skin) => skin.slot === 'head').flatMap((skin) =>
+      headOutline({ ...DEFAULT_LOOK, head: skin.id }),
+    ),
+    standing: spotsOf(standing.paint, standing.pivotY),
+  };
+  return drawn;
+};
+
+/** Circles around all the rider of a figure is drawn with, under any hat, in metres. */
+export const riderSpots = (figure: Figure, scale: number): { x: number; y: number; r: number }[] => {
+  const f = riderRadius(scale) / scale;
+  const { parts, heads, standing } = drawings();
+  if (figure.kind === 'standing') return circlesAt({ ...figure.at, angle: 0 }, standing, STANDING_UNIT * f);
+  const grown = figure.kind === 'seated' ? (figure.landing?.headScale ?? 1) : 1;
+  return DRAW_ORDER.flatMap((name) =>
+    name === 'head'
+      ? circlesAt(figure.parts.head, heads, HEAD_UNIT * f * grown)
+      : circlesAt(figure.parts[name], parts.get(name) ?? [], STANDING_UNIT * f),
+  );
+};
+
+/** The same for the cart of a figure and its lamp. */
+export const cartSpots = (cart: Cart, pose: Pose, scale: number): { x: number; y: number; r: number }[] =>
+  circlesAt(pose, spotsOf(cartArt(cart).paint), riderRadius(scale) / scale);

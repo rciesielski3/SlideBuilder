@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   freshProgress,
+  impactOf,
   levelContext,
   needsRagdoll,
   rideDraft,
@@ -11,12 +12,17 @@ import {
 } from '../../core';
 import { themeOf } from '../../content/themes';
 import { WORLDS } from '../../content/worlds';
+import { RECORDED, recordedRun } from '../recordedRides';
 import { STRINGS } from '../strings';
-import { TEST_WORLD, testSession } from '../testFixtures';
+import { cartSpots, riderSpots, TEST_WORLD, testSession } from '../testFixtures';
+import { ROLL_FADE_S } from '../rideSounds';
+import { cartRestsAt } from '../utils/cart';
+import { prepareRide } from '../utils/prepareRide';
+import { firstTouchOf } from '../utils/firstTouch';
 import { hudLayout, rewardLayout, type Button, type Rect } from '../utils/layout';
-import { DRAW_ORDER, type Figure, type Parts } from '../utils/riderPose';
+import { DRAW_ORDER, HELMET_TOP, riderRadius, type Figure, type Parts } from '../utils/riderPose';
 import { TAP_SLOP_PX } from '../utils/tap';
-import { INTRO_S, type ViewTransform } from '../utils/view';
+import { INTRO_S, MIN_PLAYBACK_SCALE, type ViewTransform } from '../utils/view';
 import { runRagdollTask, type RagdollWorkerRequest, type RagdollWorkerResponse } from '../workers/ragdollTask';
 import { HINT_EVENT, RideScene, type SceneDeps } from './RideScene';
 
@@ -56,6 +62,7 @@ const riders = vi.hoisted(
     [] as {
       look?: unknown;
       draw: ReturnType<typeof vi.fn>;
+      setCart: ReturnType<typeof vi.fn>;
       destroy: ReturnType<typeof vi.fn>;
       setLook: ReturnType<typeof vi.fn>;
     }[],
@@ -84,6 +91,7 @@ vi.mock('../debugState', () => ({
 vi.mock('../rider', () => ({
   Rider: class {
     draw = vi.fn();
+    setCart = vi.fn();
     destroy = vi.fn();
     look: unknown;
     setLook = vi.fn((look: unknown) => {
@@ -1333,10 +1341,16 @@ describe('RideScene', () => {
     expect(riders.at(-1)?.destroy).toHaveBeenCalledOnce();
   });
 
-  it('keeps the held rider moving until the ragdoll arrives, then hands over without a jump', async () => {
+  it.each([
+    ['playground', 0],
+    ['mine', 0],
+    ['mine', 50],
+    ['mine', 100],
+    ['mine', 200],
+  ])('keeps the held rider moving on %s and hands over to a ragdoll %i ms late without a jump', async (theme, late) => {
     TestWorker.autoReply = false;
     motions.built.mockClear();
-    const scene = start();
+    const scene = start({ worlds: [{ ...TEST_WORLD, theme }] });
     const figure = (): Figure => riders.at(-1)?.draw.mock.lastCall?.[0] as Figure;
     const partsNow = (): Parts => {
       const now = figure();
@@ -1351,7 +1365,7 @@ describe('RideScene', () => {
     if (!worker || !request || !draft) throw new Error('expected a crashing ride');
     scene.update(0, draft.ride.time * 1000);
     const early = partsNow();
-    scene.update(0, 100);
+    scene.update(0, 100 + late);
     const held = partsNow();
     expect(figure().kind).toBe('seated');
     expect(held.arm.angle).not.toBeCloseTo(early.arm.angle, 3);
@@ -1465,6 +1479,197 @@ describe('RideScene sounds', () => {
       'place',
       'start',
     ]);
+  });
+
+  it.each([
+    ['lands on the feet', ['straight'] as const, 'feet', true],
+    ['falls', FELL_PIECES, 'fall', true],
+    ['flies off the rail', CRASH_PIECES, 'fall', false],
+    ['is thrown off mid-rail', ['curve-down', 'bump'] as const, 'fall', false],
+    ['flies off the end', ['curve-down', 'curve-down', 'curve-down'] as const, 'fall', true],
+    ['stalls', ['curve-up', 'curve-up', 'curve-up', 'bump'] as const, undefined, false],
+    ['hops over the stop', ['straight', 'bump'] as const, 'feet', true],
+    ['falls after a hop over the stop', ['bump', 'straight', 'bump', 'straight'] as const, 'fall', true],
+  ])(
+    'sounds a ride in a cart that %s as on a slide, rolling only while the cart does',
+    async (_name, pieces, outcome, stands) => {
+      const fades: (number | undefined)[] = [];
+      const heard = async (theme: string): Promise<string[]> => {
+        const log: string[] = [];
+        let frames = 0;
+        const note = (what: string): void => {
+          log.push(`${String(frames)} ${what}`);
+        };
+        const scene = start({
+          play: note,
+          worlds: [{ ...TEST_WORLD, theme }],
+          rideLoop: {
+            startRide: () => {
+              note('loop:start');
+            },
+            setRideSpeed: (level: number) => {
+              note(`speed ${String(level)}`);
+            },
+            stopRide: (fadeS?: number) => {
+              fades.push(fadeS);
+              note('loop:stop');
+            },
+          },
+        });
+        tap(scene, ...pieces, 'ride');
+        for (let i = 0; i < 3; i += 1) await Promise.resolve();
+        for (frames = 1; frames <= 600; frames += 1) scene.update(0, 16);
+        return log;
+      };
+      const onSlide = await heard('playground');
+      const count = (what: string): number => onSlide.filter((entry) => entry.endsWith(` ${what}`)).length;
+      expect([count('start'), count('loop:start'), count('loop:stop')]).toEqual([1, 1, 1]);
+      const outcomes = onSlide.map((entry) => entry.split(' ')[1]).filter((what) => what === 'feet' || what === 'fall');
+      expect(outcomes).toEqual(outcome === undefined ? [] : [outcome]);
+      const inCart = await heard('mine');
+      const cues = (log: readonly string[]): string[] => log.filter((entry) => !/speed|loop:stop/.test(entry));
+      // the loop is steered until it stops, so only the speeds up to there are the slide's
+      const stopped = (log: readonly string[]): number =>
+        Number(log.find((entry) => entry.endsWith(' loop:stop'))?.split(' ')[0]);
+      expect(cues(inCart)).toEqual(cues(onSlide));
+      expect(inCart.filter((entry) => entry.endsWith(' loop:stop'))).toHaveLength(1);
+      expect(inCart.filter((entry) => entry.includes('speed'))).toEqual(
+        onSlide.filter((entry) => entry.includes('speed') && Number(entry.split(' ')[0]) < stopped(inCart)),
+      );
+      // the cart comes to stand at the stop, and only then does the rider take off or fall
+      const early = stopped(onSlide) - stopped(inCart);
+      const run = prepareRide({ pieces: [...pieces] }, levelContext(TEST_WORLD, testSession().level));
+      if (!run) throw new Error('no ride');
+      const rest = cartRestsAt(run.ride, run.nodes, MIN_PLAYBACK_SCALE);
+      expect(Math.abs(early - (run.ride.time - rest) / 0.016)).toBeLessThanOrEqual(1);
+      expect(early > 1).toBe(stands);
+      expect(fades).toEqual([undefined, 0.15]);
+    },
+  );
+
+  it.each([
+    [
+      'a tap that skips the ride',
+      (scene: FakeScene): void => {
+        skip(scene);
+        scene.update(0, 100);
+      },
+      ROLL_FADE_S,
+    ],
+    [
+      'leaving the level',
+      (scene: FakeScene): void => {
+        scene.handleBack();
+        scene.update(0, 100);
+      },
+      undefined,
+    ],
+    // a scene that has shut down gets no more frames
+    [
+      'the scene shutting down',
+      (scene: FakeScene): void => {
+        scene.events.emit('shutdown');
+      },
+      undefined,
+    ],
+  ])('stops the rolling noise of a cart once on %s', (_name, end, fade) => {
+    const stopRide = vi.fn();
+    const startRide = vi.fn();
+    const scene = start({
+      worlds: [{ ...TEST_WORLD, theme: 'mine' }],
+      rideLoop: { startRide, setRideSpeed: vi.fn(), stopRide },
+    });
+    tap(scene, 'straight', 'ride');
+    scene.update(0, 100);
+    end(scene);
+    expect(startRide).toHaveBeenCalledOnce();
+    expect(stopRide.mock.calls).toEqual([[fade]]);
+  });
+
+  it('plays the one fall of a rider thrown from a cart mid-rail at the first hit of the rail, not of the ground', async () => {
+    const { crash, ride, nodes } = recordedRun('flewOffMidSlide');
+    if (!crash) throw new Error('expected a ragdoll');
+    const hit = ride.time + (firstTouchOf(crash, nodes) ?? Number.NaN);
+    expect(ride.time + (impactOf(crash)?.t ?? Number.NaN) - hit).toBeGreaterThan(0.5);
+    const heard: number[] = [];
+    let elapsed = 0;
+    const scene = start({
+      play: (event) => {
+        if (event === 'fall') heard.push(elapsed);
+      },
+      worlds: WORLDS.map((world) => (world.id === 'w1' ? { ...world, theme: 'mine' } : world)),
+      entry: { worldId: 'w1', levelIndex: 3 },
+    });
+    tap(scene, ...RECORDED.flewOffMidSlide[1], 'ride');
+    for (let i = 0; i < 3; i += 1) await Promise.resolve();
+    for (let i = 0; i < 300; i += 1) {
+      // sounds are asked for before the frame is drawn, one step past the last drawn time
+      elapsed = (playbackSpy.mock.lastCall?.[2] ?? 0) + 0.016;
+      scene.update(0, 16);
+    }
+    expect(heard).toHaveLength(1);
+    expect(heard[0]).toBeGreaterThanOrEqual(hit);
+    expect(heard[0]).toBeLessThan(hit + 0.04);
+  });
+
+  it('gives the rider the cart of the world, on the deck and on the ride', () => {
+    const scene = start({ worlds: [{ ...TEST_WORLD, theme: 'mine' }] });
+    const figure = (): Figure => riders.at(-1)?.draw.mock.lastCall?.[0] as Figure;
+    expect(riders.at(-1)?.setCart).toHaveBeenLastCalledWith(themeOf('mine').cart);
+    expect(figure().cart).toBeDefined();
+    tap(scene, 'straight', 'ride');
+    scene.update(0, 200);
+    expect(figure().cart).toBeDefined();
+    skip(scene);
+    expect(figure().cart).toBeDefined();
+  });
+
+  it.each([
+    ['curve-down', 5],
+    ['straight', 2],
+  ])('frames a rider in a cart under the top bar of a small phone, %s %i times', (kind, count) => {
+    const screen = { width: 568, height: 320 };
+    const scene = start({ worlds: [{ ...TEST_WORLD, theme: 'mine' }] }, screen);
+    tap(scene, ...Array<string>(count).fill(kind));
+    const [figure, view] = riders.at(-1)?.draw.mock.lastCall as [Figure, ViewTransform];
+    if (figure.kind !== 'seated') throw new Error('not seated');
+    const { head } = figure.parts;
+    const top = view.toScreen(head).y - HELMET_TOP * riderRadius(view.scale);
+    const { topBar } = hudLayout(screen, insets, TEST_WORLD.pieces);
+    expect(top).toBeGreaterThanOrEqual(topBar.height);
+  });
+
+  // the camera trails a rider thrown upwards, who leaves the top of the screen for a moment on a slide just the same
+  const THROWN_ABOVE_DP = 45;
+
+  it.each([
+    ['lands', ['straight']],
+    ['hops and lands', ['curve-down', 'curve-up', 'bump']],
+    ['falls', FELL_PIECES],
+    ['flies off the rail', CRASH_PIECES],
+  ])('cuts nothing off a rider in a cart that %s on a small phone', async (_name, pieces) => {
+    const screen = { width: 568, height: 320 };
+    const scene = start({ worlds: [{ ...TEST_WORLD, theme: 'mine' }] }, screen);
+    const { cart } = themeOf('mine');
+    if (!cart) throw new Error('the mine has no cart');
+    tap(scene, ...pieces, 'ride');
+    for (let i = 0; i < 3; i += 1) await Promise.resolve();
+    for (let i = 0; i < 600; i += 1) {
+      scene.update(0, 16);
+      const [figure, view] = riders.at(-1)?.draw.mock.lastCall as [Figure, ViewTransform];
+      // an empty cart may be left behind as the camera follows the rider
+      const spots = [
+        ...riderSpots(figure, view.scale),
+        ...(figure.inCart && figure.cart ? cartSpots(cart, figure.cart, view.scale) : []),
+      ].map((spot) => ({ ...view.toScreen(spot), r: spot.r * view.scale }));
+      const edges = [
+        Math.min(...spots.map(({ x, r }) => x - r)),
+        Math.min(...spots.map(({ y, r }) => y - r)) + (figure.kind === 'ragdoll' ? THROWN_ABOVE_DP : 0),
+        screen.width - Math.max(...spots.map(({ x, r }) => x + r)),
+        screen.height - Math.max(...spots.map(({ y, r }) => y + r)),
+      ];
+      expect(Math.min(...edges), `frame ${String(i)}`).toBeGreaterThanOrEqual(0);
+    }
   });
 
   it('plays nothing for buttons that are dimmed and for a tap on nothing', () => {

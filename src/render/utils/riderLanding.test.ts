@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_LOOK,
   groundYOf,
@@ -18,6 +18,7 @@ import { WORLDS } from '../../content/worlds';
 import { paintedSpots, recordPaint } from '../lookArt/recordingContext';
 import { riderArt, RIDER_ART, type Art } from '../riderArt';
 import { lowGravityContext } from '../testFixtures';
+import { cartFigureAt } from './cart';
 import { prepareRide } from './prepareRide';
 import { DRAW_ORDER, figureAt, rideMotion, riderRadius, STANDING_UNIT, type Figure } from './riderPose';
 import { MAX_BUILD_SCALE, MIN_PLAYBACK_SCALE } from './view';
@@ -76,12 +77,50 @@ const FLOATING: readonly DraftRun[] = (
   return run;
 });
 
+// the physics and slow start of the mine, whose flights drop more steeply past the end of a rail
+const HEAVY: readonly DraftRun[] = ((): DraftRun[] => {
+  const [world] = WORLDS;
+  const level = world?.levels.at(-1);
+  if (!world || !level) throw new Error('no level');
+  const context = levelContext(world, {
+    ...level,
+    physics: { gravityScale: 1.5, frictionScale: 2, dragScale: 0.5 },
+    start: { startHeadingDeg: -20, startSpeed: 0.5 },
+  });
+  const rng = createRng(31);
+  const tracks = [
+    'curve-up,curve-up,curve-up',
+    'bump,curve-up,bump,curve-up,bump,curve-up',
+    'bump,straight,curve-up,bump,straight,straight,bump,curve-up,bump,bump,curve-up',
+  ].map((track) => track.split(',') as PieceKind[]);
+  const kinds: readonly PieceKind[] = ['straight', 'curve-down', 'curve-up', 'bump'];
+  for (let i = 0; i < 200; i++) {
+    tracks.push(
+      Array.from(
+        { length: 1 + Math.floor(rng() * MAX_PIECES) },
+        () => kinds[Math.floor(rng() * kinds.length)] ?? 'straight',
+      ),
+    );
+  }
+  return tracks.flatMap((pieces) => {
+    const run = prepareRide({ pieces }, { ...context, pieces: kinds, budget: MAX_PIECES });
+    return run?.ride.dismount?.result === 'landed' ? [run] : [];
+  });
+})();
+
+// every sweep below runs once on a slide and once in a cart
+let inCart = false;
+
 const airtimeOf = ({ ride }: DraftRun): number => ride.dismount?.airtime ?? 0;
 
 const drawer = (run: DraftRun, scale: number): ((t: number) => Figure) => {
   const { ride, nodes } = run;
   const input = { ride, crash: undefined, motion: rideMotion(ride), groundY: groundYOf(nodes) };
-  return (t) => figureAt(input, playbackAt(ride, undefined, t, run.params.gravity), t, 0, scale);
+  const cart = inCart;
+  return (t) => {
+    const playback = playbackAt(ride, undefined, t, run.params.gravity);
+    return cart ? cartFigureAt(input, nodes, playback, t, 0, scale) : figureAt(input, playback, t, 0, scale);
+  };
 };
 
 const riderAtTime = ({ ride, params }: DraftRun, t: number): Point & { heading: number } => {
@@ -275,276 +314,298 @@ describe('the landings tried', () => {
 });
 
 describe.each([
-  ['normal gravity', RUNS],
-  ['low gravity', FLOATING],
-])('landing on the feet in %s', (_gravity, runs) => {
-  it('shows the standing pose at the instant of touchdown', () => {
-    for (const [i, run] of runs.entries()) {
-      for (const scale of SCALES) expectWithin(swapGap(run, scale, 1e-9), 3, `run ${String(i)}`);
-    }
+  ['on a slide', false],
+  ['out of a cart', true],
+])('%s', (_name, cart) => {
+  beforeAll(() => {
+    inCart = cart;
   });
 
-  it('shows it already in the last frame of the flight, at 60 and 120 fps', () => {
-    for (const run of runs) {
-      for (const scale of SCALES) {
-        for (const rate of RATES) {
-          for (const phase of PHASES) expectWithin(swapGap(run, scale, phase / rate), 3, String(phase / rate));
+  describe.each([
+    ['normal gravity', RUNS],
+    ['low gravity', FLOATING],
+    ['the gravity of the mine', HEAVY],
+  ])('landing on the feet in %s', (_gravity, runs) => {
+    it('shows the standing pose at the instant of touchdown', () => {
+      for (const [i, run] of runs.entries()) {
+        for (const scale of SCALES) expectWithin(swapGap(run, scale, 1e-9), 3, `run ${String(i)}`);
+      }
+    });
+
+    it('shows it already in the last frame of the flight, at 60 and 120 fps', () => {
+      for (const run of runs) {
+        for (const scale of SCALES) {
+          for (const rate of RATES) {
+            for (const phase of PHASES) expectWithin(swapGap(run, scale, phase / rate), 3, String(phase / rate));
+          }
         }
       }
-    }
-  });
+    });
 
-  const slot = (name: string): string[] => SKINS.filter((skin) => skin.slot === name).map((skin) => skin.id);
-  const looks = slot('head').flatMap((head) =>
-    slot('top').flatMap((top) => slot('hair').map((hair): Look => ({ ...DEFAULT_LOOK, head, top, hair }))),
-  );
+    const slot = (name: string): string[] => SKINS.filter((skin) => skin.slot === name).map((skin) => skin.id);
+    const looks = slot('head').flatMap((head) =>
+      slot('top').flatMap((top) => slot('hair').map((hair): Look => ({ ...DEFAULT_LOOK, head, top, hair }))),
+    );
 
-  it('matches the hands, shoes and head of the standing art in every look', () => {
-    const [run] = runs;
-    if (!run) throw new Error('no landing');
-    for (const look of looks) {
-      const label = [look.head, look.top, look.hair].join(' ');
-      expectWithin(swapGap(run, MAX_BUILD_SCALE, 1e-9, look), 1, label);
-      const arts = riderArt(look);
-      const [head] = numbers(arts.head, HEADS);
-      expect(head, label).toBeDefined();
-      const faceOf = recordPaint(arts.head.paint).map((op) => op.join(' '));
-      const standing = recordPaint(arts.standing.paint).map((op) => op.join(' '));
-      // the whole head drawing, hat included, is painted the same on the standing figure
-      expect(standing.join('\n'), label).toContain(faceOf.slice(-8).join('\n'));
-    }
-  });
-
-  it('grows the head steadily to the size of the standing one', () => {
-    const standingUnits = STANDING_UNIT / RIDER_ART.head.unit;
-    for (const run of runs) {
-      const draw = drawer(run, MAX_BUILD_SCALE);
-      let before = 1;
-      for (const t of flightFrames(run, 120, 0.5)) {
-        const figure = draw(t);
-        if (figure.kind !== 'seated') throw new Error('not seated');
-        const scale = figure.landing?.headScale ?? 1;
-        expect(scale).toBeGreaterThanOrEqual(before - 1e-9);
-        before = scale;
+    it('matches the hands, shoes and head of the standing art in every look', () => {
+      const [run] = runs;
+      if (!run) throw new Error('no landing');
+      for (const look of looks) {
+        const label = [look.head, look.top, look.hair].join(' ');
+        expectWithin(swapGap(run, MAX_BUILD_SCALE, 1e-9, look), 1, label);
+        const arts = riderArt(look);
+        const [head] = numbers(arts.head, HEADS);
+        expect(head, label).toBeDefined();
+        const faceOf = recordPaint(arts.head.paint).map((op) => op.join(' '));
+        const standing = recordPaint(arts.standing.paint).map((op) => op.join(' '));
+        // the whole head drawing, hat included, is painted the same on the standing figure
+        expect(standing.join('\n'), label).toContain(faceOf.slice(-8).join('\n'));
       }
-      expect(before).toBeCloseTo(standingUnits, 9);
-    }
-  });
+    });
 
-  it('gets the rider up a little at a time, with no snap anywhere in the flight', () => {
-    // the measured worst a frame at each rate, the flight left out, rounded outwards: dp, radians and head scale
-    const LIMITS = {
-      60: { torso: 4.5, head: 6.5, nearHand: 13.5, nearShoe: 11.5, farShoe: 11.5, legAngle: 0.35, headScale: 0.08 },
-      120: { torso: 2.5, head: 3.5, nearHand: 7, nearShoe: 6, farShoe: 6, legAngle: 0.18, headScale: 0.04 },
-    } as const;
-    for (const rate of [60, 120] as const) {
-      const worst = { torso: 0, head: 0, nearHand: 0, nearShoe: 0, farShoe: 0, legAngle: 0, headScale: 0 };
+    it('grows the head steadily to the size of the standing one', () => {
+      const standingUnits = STANDING_UNIT / RIDER_ART.head.unit;
       for (const run of runs) {
+        const draw = drawer(run, MAX_BUILD_SCALE);
+        let before = 1;
+        for (const t of flightFrames(run, 120, 0.5)) {
+          const figure = draw(t);
+          if (figure.kind !== 'seated') throw new Error('not seated');
+          const scale = figure.landing?.headScale ?? 1;
+          expect(scale).toBeGreaterThanOrEqual(before - 1e-9);
+          before = scale;
+        }
+        expect(before).toBeCloseTo(standingUnits, 9);
+      }
+    });
+
+    it('gets the rider up a little at a time, with no snap anywhere in the flight', () => {
+      // the measured worst a frame at each rate, the flight left out, rounded outwards: dp, radians and head scale
+      const LIMITS = {
+        60: { torso: 4.5, head: 6.5, nearHand: 13.5, nearShoe: 11.5, farShoe: 11.5, legAngle: 0.35, headScale: 0.08 },
+        120: { torso: 2.5, head: 3.5, nearHand: 7, nearShoe: 6, farShoe: 6, legAngle: 0.18, headScale: 0.04 },
+      } as const;
+      for (const rate of [60, 120] as const) {
+        const worst = { torso: 0, head: 0, nearHand: 0, nearShoe: 0, farShoe: 0, legAngle: 0, headScale: 0 };
+        for (const run of runs) {
+          for (const scale of SCALES) {
+            const draw = drawer(run, scale);
+            for (const phase of PHASES) {
+              let before: { rider: Point; points: Points; legAngle: number; headScale: number } | undefined;
+              for (const t of flightFrames(run, rate, phase - 0.02)) {
+                const figure = draw(t);
+                if (figure.kind !== 'seated') throw new Error('not seated');
+                const now = {
+                  rider: riderAtTime(run, t),
+                  points: pointsOf(figure, scale),
+                  legAngle: figure.parts.leg.angle,
+                  headScale: figure.landing?.headScale ?? 1,
+                };
+                if (before) {
+                  for (const name of ['torso', 'head', 'nearHand', 'nearShoe', 'farShoe'] as const) {
+                    const dx = now.points[name].x - now.rider.x - (before.points[name].x - before.rider.x);
+                    const dy = now.points[name].y - now.rider.y - (before.points[name].y - before.rider.y);
+                    worst[name] = Math.max(worst[name], Math.hypot(dx, dy) * scale);
+                  }
+                  worst.legAngle = Math.max(worst.legAngle, Math.abs(now.legAngle - before.legAngle));
+                  worst.headScale = Math.max(worst.headScale, Math.abs(now.headScale - before.headScale));
+                }
+                before = now;
+              }
+            }
+          }
+        }
+        // the mine's steeper drop swings the legs faster, on a slide too; each limit is that one's measured worst
+        const steeper = {
+          slide: {
+            60: { nearShoe: 17.1, farShoe: 16.4, legAngle: 0.52 },
+            120: { nearShoe: 8.7, farShoe: 8.3, legAngle: 0.27 },
+          },
+          cart: {
+            60: { nearShoe: 17.6, farShoe: 17, legAngle: 0.52 },
+            120: { nearShoe: 8.9, farShoe: 8.6, legAngle: 0.27 },
+          },
+        }[inCart ? 'cart' : 'slide'][rate];
+        const limits = runs === HEAVY ? { ...LIMITS[rate], ...steeper } : LIMITS[rate];
+        for (const [name, limit] of Object.entries(limits) as [keyof typeof worst, number][]) {
+          expect(worst[name], `${name} at ${String(rate)} fps`).toBeLessThanOrEqual(limit);
+        }
+      }
+    });
+
+    it('keeps the soles clear of the ground all through the flight, so they touch it only at the change', () => {
+      for (const run of runs) {
+        const groundY = groundYOf(run.nodes);
+        for (const scale of SCALES) {
+          const draw = drawer(run, scale);
+          for (const rate of RATES) {
+            for (const phase of PHASES) {
+              for (const t of flightFrames(run, rate, phase - 0.05)) {
+                expect(lowestSole(draw(t), scale), `at ${String(t - run.ride.time)}`).toBeGreaterThan(groundY);
+              }
+            }
+          }
+          expect(draw(run.ride.time)).toMatchObject({
+            kind: 'standing',
+            at: { y: expect.closeTo(groundY, 9) as number },
+          });
+        }
+      }
+    });
+
+    it('keeps the torso and head falling while the rider gets up, and bounds how far hands and shoes turn back', () => {
+      const { worst, soleRise } = turnsBack(runs);
+      for (const name of NAMES) {
+        // the far hand sweeps right round the body; only the speed of that is held, below
+        if (name === 'farHand') continue;
+        expect(worst.get(name)?.back, name).toBeLessThanOrEqual(LIMITS[name].back);
+        expect(worst.get(name)?.slowest, name).toBeGreaterThanOrEqual(LIMITS[name].slowest);
+      }
+      // dp a frame: the soles may be drawn up this little as the flight steepens
+      expect(soleRise).toBeLessThanOrEqual(0.5);
+    });
+
+    it('raises the far hand evenly, from the takeoff to the touchdown', () => {
+      let short = 0;
+      let long = 0;
+      for (const run of runs) {
+        const airtime = airtimeOf(run);
         for (const scale of SCALES) {
           const draw = drawer(run, scale);
           for (const phase of PHASES) {
-            let before: { rider: Point; points: Points; legAngle: number; headScale: number } | undefined;
-            for (const t of flightFrames(run, rate, phase - 0.02)) {
-              const figure = draw(t);
-              if (figure.kind !== 'seated') throw new Error('not seated');
-              const now = {
-                rider: riderAtTime(run, t),
-                points: pointsOf(figure, scale),
-                legAngle: figure.parts.leg.angle,
-                headScale: figure.landing?.headScale ?? 1,
-              };
+            let before: Point | undefined;
+            // from the last frame on the slide on
+            for (let t = run.ride.time - airtime + (phase - 1) / 60; t < run.ride.time; t += 1 / 60) {
+              const rider = riderAtTime(run, t);
+              const hand = pointsOf(draw(t), scale).farHand;
+              const now = { x: hand.x - rider.x, y: hand.y - rider.y };
               if (before) {
-                for (const name of ['torso', 'head', 'nearHand', 'nearShoe', 'farShoe'] as const) {
-                  const dx = now.points[name].x - now.rider.x - (before.points[name].x - before.rider.x);
-                  const dy = now.points[name].y - now.rider.y - (before.points[name].y - before.rider.y);
-                  worst[name] = Math.max(worst[name], Math.hypot(dx, dy) * scale);
-                }
-                worst.legAngle = Math.max(worst.legAngle, Math.abs(now.legAngle - before.legAngle));
-                worst.headScale = Math.max(worst.headScale, Math.abs(now.headScale - before.headScale));
+                const step = Math.hypot(now.x - before.x, now.y - before.y) * scale;
+                if (airtime > 0.3) long = Math.max(long, step);
+                else short = Math.max(short, step);
               }
               before = now;
             }
           }
         }
       }
-      for (const [name, limit] of Object.entries(LIMITS[rate]) as [keyof typeof worst, number][]) {
-        expect(worst[name], `${name} at ${String(rate)} fps`).toBeLessThanOrEqual(limit);
-      }
-    }
-  });
+      // dp a frame at 60 fps, the flight left out; a short drop has to hurry to be up at the touchdown
+      expect(long).toBeLessThanOrEqual(8.5);
+      expect(short).toBeLessThanOrEqual(18);
+    });
 
-  it('keeps the soles clear of the ground all through the flight, so they touch it only at the change', () => {
-    for (const run of runs) {
-      const groundY = groundYOf(run.nodes);
-      for (const scale of SCALES) {
-        const draw = drawer(run, scale);
-        for (const rate of RATES) {
-          for (const phase of PHASES) {
-            for (const t of flightFrames(run, rate, phase - 0.05)) {
-              expect(lowestSole(draw(t), scale), `at ${String(t - run.ride.time)}`).toBeGreaterThan(groundY);
+    it('keeps every part above the ground all through the flight', () => {
+      const parts = DRAW_ORDER.filter((name) => name !== 'leg').map(
+        (name) => [name, RIDER_ART[name], paintedSpots(RIDER_ART[name].paint)] as const,
+      );
+      for (const run of runs) {
+        const groundY = groundYOf(run.nodes);
+        for (const scale of SCALES) {
+          const draw = drawer(run, scale);
+          const f = riderRadius(scale) / scale;
+          for (const t of flightFrames(run, 60, 0.3)) {
+            const figure = draw(t);
+            if (figure.kind !== 'seated') throw new Error('not seated');
+            let lowest = Number.POSITIVE_INFINITY;
+            for (const [name, art, spots] of parts) {
+              const unit = art.unit * f * (name === 'head' ? (figure.landing?.headScale ?? 1) : 1);
+              for (const { x, y, r } of spots) {
+                lowest = Math.min(lowest, onPart(figure.parts[name], x, y, unit).y - r * unit);
+              }
             }
-          }
-        }
-        expect(draw(run.ride.time)).toMatchObject({
-          kind: 'standing',
-          at: { y: expect.closeTo(groundY, 9) as number },
-        });
-      }
-    }
-  });
-
-  it('keeps the torso and head falling while the rider gets up, and bounds how far hands and shoes turn back', () => {
-    const { worst, soleRise } = turnsBack(runs);
-    for (const name of NAMES) {
-      // the far hand sweeps right round the body; only the speed of that is held, below
-      if (name === 'farHand') continue;
-      expect(worst.get(name)?.back, name).toBeLessThanOrEqual(LIMITS[name].back);
-      expect(worst.get(name)?.slowest, name).toBeGreaterThanOrEqual(LIMITS[name].slowest);
-    }
-    // dp a frame: the soles may be drawn up this little as the flight steepens
-    expect(soleRise).toBeLessThanOrEqual(0.5);
-  });
-
-  it('raises the far hand evenly, from the takeoff to the touchdown', () => {
-    let short = 0;
-    let long = 0;
-    for (const run of runs) {
-      const airtime = airtimeOf(run);
-      for (const scale of SCALES) {
-        const draw = drawer(run, scale);
-        for (const phase of PHASES) {
-          let before: Point | undefined;
-          // from the last frame on the slide on
-          for (let t = run.ride.time - airtime + (phase - 1) / 60; t < run.ride.time; t += 1 / 60) {
-            const rider = riderAtTime(run, t);
-            const hand = pointsOf(draw(t), scale).farHand;
-            const now = { x: hand.x - rider.x, y: hand.y - rider.y };
-            if (before) {
-              const step = Math.hypot(now.x - before.x, now.y - before.y) * scale;
-              if (airtime > 0.3) long = Math.max(long, step);
-              else short = Math.max(short, step);
-            }
-            before = now;
+            expect(lowest, `at ${String(t - run.ride.time)}`).toBeGreaterThan(groundY);
           }
         }
       }
-    }
-    // dp a frame at 60 fps, the flight left out; a short drop has to hurry to be up at the touchdown
-    expect(long).toBeLessThanOrEqual(8.5);
-    expect(short).toBeLessThanOrEqual(18);
-  });
+    });
 
-  it('keeps every part above the ground all through the flight', () => {
-    const parts = DRAW_ORDER.filter((name) => name !== 'leg').map(
-      (name) => [name, RIDER_ART[name], paintedSpots(RIDER_ART[name].paint)] as const,
-    );
-    for (const run of runs) {
-      const groundY = groundYOf(run.nodes);
-      for (const scale of SCALES) {
-        const draw = drawer(run, scale);
-        const f = riderRadius(scale) / scale;
-        for (const t of flightFrames(run, 60, 0.3)) {
-          const figure = draw(t);
-          if (figure.kind !== 'seated') throw new Error('not seated');
-          let lowest = Number.POSITIVE_INFINITY;
-          for (const [name, art, spots] of parts) {
-            const unit = art.unit * f * (name === 'head' ? (figure.landing?.headScale ?? 1) : 1);
-            for (const { x, y, r } of spots) {
-              lowest = Math.min(lowest, onPart(figure.parts[name], x, y, unit).y - r * unit);
-            }
-          }
-          expect(lowest, `at ${String(t - run.ride.time)}`).toBeGreaterThan(groundY);
-        }
-      }
-    }
-  });
-
-  it('keeps the legs from showing above or behind the body', () => {
-    const spots = paintedSpots(RIDER_ART.legSingle.paint);
-    for (const run of runs) {
-      for (const scale of SCALES) {
-        const unit = STANDING_UNIT * (riderRadius(scale) / scale);
-        const draw = drawer(run, scale);
-        for (const t of flightFrames(run, 60, 0.5)) {
-          const figure = draw(t);
-          if (figure.kind !== 'seated' || !figure.landing) continue;
-          const { torso, leg } = figure.parts;
-          for (const pose of [leg, figure.landing.farLeg]) {
-            for (const { x, y, r } of spots) {
-              const at = onPart(pose, x, y, unit);
-              const [dx, dy] = [(at.x - torso.x) / unit, (at.y - torso.y) / unit];
-              const across = dx * Math.cos(torso.angle) + dy * Math.sin(torso.angle);
-              const along = dy * Math.cos(torso.angle) - dx * Math.sin(torso.angle);
-              // a leg held out in front is how the rider sits
-              if (along <= 0 || across >= 0) continue;
-              // past the outline of the body: a pill of radius 64.5 around a segment 72 long
-              const outside = Math.hypot(across, along - Math.min(36, along)) + r - 64.5;
-              expect(outside * unit * scale).toBeLessThanOrEqual(1);
+    it('keeps the legs from showing above or behind the body', () => {
+      const spots = paintedSpots(RIDER_ART.legSingle.paint);
+      for (const run of runs) {
+        for (const scale of SCALES) {
+          const unit = STANDING_UNIT * (riderRadius(scale) / scale);
+          const draw = drawer(run, scale);
+          for (const t of flightFrames(run, 60, 0.5)) {
+            const figure = draw(t);
+            if (figure.kind !== 'seated' || !figure.landing) continue;
+            const { torso, leg } = figure.parts;
+            for (const pose of [leg, figure.landing.farLeg]) {
+              for (const { x, y, r } of spots) {
+                const at = onPart(pose, x, y, unit);
+                const [dx, dy] = [(at.x - torso.x) / unit, (at.y - torso.y) / unit];
+                const across = dx * Math.cos(torso.angle) + dy * Math.sin(torso.angle);
+                const along = dy * Math.cos(torso.angle) - dx * Math.sin(torso.angle);
+                // a leg held out in front is how the rider sits
+                if (along <= 0 || across >= 0) continue;
+                // past the outline of the body: a pill of radius 64.5 around a segment 72 long
+                const outside = Math.hypot(across, along - Math.min(36, along)) + r - 64.5;
+                expect(outside * unit * scale).toBeLessThanOrEqual(1);
+              }
             }
           }
         }
       }
-    }
+    });
   });
-});
 
-/** Every track of up to four pieces that lands after a short flight, once for each set of physics. */
-const shortFlights = (): readonly DraftRun[] => {
-  const found = new Map<string, DraftRun>();
-  for (const world of WORLDS) {
-    for (const level of world.levels) {
-      const context = levelContext(world, level);
-      const pieces: PieceKind[] = [];
-      const visit = (): void => {
-        for (const kind of context.pieces) {
-          if (!canAddPiece({ pieces }, kind, context)) continue;
-          pieces.push(kind);
-          const run = prepareRide({ pieces: [...pieces] }, context);
-          if (run?.ride.dismount?.result === 'landed' && airtimeOf(run) < 0.6) {
-            found.set(JSON.stringify([run.params, context.start, pieces]), run);
+  /** Every track of up to four pieces that lands after a short flight, once for each set of physics. */
+  const shortFlights = (): readonly DraftRun[] => {
+    const found = new Map<string, DraftRun>();
+    for (const world of WORLDS) {
+      for (const level of world.levels) {
+        const context = levelContext(world, level);
+        const pieces: PieceKind[] = [];
+        const visit = (): void => {
+          for (const kind of context.pieces) {
+            if (!canAddPiece({ pieces }, kind, context)) continue;
+            pieces.push(kind);
+            const run = prepareRide({ pieces: [...pieces] }, context);
+            if (run?.ride.dismount?.result === 'landed' && airtimeOf(run) < 0.6) {
+              found.set(JSON.stringify([run.params, context.start, pieces]), run);
+            }
+            if (pieces.length < Math.min(level.budget, 4)) visit();
+            pieces.pop();
           }
-          if (pieces.length < Math.min(level.budget, 4)) visit();
-          pieces.pop();
-        }
-      };
-      visit();
+        };
+        visit();
+      }
     }
-  }
-  return [...found.values()];
-};
+    return [...found.values()];
+  };
 
-describe('the far shoe after a short flight', () => {
-  it('does not slide back on a low drop in the second world', () => {
-    const [world] = WORLDS.filter(({ id }) => id === 'w2');
-    const level = world?.levels.find(({ id }) => id === 'w2-l01');
-    if (!world || !level) throw new Error('no w2-l01');
-    const run = prepareRide({ pieces: ['curve-up', 'curve-up', 'bump', 'curve-up'] }, levelContext(world, level));
-    if (run?.ride.dismount?.result !== 'landed') throw new Error('does not land');
-    const { worst, soleRise } = turnsBack([run]);
-    expect(worst.get('farShoe')?.back).toBeLessThanOrEqual(LIMITS.farShoe.back);
-    expect(soleRise).toBeLessThanOrEqual(0.5);
+  describe('the far shoe after a short flight', () => {
+    it('does not slide back on a low drop in the second world', () => {
+      const [world] = WORLDS.filter(({ id }) => id === 'w2');
+      const level = world?.levels.find(({ id }) => id === 'w2-l01');
+      if (!world || !level) throw new Error('no w2-l01');
+      const run = prepareRide({ pieces: ['curve-up', 'curve-up', 'bump', 'curve-up'] }, levelContext(world, level));
+      if (run?.ride.dismount?.result !== 'landed') throw new Error('does not land');
+      const { worst, soleRise } = turnsBack([run]);
+      expect(worst.get('farShoe')?.back).toBeLessThanOrEqual(LIMITS.farShoe.back);
+      expect(soleRise).toBeLessThanOrEqual(0.5);
+    });
+
+    it('does not slide back on any track of up to four pieces, in any world', () => {
+      const runs = shortFlights();
+      expect(runs.length).toBeGreaterThan(100);
+      const { worst, soleRise } = turnsBack(runs);
+      expect(worst.get('farShoe')?.back).toBeLessThanOrEqual(LIMITS.farShoe.back);
+      expect(soleRise).toBeLessThanOrEqual(0.5);
+    });
   });
 
-  it('does not slide back on any track of up to four pieces, in any world', () => {
-    const runs = shortFlights();
-    expect(runs.length).toBeGreaterThan(100);
-    const { worst, soleRise } = turnsBack(runs);
-    expect(worst.get('farShoe')?.back).toBeLessThanOrEqual(LIMITS.farShoe.back);
-    expect(soleRise).toBeLessThanOrEqual(0.5);
-  });
-});
-
-describe('the soles after a long flight', () => {
-  it('stay up where they met the ground, not sunk as after a short one', () => {
-    const [world] = WORLDS.filter(({ id }) => id === 'w4');
-    const level = world?.levels.find(({ id }) => id === 'w4-l03');
-    if (!world || !level) throw new Error('no w4-l03');
-    const pieces: PieceKind[] = ['curve-up', 'bump', 'bump', 'bump', 'bump', 'straight'];
-    const run = prepareRide({ pieces }, levelContext(world, level));
-    if (run?.ride.dismount?.result !== 'landed') throw new Error('does not land');
-    expect(airtimeOf(run)).toBeGreaterThan(0.6);
-    const figure = drawer(run, MAX_BUILD_SCALE)(run.ride.time - 0.1);
-    const height = (lowestSole(figure, MAX_BUILD_SCALE) - groundYOf(run.nodes)) * MAX_BUILD_SCALE;
-    expect(height).toBeCloseTo(12.3, 0);
+  describe('the soles after a long flight', () => {
+    it('stay up where they met the ground, not sunk as after a short one', () => {
+      const [world] = WORLDS.filter(({ id }) => id === 'w4');
+      const level = world?.levels.find(({ id }) => id === 'w4-l03');
+      if (!world || !level) throw new Error('no w4-l03');
+      const pieces: PieceKind[] = ['curve-up', 'bump', 'bump', 'bump', 'bump', 'straight'];
+      const run = prepareRide({ pieces }, levelContext(world, level));
+      if (run?.ride.dismount?.result !== 'landed') throw new Error('does not land');
+      expect(airtimeOf(run)).toBeGreaterThan(0.6);
+      const figure = drawer(run, MAX_BUILD_SCALE)(run.ride.time - 0.1);
+      const height = (lowestSole(figure, MAX_BUILD_SCALE) - groundYOf(run.nodes)) * MAX_BUILD_SCALE;
+      expect(height).toBeCloseTo(12.3, 0);
+    });
   });
 });

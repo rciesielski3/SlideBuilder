@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseTheme, themeOf } from './themes';
+import themes from './themes.json';
 import { WORLDS } from './worlds';
 
 const valid = {
@@ -164,6 +165,29 @@ describe('themes', () => {
     });
     expect(parseTheme('t', { ...valid, ...roofed, glow: 0.34 }).glow).toBe(0.34);
   });
+
+  const boards = { body: '#b97a45', plank: '#a06434', strap: '#8a4a2c' };
+
+  it('reads a cart on a rail', () => {
+    expect(parseTheme('t', { ...valid, ...roofed, cart: boards }).cart).toEqual({
+      body: 0xb97a45,
+      plank: 0xa06434,
+      strap: 0x8a4a2c,
+    });
+    expect(parseTheme('t', { ...valid, ...roofed })).not.toHaveProperty('cart');
+  });
+
+  it('gives a cart to the one theme with a rail to put it on', () => {
+    const withCart = Object.keys(themes).filter((id) => themeOf(id).cart !== undefined);
+    expect(withCart).toEqual(['mine']);
+  });
+
+  it.each([{ cart: 'wood' }, { cart: { body: '#b97a45' } }, { cart: boards, rail: undefined }])(
+    'rejects the cart %j',
+    (patch) => {
+      expect(() => parseTheme('t', { ...valid, ...roofed, ...patch })).toThrow('theme t');
+    },
+  );
 
   it.each([
     { ceiling: 'glass' },

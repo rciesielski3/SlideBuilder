@@ -1,6 +1,8 @@
 import type * as Phaser from 'phaser';
+import type { Cart } from '../content/themes';
 import { addCanvasTexture, sceneKey } from './canvasTexture';
 import { DEFAULT_LOOK, type Look, type Pose } from '../core';
+import { cartArt } from './lookArt/cart';
 import { deckHeadTop, headOutline, lookKey, riderArt, type Art, type ArtName } from './riderArt';
 import { ratioOf } from './utils/density';
 import { textureSize } from './utils/planes';
@@ -15,7 +17,8 @@ import {
 import { MAX_BUILD_SCALE, type ViewTransform } from './utils/view';
 
 // behind the near wall while seated, above it once off the slide; all below the HUD at 0
-export const RIDER_DEPTH = { seated: -2.5, ragdoll: -1.5, standing: -1.5 } as const;
+// a rider in a cart sits above the rail and behind the cart's front
+export const RIDER_DEPTH = { seated: -2.5, aboard: -1.8, cart: -1.7, ragdoll: -1.5, standing: -1.5 } as const;
 
 // the biggest radius any view asks for, so every texture is only ever scaled down
 const BAKE_RADIUS_DP = riderRadius(MAX_BUILD_SCALE);
@@ -31,11 +34,13 @@ interface Images {
   readonly hair: Phaser.GameObjects.Image | undefined;
   readonly keys: readonly string[];
   // setDepth queues a sort of the display list, so it runs only when this changes
-  layered?: keyof typeof RIDER_DEPTH;
+  layered?: Exclude<keyof typeof RIDER_DEPTH, 'cart'>;
 }
 
 export class Rider {
   private images: Images | undefined;
+  private cart: Cart | undefined;
+  private cartImage: { readonly image: Phaser.GameObjects.Image; readonly ratio: number } | undefined;
 
   constructor(
     private readonly scene: Phaser.Scene,
@@ -49,6 +54,13 @@ export class Rider {
     this.destroy();
   }
 
+  /** The cart the rider goes in, in worlds that have one. */
+  setCart(cart: Cart | undefined): void {
+    if (cart === this.cart) return;
+    this.cart = cart;
+    this.destroyCart();
+  }
+
   get deckHeadTop(): number {
     return deckHeadTop(this.look);
   }
@@ -57,7 +69,7 @@ export class Rider {
     return headOutline(this.look);
   }
 
-  private keyOf(name: ArtName | 'hair'): string {
+  private keyOf(name: ArtName | 'hair' | 'cart'): string {
     return sceneKey(this.scene, `rider:${name}`);
   }
 
@@ -67,6 +79,7 @@ export class Rider {
     const radius = riderRadius(view.scale);
     const scale = radius / (BAKE_RADIUS_DP * ratio);
     const landing = figure.kind === 'seated' ? figure.landing : undefined;
+    this.drawCart(figure.cart, view);
     standing.setVisible(figure.kind === 'standing');
     for (const name of DRAW_ORDER) parts[name].setVisible(figure.kind !== 'standing');
     farLeg.setVisible(landing !== undefined);
@@ -87,7 +100,10 @@ export class Rider {
     if (hair) place(hair, figure.parts.head, headScale);
     if (landing) place(farLeg, landing.farLeg, scale);
     // a rider getting to their feet is off the slide, so its end must not be drawn over them
-    const layer = landing ? 'standing' : figure.kind;
+    // over its cart a rider stays behind the front of it, whatever they are doing, so that nothing pops forward
+    let layer: NonNullable<Images['layered']> = landing ? 'standing' : figure.kind;
+    if (figure.inCart) layer = 'aboard';
+    else if (figure.cart && layer === 'seated') layer = 'standing';
     if (images.layered !== layer) {
       for (const image of [hair, farLeg, ...Object.values(parts)]) image?.setDepth(RIDER_DEPTH[layer]);
       images.layered = layer;
@@ -96,14 +112,59 @@ export class Rider {
 
   hide(): void {
     for (const image of this.all()) image.setVisible(false);
+    this.cartImage?.image.setVisible(false);
   }
 
   destroy(): void {
+    this.destroyCart();
     const images = this.images;
     if (!images) return;
     for (const image of this.all()) image.destroy();
     for (const key of images.keys) this.scene.textures.remove(key);
     this.images = undefined;
+  }
+
+  private drawCart(at: Pose | undefined, view: ViewTransform): void {
+    if (!at || !this.cart) {
+      this.cartImage?.image.setVisible(false);
+      return;
+    }
+    const { image, ratio } = this.prepareCart(this.cart);
+    const to = view.toScreen(at);
+    image
+      .setVisible(true)
+      .setPosition(to.x, to.y)
+      .setRotation(-at.angle)
+      .setScale(riderRadius(view.scale) / (BAKE_RADIUS_DP * ratio));
+  }
+
+  private prepareCart(cart: Cart): NonNullable<Rider['cartImage']> {
+    const ratio = ratioOf(this.scene.scale);
+    if (this.cartImage?.ratio === ratio) return this.cartImage;
+    this.destroyCart();
+    const art = cartArt(cart);
+    const key = this.keyOf('cart');
+    this.bake(key, art, art.unit * BAKE_RADIUS_DP * ratio);
+    this.cartImage = { image: this.picture(key, art).setDepth(RIDER_DEPTH.cart), ratio };
+    return this.cartImage;
+  }
+
+  private destroyCart(): void {
+    if (!this.cartImage) return;
+    this.cartImage.image.destroy();
+    this.scene.textures.remove(this.keyOf('cart'));
+    this.cartImage = undefined;
+  }
+
+  private bake(key: string, art: Art, texel: number): void {
+    addCanvasTexture(this.scene, key, textureSize(art, texel), { x: texel, y: texel }, (ctx) => {
+      ctx.translate(-art.left, -art.top);
+      art.paint(ctx);
+    });
+  }
+
+  private picture(key: string, art: Art): Phaser.GameObjects.Image {
+    return this.scene.add.image(0, 0, key).setOrigin(-art.left / art.width, (art.pivotY - art.top) / art.height);
   }
 
   private all(): Phaser.GameObjects.Image[] {
@@ -118,17 +179,9 @@ export class Rider {
     this.destroy();
     const arts = riderArt(this.look);
     for (const [name, art] of Object.entries(arts) as [ArtName | 'hair', Art][]) {
-      const texel = art.unit * BAKE_RADIUS_DP * ratio * headroomOf(name);
-      const pixels = textureSize(art, texel);
-      addCanvasTexture(this.scene, this.keyOf(name), pixels, { x: texel, y: texel }, (ctx) => {
-        ctx.translate(-art.left, -art.top);
-        art.paint(ctx);
-      });
+      this.bake(this.keyOf(name), art, art.unit * BAKE_RADIUS_DP * ratio * headroomOf(name));
     }
-    const image = (name: ArtName | 'hair', art: Art): Phaser.GameObjects.Image =>
-      this.scene.add
-        .image(0, 0, this.keyOf(name))
-        .setOrigin(-art.left / art.width, (art.pivotY - art.top) / art.height);
+    const image = (name: ArtName | 'hair', art: Art): Phaser.GameObjects.Image => this.picture(this.keyOf(name), art);
     // made first: parts of one depth are drawn in the order they were made, so the loose hair falls behind the body
     const hair = arts.hair && image('hair', arts.hair);
     let farLeg: Phaser.GameObjects.Image | undefined;

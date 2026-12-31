@@ -16,11 +16,15 @@ const spies = vi.hoisted(() => {
     paintTrackFront: painter(),
     paintSkyArch: painter(),
     paintFigure: vi.fn(),
+    paintArt: vi.fn(),
     paintReflection: painter(),
+    paintCeiling: painter(),
+    paintGlow: painter(),
+    paintLode: painter(),
   };
 });
 vi.mock('./paintBackdrop', () => spies);
-vi.mock('./riderArt', () => ({ paintFigure: spies.paintFigure }));
+vi.mock('./riderArt', () => ({ paintFigure: spies.paintFigure, paintArt: spies.paintArt }));
 vi.mock('./paintScenery', async (original) => ({
   ...(await original<typeof import('./paintScenery')>()),
   paintReflection: spies.paintReflection,
@@ -81,6 +85,19 @@ describe('world card preview', () => {
     paintPreview(theme, size, { muted: false, rider: true })(recorder().ctx);
     paintPreview(theme, size, { muted: true, rider: false })(recorder().ctx);
     expect(spies.paintFigure).toHaveBeenCalledTimes(1);
+  });
+
+  it('puts the rider of a world with a cart over the rail and the cart in front of them', () => {
+    const mine = themeOf('mine');
+    paintPreview(mine, size, { muted: false, rider: true })(recorder().ctx);
+    const order = (spy: ReturnType<typeof vi.fn>): number => spy.mock.invocationCallOrder[0] ?? Number.NaN;
+    expect(order(spies.paintTrackFront)).toBeLessThan(order(spies.paintFigure));
+    expect(order(spies.paintFigure)).toBeLessThan(order(spies.paintArt));
+  });
+
+  it('paints no cart in a world without one', () => {
+    paintPreview(theme, size, { muted: false, rider: true })(recorder().ctx);
+    expect(spies.paintArt).not.toHaveBeenCalled();
   });
 
   const named = (calls: readonly unknown[][], name: string): unknown[][] => calls.filter((c) => c[0] === name);

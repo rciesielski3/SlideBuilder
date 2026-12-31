@@ -1,6 +1,6 @@
 import type { Paint } from './paintBackdrop';
 import { PALETTE } from './theme';
-import { DEFAULT_LOOK, type Look, type Point } from '../core';
+import { DEFAULT_LOOK, type Look, type Point, type Pose } from '../core';
 import { HAIR_COLOURS } from '../content/skins';
 import { HATS } from './lookArt/hats';
 import { HAIRDOS } from './lookArt/hair';
@@ -347,6 +347,24 @@ export const lookPictures = (look: Look): LookPictures => {
 
 export const RIDER_ART: RiderArt = riderArt(DEFAULT_LOOK);
 
+/** Paints one drawing with its pivot at the pose, turned about it; `radius` is the rider's size in dp. */
+export const paintArt = (
+  ctx: CanvasRenderingContext2D,
+  art: Art,
+  pose: Pose,
+  toScreen: (p: Point) => Point,
+  radius: number,
+): void => {
+  const at = toScreen(pose);
+  ctx.save();
+  ctx.translate(at.x, at.y);
+  ctx.rotate(-pose.angle);
+  ctx.scale(art.unit * radius, art.unit * radius);
+  ctx.translate(0, -art.pivotY);
+  art.paint(ctx);
+  ctx.restore();
+};
+
 /** Paints a seated or ragdoll figure in place, each part turned about its pivot; `radius` is the rider's size in dp. */
 export const paintFigure = (
   ctx: CanvasRenderingContext2D,
@@ -357,13 +375,6 @@ export const paintFigure = (
 ): void => {
   const layers = DRAW_ORDER.map((name) => [arts[name], parts[name]] as const);
   for (const [art, pose] of arts.hair ? [[arts.hair, parts.head] as const, ...layers] : layers) {
-    const at = toScreen(pose);
-    ctx.save();
-    ctx.translate(at.x, at.y);
-    ctx.rotate(-pose.angle);
-    ctx.scale(art.unit * radius, art.unit * radius);
-    ctx.translate(0, -art.pivotY);
-    art.paint(ctx);
-    ctx.restore();
+    paintArt(ctx, art, pose, toScreen, radius);
   }
 };

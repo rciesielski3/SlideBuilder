@@ -100,7 +100,8 @@ describe('ride noise log', () => {
     loop.startRide();
     loop.setRideSpeed(0.4);
     expect(page.slideBuilderAudio?.rideRunning()).toBe(true);
-    loop.stopRide();
+    loop.stopRide(0.15);
+    expect(port.stopRide).toHaveBeenLastCalledWith(0.15);
     expect(page.slideBuilderAudio?.rideRunning()).toBe(false);
     expect([port.startRide, port.setRideSpeed, port.stopRide].map((f) => f.mock.calls.length)).toEqual([1, 1, 1]);
     expect((await loadWith('production', false)).withRideLog(port)).toBe(port);
