@@ -11,8 +11,11 @@ export interface HandAt {
 }
 
 // a mitten hanging from the wrist with its thumb towards +x, about its own middle
-const MITTEN = 'M -11 -16 Q -16 -9 -16 4 Q -15 19 0 20 Q 14 19 15 6 L 15 3 Q 24 1 23 -7 Q 21 -15 9 -16 Z';
-const THUMB_CREASE = 'M 15 3 Q 10 0 11 -7';
+// inside its ink, which reaches as far from the wrist as the lift of the rider counts on
+const MITTEN = 'M -9 -16 Q -14 -9 -14 1 Q -13 13 0 14 Q 11 13 13 3 Q 19 1 18 -6 Q 17 -13 8 -16 Z';
+const THUMB_CREASE = 'M 13 3 Q 8 0 9 -6';
+// as wide on each side as the ink of the forearm and the sleeve
+const RIM = 10;
 
 // the points are turned here and not by the context, so that what is painted stays in the picture's own units
 const placed = (d: string, { x, y, turn, thumb }: HandAt): string => {
@@ -27,7 +30,7 @@ const placed = (d: string, { x, y, turn, thumb }: HandAt): string => {
 
 /** The outline, to be painted before any skin of the limb, so that no ring shows round the wrist. */
 export const handInk = (ctx: CanvasRenderingContext2D, at: HandAt): void => {
-  paintShape(ctx, new Path2D(placed(MITTEN, at)), { fill: PALETTE.ink, stroke: PALETTE.ink, width: 9 });
+  paintShape(ctx, new Path2D(placed(MITTEN, at)), { fill: PALETTE.ink, stroke: PALETTE.ink, width: 2 * RIM });
 };
 
 export const handSkin = (ctx: CanvasRenderingContext2D, at: HandAt): void => {

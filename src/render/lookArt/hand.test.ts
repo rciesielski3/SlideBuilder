@@ -3,7 +3,7 @@ import { DEFAULT_LOOK, type Look } from '../../core';
 import { SKINS } from '../../content/skins';
 import { lookPictures, riderArt, type Art } from '../riderArt';
 import { PALETTE, css } from '../theme';
-import { farArmMirrored, RAISED_ARM_ANGLE, type Parts } from '../utils/riderPose';
+import { farArmMirrored, PART_BOUNDS, RAISED_ARM_ANGLE, type Parts } from '../utils/riderPose';
 import { paintedSpots, recordPaint, type Spot } from './recordingContext';
 import { TOPS } from './tops';
 
@@ -103,12 +103,37 @@ describe.each(tops)('the hands in %s', (top) => {
     const ops = recordPaint(arm.paint);
     const firstSkin = ops.findIndex(isSkin);
     const inked = ops.findLastIndex(([op, , style]) => op === 'stroke' && style.startsWith(`stroke ${INK} 42`));
-    const rim = ops.findLastIndex(([op, , style]) => op === 'stroke' && style.startsWith(`stroke ${INK} 9 `));
+    const rim = ops.findLastIndex(([op, , style]) => op === 'stroke' && style.startsWith(`stroke ${INK} 20 `));
     // the hand's ink lies under all the skin, so the skin of the limb and the hand run into each other
     expect(rim).toBeGreaterThan(-1);
     expect(rim).toBeLessThan(firstSkin);
     expect(inked).toBeLessThan(firstSkin);
     expect(TOPS[top]).toBeDefined();
+  });
+
+  it('have the outline of the forearm and the sleeve, on raised and hanging arms', () => {
+    // how far the ink of a limb shows on each side of what is painted over it
+    const rim = (ink: number, over: number): number => (ink - over) / 2;
+    const inks = (art: Art): number[] =>
+      recordPaint(art.paint)
+        .filter(([op, path, style]) => op === 'stroke' && style.startsWith(`stroke ${INK} `) && /Q .* Z$/.test(path))
+        .map(([, , style]) => Number(style.split(' ')[2]));
+    for (const art of [arm, standing, pictures.relaxed, pictures.top]) {
+      const hand = inks(art);
+      expect(hand).toHaveLength(art === arm ? 1 : 2);
+      for (const width of hand) {
+        expect(width / 2).toBe(rim(42, 22));
+        expect(Math.abs(width / 2 - rim(58, 37))).toBeLessThanOrEqual(0.5);
+      }
+    }
+  });
+
+  it('reach as far as the ground lift and the landing count on', () => {
+    const spots = paintedSpots(arm.paint);
+    const lowest = Math.max(...spots.map(({ y, r }) => y + r));
+    expect(lowest).toBeGreaterThan(PART_BOUNDS.arm.bottom - 1);
+    expect(lowest).toBeLessThanOrEqual(PART_BOUNDS.arm.bottom);
+    expect(Math.max(...spots.map(({ x, r }) => Math.abs(x) + r))).toBeLessThanOrEqual(PART_BOUNDS.arm.right);
   });
 
   it('are not cut off by the picture they are in', () => {
